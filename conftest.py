@@ -754,6 +754,29 @@ def _build_fake_httpx_module():
 
     _Response.iter_bytes = _iter_bytes
 
+    class _HTTPTransport:
+        """What `_pinned`'s transport is a subclass of. Nothing is sent
+        through it here: tests/test_pinned_address.py drives the real one."""
+
+    class _Client:
+        """The client `_pinned.stream` opens, answering as `stream` does.
+        `mod.stream` is read at the call, so a test that replaces it stands
+        in for a pinned request too."""
+
+        def __init__(self, *, transport=None, **kwargs):
+            self._kwargs = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def stream(self, method, url, **kwargs):
+            return mod.stream(method, url, **{**self._kwargs, **kwargs})
+
+    mod.HTTPTransport = _HTTPTransport
+    mod.Client = _Client
     mod.HTTPError = _HTTPError
     mod.get = _get
     mod.stream = _stream
@@ -976,25 +999,13 @@ else:
         detector so that spelling keeps meaning "every core". That leaves
         four dials, all in xdist's own vocabulary and none invented here:
 
-            -n auto      70% of what this process may use  (the default,
-                         and what CI runs -- see pytest.ini)
-            -n logical   all of them; measured NOT faster, twice
-            -n <N>       exactly N
+            -n auto      70% of what this process may use  (the default)
+            -n logical   all of them; measured NOT faster on 16 cores
+            -n <N>       exactly N -- what CI's full runs use; tests.yml
+                         has the number and why
             -n0          serial -- the escape hatch for a debugger, for
                          the mutation harness, and for anything that reads
                          pytest's output
-
-        THAT ANNOTATION USED TO SAY CI RAN `-n logical`, AND IT DOES NOT
-        (batch 151). It runs `python -m pytest -q` in both
-        workflows, under a comment in `tests.yml` that carries three runs
-        of paired measurements and concludes "So CI runs exactly what a
-        contributor runs". So the one file that owns this decision was the
-        one file describing CI as taking the other branch, in the line a
-        reader opens to find out what the dials mean -- and `AGENTS.md`
-        names that conclusion as something not to re-derive from the
-        measurements, which is precisely what a reader would do from here.
-        The invocation is stated in `pytest.ini` and in the workflows; this
-        table points at them rather than becoming a fourth copy.
         """
         if config.option.numprocesses != "auto":
             return None

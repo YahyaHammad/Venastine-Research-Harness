@@ -32,6 +32,10 @@ keywords:
   - research-agent
   - deep-research
   - fact-checking
+  - claim-verification
+  - provenance
+  - grounding
+  - reproducibility
   - tool-use
   - model-context-protocol
   - gemini

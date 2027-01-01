@@ -174,6 +174,16 @@ class TestDoiResolution:
     def test_trailing_punctuation_is_not_part_of_the_doi(self):
         assert doi_for("https://doi.org/10.1234/abc.") == "10.1234/abc"
 
+    @pytest.mark.parametrize("url", [
+        "https://example.org/10.1234/../../authors/A1",
+        "https://example.org/10.1234/x/%2e%2e/%2E./authors/A1"])
+    def test_an_address_that_climbs_out_of_its_record_is_not_looked_up(self, url):
+        lookup, api = _lookup(work=GPT3)
+        assert lookup.work(url) is None
+        assert lookup.record("10.1234/../A1", "id") is None
+        assert api.requests == []
+        assert lookup.usable
+
     def test_a_non_paper_url_resolves_to_nothing(self):
         assert doi_for("https://www.nature.com/articles/index") is None
         assert doi_for("https://reddit.com/r/science") is None
@@ -1163,3 +1173,81 @@ class TestTheKey:
         assert ScholarLookup(enabled=True).work(PAPER)["id"] == GPT3["id"]
         assert seen == [("api.openalex.org", "Bearer fake-openalex-key"),
                         ("elsewhere.example", None)]
+
+
+# ---------------------------------------------------------------------------
+# ---- References and citers (ROADMAP_v3 §112, LG1 and LG6) -------------------
+# ---------------------------------------------------------------------------
+
+def _page(*ids, count=None, refs=None):
+    rows = [{"id": f"https://openalex.org/{i}",
+             **({"referenced_works": refs} if refs is not None else {})}
+            for i in ids]
+    return (200, {}, {"meta": {"count": len(ids) if count is None else count},
+                      "results": rows})
+
+
+class TestTheLists:
+    """The lists the Lineage stage and the `citations` tool read go through
+    `_get`, so the transport, the status rules and the key are §107's."""
+
+    def test_a_record_by_doi_and_by_openalex_id(self, openalex):
+        openalex.answer("works/doi:10.1234/x", (200, {}, {"id": "https://openalex.org/W1"}))
+        openalex.answer("works/W7", (200, {}, {"id": "https://openalex.org/W7"}))
+        lookup = ScholarLookup(enabled=True)
+        assert lookup.record("10.1234/x", "id")["id"].endswith("W1")
+        assert lookup.record("https://openalex.org/W7", "id")["id"].endswith("W7")
+        assert [s[0] for s in openalex.sent] == [
+            "https://api.openalex.org/works/doi:10.1234/x",
+            "https://api.openalex.org/works/W7"]
+        assert openalex.sent[0][1] == {"select": "id"}
+
+    def test_works_are_asked_a_hundred_to_a_request(self, openalex):
+        """OpenAlex refuses a 101st ORed value (HTTP 400, measured)."""
+        ids = [f"W{n}" for n in range(1, 102)]
+        openalex.answer("api.openalex.org/works", _page(*ids[:100]), _page(ids[100]))
+        found = ScholarLookup(enabled=True).works(
+            ids + [f"https://openalex.org/{ids[0]}", "not an id"], "id")
+        assert sorted(found) == sorted(ids)
+        filters = [s[1]["filter"] for s in openalex.sent]
+        assert [len(f.removeprefix("openalex_id:").split("|")) for f in filters] == [100, 1]
+        assert scholar.OR_LIMIT == 100
+
+    def test_citers_are_one_request_most_cited_first(self, openalex):
+        openalex.answer("api.openalex.org/works", _page("W2", "W3", count=651))
+        rows, total = ScholarLookup(enabled=True).citers(
+            "https://openalex.org/W9", "id,cited_by_count")
+        assert [r["id"] for r in rows] == ["https://openalex.org/W2",
+                                           "https://openalex.org/W3"]
+        assert total == 651
+        assert openalex.sent[0][1] == {
+            "filter": "cites:W9", "sort": "cited_by_count:desc",
+            "per_page": scholar.PAGE_LIMIT, "select": "id,cited_by_count"}
+
+    def test_a_spent_budget_stops_the_rest(self, openalex):
+        ids = [f"W{n}" for n in range(1, 151)]
+        openalex.answer("api.openalex.org/works", _budget_spent())
+        lookup = ScholarLookup(enabled=True)
+        assert lookup.works(ids, "id") == {}
+        assert len(openalex.sent) == 1, "the second hundred is not asked"
+        assert "daily budget is spent" in lookup.failed_reason
+        assert lookup.citers("W1", "id") == ([], None)
+        assert len(openalex.sent) == 1
+
+    def test_the_key_goes_with_a_list_request(self, openalex):
+        openalex.key("fake-openalex-key")
+        openalex.answer("api.openalex.org/works", _page("W2"))
+        ScholarLookup(enabled=True).citers("W1", "id")
+        assert openalex.headers()["authorization"] == "Bearer fake-openalex-key"
+
+    def test_a_malformed_list_is_no_rows(self, openalex):
+        openalex.answer("api.openalex.org/works",
+                        (200, {}, {"meta": {"count": True}, "results": ["x", None]}))
+        assert ScholarLookup(enabled=True).citers("W1", "id") == ([], None)
+
+    @pytest.mark.parametrize("value, expected", [
+        ("W2919115771", "W2919115771"), ("https://openalex.org/W5", "W5"),
+        ("w12", "W12"), ("10.1234/x", None), ("A5", None), (None, None),
+        ("https://openalex.org/W5/extra", None)])
+    def test_openalex_id(self, value, expected):
+        assert scholar.openalex_id(value) == expected

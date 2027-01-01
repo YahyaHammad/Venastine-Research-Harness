@@ -9,12 +9,17 @@ This file provides helpers and per-test isolation, not import-time
 behavior.
 """
 
+import asyncio
+import functools
+import gc
 import ipaddress
 import itertools
 import json
 import os
 import shutil
 import socket
+import subprocess  # nosec B404 - probe the Docker daemon in integration tests
+import threading
 import time
 import types
 from datetime import UTC
@@ -22,7 +27,99 @@ from uuid import uuid4
 
 import pytest
 
+from core import shell_sessions
 from core.client import ModelResponse, StreamToken, ToolCallRequest
+
+
+def linux_docker() -> str:
+    """The Docker CLI if its daemon runs Linux containers."""
+    docker = shutil.which("docker")
+    if docker is None:
+        return ""
+    try:
+        info = subprocess.run([docker, "info", "--format", "{{.OSType}}"],  # nosec B603 - fixed arguments, no shell
+                              capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return docker if info.returncode == 0 and info.stdout.strip() == "linux" else ""
+
+
+@pytest.fixture
+def linux_plugin_runtime() -> str:
+    """Use the harness's runtime; Windows-container Docker cannot run the
+    plugin image. Decided by a live probe through the harness's own
+    reading of `docker info` (`RuntimeProbe.linux`), so the skip and the
+    production refusal (core/plugin_tools.container_problem) are one rule."""
+    from security import sandbox
+
+    runtime = sandbox.container_runtime()
+    if runtime is None:
+        pytest.skip("needs Docker or Podman")
+    if runtime == sandbox.DOCKER and os.name == "nt":
+        live = sandbox._probe_container_runtime()
+        if live.name != sandbox.DOCKER or not live.linux:
+            pytest.skip("needs a Docker daemon running Linux containers")
+    return runtime
+
+# ---------------------------------------------------------------------------
+# ---- An event loop that does not run its timers early (batch 359) --------
+# ---------------------------------------------------------------------------
+
+def _give_event_loops_a_fine_clock() -> None:
+    """Where the event loop's clock is coarse, use the one 3.13 uses.
+
+    asyncio runs a timer that is due within one step of its clock, and
+    before Python 3.13 that clock is `time.monotonic()`, which steps in
+    15.6 ms on Windows. So on a loop with work to do, a 20 ms sleep lasted
+    6 to 17 ms on 3.11 (100 of 100 were short) and 20 on 3.13. `pilot.pause()`
+    IS a 20 ms sleep, so on Windows with 3.11 it could end before the layout or
+    the scroll a test went on to read. Three tests failed in about one run in
+    eight, on main as well, and in none of 27 with this and nothing else
+    changed.
+
+    The product is not given this: a timer 15 ms early harms nothing there.
+    It does nothing on Linux, macOS or 3.13. DELETE IT when the oldest
+    Python supported is 3.13.
+    """
+    if time.get_clock_info("monotonic").resolution < 0.001:
+        return
+    loop, clock = asyncio.BaseEventLoop, time.perf_counter
+    original = loop.__init__
+
+    @functools.wraps(original)
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self._clock_resolution = time.get_clock_info("perf_counter").resolution
+
+    loop.__init__ = init
+    loop.time = lambda self: clock()
+
+
+_give_event_loops_a_fine_clock()
+
+
+# ---------------------------------------------------------------------------
+# ---- The collector, told what will not go away ---------------------------
+# ---------------------------------------------------------------------------
+
+def pytest_collection_finish() -> None:
+    """Keep the garbage collector off what lives as long as the worker.
+
+    Collecting 15,000 tests leaves each worker about 820,000 objects that
+    stay until it ends: the tests, the modules, SymPy. Python's collector
+    walks them all again each time it runs in full, and its first threshold
+    of 700 objects is met many times in one Textual test. Measured over the
+    suite with 4 workers: 215 s of the 895 s of CPU went on it.
+
+    `freeze()` leaves what is there out of every later walk, and the higher
+    thresholds make the walks fewer. Nothing is switched off: a cycle a test
+    makes is still collected, and a test that needs that at a given moment
+    calls `gc.collect()`, as before.
+    """
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(50_000, 20, 20)
+
 
 # ---------------------------------------------------------------------------
 # ---- Generator draining (ROADMAP_v2 §22) ---------------------------------
@@ -567,6 +664,8 @@ def clear_client_cache():
     core.client._effort_levels_cache.clear()
     core.client._effort_drops_said.clear()
     core.client._output_ceilings.clear()
+    core.client._wants_every_reasoning.clear()
+    core.client._leaves_out_unmatched.clear()
     # §21's session overrides are module state too, and the order
     # dependency they would otherwise create is the same one
     # _context_window_warned's fixture exists for: a test that sets a
@@ -588,6 +687,8 @@ def clear_client_cache():
     core.client._effort_levels_cache.clear()
     core.client._effort_drops_said.clear()
     core.client._output_ceilings.clear()
+    core.client._wants_every_reasoning.clear()
+    core.client._leaves_out_unmatched.clear()
     core.session.clear()
     credentials.clear_session_providers()
 
@@ -747,6 +848,52 @@ def isolate_model_windows(tmp_path_factory, monkeypatch):
     path = tmp_path_factory.getbasetemp() / f"model-windows-{next(_ui_prefs_counter)}.json"
     monkeypatch.setattr(model_windows, "store_path", lambda: str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def plugin_scan_lookups(monkeypatch):
+    """Stand in for PyPI and OSV, which `/plugin install --from` asks
+    about a plugin's lock (ROADMAP_v4 §166, PN36), and keep what was asked.
+
+    Batch 252. The scanner's online half runs on every folder install with
+    a requirements.txt, and the first run of the plugin tests after it was
+    wired in looked up pypi.org and api.osv.dev through the real resolver,
+    which the offline guard caught. AUTOUSE for `browser_opens`' reason: the
+    request leaves the suite. The answer is a clean one -- an old release
+    with a wheel, no known vulnerability -- so a modal reads as it would for
+    a healthy lock. A test of the lookups passes its own `fetcher`.
+
+    Since batch 272 the scanner judges the files a lock pins by hash, so the
+    clean answer lists a wheel for every hash a lock parsed in this test
+    pins -- PyPI's own shape, with `digests` -- read from
+    `parse_requirements` as it returns.
+    """
+    import json
+
+    from core import plugin_format
+
+    asked, pinned = [], set()
+    parse = plugin_format.parse_requirements
+
+    def recording(text):
+        requirements = parse(text)
+        for requirement in requirements:
+            pinned.update(requirement.hashes)
+        return requirements
+
+    def answer(url, body=None, **_kwargs):
+        asked.append(url)
+        if body is not None:
+            queries = json.loads(body).get("queries") or []
+            return 200, json.dumps({"results": [{} for _ in queries]}).encode()
+        return 200, json.dumps({"info": {"yanked": False}, "urls": [{
+            "packagetype": "bdist_wheel", "digests": {"sha256": sha},
+            "upload_time_iso_8601": "2020-01-01T00:00:00Z"}
+            for sha in sorted(pinned)]}).encode()
+
+    monkeypatch.setattr(plugin_format, "parse_requirements", recording)
+    monkeypatch.setattr("core.plugin_scan.fetch", answer)
+    return asked
 
 
 @pytest.fixture(autouse=True)
@@ -934,6 +1081,18 @@ def public_dns(monkeypatch):
                      "", (PUBLIC_ADDRESS, port or 0))]
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+@pytest.fixture
+def no_plugin_network(monkeypatch, public_dns):
+    """A plugin's runner and servers without the network that holds them to
+    their hosts, for the tests of everything else about them: its connector
+    is a process of its own, and a machine may not let it make a network.
+    tests/test_plugin_network.py is where that is tested."""
+    from core import plugin_tools
+
+    monkeypatch.setattr(plugin_tools, "open_network",
+                        lambda record, contacts, settings, grant: None)
 
 
 #: What the operating system, not the harness, makes in a home it is handed.
@@ -1162,6 +1321,12 @@ def _assign(name, value):
 #: fixtures' to the tree in both directions: a NEW memo fails there until it
 #: is added here, given to the fixture that owns its module, or exempted.
 PROCESS_MEMOS = (
+    # facts.yaml as it was parsed, and the old names the live config.yaml
+    # still had when it was last read (ROADMAP_v4 §177). One file never
+    # changes in a run; the other follows whatever a test loaded.
+    ("config_schema", ("_facts", "_moved"),
+     lambda module: (setattr(module, "_facts", None),
+                     setattr(module, "_moved", None))),
     # The last parse of config.yaml. Keyed on the file's stamp, so a
     # leftover is usually right -- and wrong for two same-size writes inside
     # one timestamp tick, which is why the module has its own reset.
@@ -1191,6 +1356,25 @@ PROCESS_MEMOS = (
             "_reasoning_only_warned")),
     # What register_all() recorded so unregister_all() removes exactly that.
     ("mcp_client.registration", ("_registered",), _clear("_registered")),
+    # ROADMAP_v4 §166 (PN11): the marketplace listing, reused for five
+    # minutes. A leftover would answer the next test from another server.
+    ("core.plugin_source", ("_trees",),
+     lambda module: module.clear_cache()),
+    # §166 slice 2 (PN20, PN24): the tools a plugin registered, and the
+    # runner processes this one started. A leftover would be a live
+    # process another test calls into, and a tool in the global registry
+    # that no installed plugin backs.
+    ("core.plugin_tools", ("_registered", "_runners"),
+     lambda module: module.reset()),
+    # §166 (PN61): what each plugin's connections came to this session.
+    ("core.plugin_network", ("_seen",), lambda module: module.reset()),
+    # §166 slice 3 (PN30): the MCP servers this process started for
+    # plugins. A leftover is a live server another test calls into.
+    ("core.plugin_mcp", ("_servers",), lambda module: module.reset()),
+    # Batch 255 (PN42): the staging folders this process owns, each an open
+    # descriptor holding its lock. A leftover would be a lock another
+    # test's sweep finds held, and a descriptor nobody closes.
+    ("core.plugin_store", ("_owned",), lambda module: module.reset()),
     # D15's per-tool approval defaults for dynamically named tools, through
     # the module's own function: with no arguments it drops all of them.
     ("security.permissions", ("_dynamic_approval_defaults",),
@@ -1201,6 +1385,10 @@ PROCESS_MEMOS = (
     # An unlocked store's plaintext, through the one function that zeroes
     # it (SS60's single exit). A test must never inherit an unlocked store.
     ("security.secrets", ("_state",), lambda module: module.lock()),
+    # ROADMAP_v4 §166 (PN56): plugins whose question for the passphrase was
+    # dismissed this session.
+    ("core.plugin_credentials", ("_dismissed",),
+     lambda module: module._dismissed.clear()),
     # ROADMAP_v3 §143 (HK5): git's answer for each repository's hooks
     # folder, held until its configuration changes. Keyed on the file
     # stamps, so a leftover is usually right -- and wrong for two same-size
@@ -1365,6 +1553,60 @@ def isolate_sandbox_probes():
         sandbox._ssh_probe = defaults.ssh
 
     install()
+
+
+#: How `core/shell_sessions.py` names a session's threads, and how long they
+#: get to end once the session is closed.
+_SESSION_THREADS = ("shell-session-", "subagent-session-")
+_SESSION_THREAD_GRACE_S = 5.0
+
+
+@pytest.fixture(autouse=True)
+def sessions_end_with_their_test(request, monkeypatch):
+    """Close every session manager a test made, once the test is over.
+
+    A session's supervisor thread asks its process whether it has ended, and
+    the suite's managers ask every 10 ms so that a test does not wait on one.
+    A fake process ends only when the test says so, and most of the tests that
+    start one have no reason to. So the threads stayed for the rest of the
+    worker's life, 55 of them on one worker by the end of a run.
+
+    That made every later Textual test slow. `pilot.pause()` waits until the
+    process uses under 1 ms of CPU in a 20 ms step, or for 1 s. A handful of
+    those threads is enough to keep it above that, so each pause took the full
+    second. Measured on 4 cores with 3 workers: 13:30 for the suite with the
+    threads left running and 7:38 with them ended, the same tests passing.
+
+    FAILS A TEST WHOSE SESSION OUTLIVES IT EVEN SO, by name: a process whose
+    `kill` does not end it, or one started on the process-wide manager, which
+    is not closed here because closing is for good. End that one in the test.
+    """
+    made = []
+    original = shell_sessions.SessionManager.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        made.append(self)
+
+    monkeypatch.setattr(shell_sessions.SessionManager, "__init__", init)
+    yield
+    deadline = time.monotonic() + _SESSION_THREAD_GRACE_S
+    for manager in made:
+        if manager.live_rows():
+            # The test's sink may be an app that is gone by now.
+            manager.set_sink(None)
+            manager.close(budget_s=max(0.0, deadline - time.monotonic()))
+    left = []
+    for thread in threading.enumerate():
+        if thread.name.startswith(_SESSION_THREADS):
+            thread.join(max(0.0, deadline - time.monotonic()))
+            if thread.is_alive():
+                left.append(thread.name)
+    if left:
+        pytest.fail(
+            f"{request.node.nodeid} left {left} running. A session that "
+            f"outlives its test slows every Textual test after it on the "
+            f"same worker: end its process in the test.", pytrace=False)
 
 
 @pytest.fixture(autouse=True)
@@ -1929,11 +2171,6 @@ class FakeStorage:
             for tid in kids
         ]
 
-    def get_thread_extra(self, thread_id):
-        if thread_id not in self._threads:
-            raise ValueError(f"No conversation thread found with id {thread_id}")
-        return dict(self._thread_extra.get(thread_id, {}))
-
     def update_thread_extra(self, thread_id, key, value):
         if thread_id not in self._threads:
             raise ValueError(f"No conversation thread found with id {thread_id}")
@@ -1984,7 +2221,7 @@ class FakeStorage:
         this method and is the fake's documented simplification."""
         return self._first_user_message(thread_id)
 
-    def save_message(self, thread_id, role, content, name=None,
+    def save_message(self, thread_id, role, content,
                      tool_call_id=None, thinking=None, harness=None,
                      images=None):
         # Stores content exactly as given -- production's save_message
@@ -1995,12 +2232,12 @@ class FakeStorage:
         # for real -- that part isn't just a serialization round trip,
         # it's role-specific shape-building that has to match production.
         from datetime import datetime
-        self.saved_messages.append((thread_id, role, content, name, tool_call_id))
+        self.saved_messages.append((thread_id, role, content, None, tool_call_id))
         self._messages_by_thread.setdefault(thread_id, []).append({
             "id": uuid4(),
             "role": role,
             "content": content,
-            "name": name,
+            "name": None,
             "tool_call_id": tool_call_id,
             "pinned": False,
             # §44. Held as the DICT, where production holds the JSON text
@@ -2252,8 +2489,14 @@ class FakeStorage:
                 if isinstance(thinking, dict) and thinking.get("blocks"):
                     payload["thinking"] = thinking
                 # ROADMAP_v3 §104 (OC6), mirroring storage._to_neutral.
-                if content.get("finish_reason") == "length":
-                    payload["finish_reason"] = "length"
+                # And ROADMAP_v4 §179 (SF4).
+                if content.get("finish_reason") in ("length", "refused"):
+                    payload["finish_reason"] = content["finish_reason"]
+                if isinstance(content.get("refusal"), dict):
+                    payload["refusal"] = content["refusal"]
+                # And §180 (FB6).
+                if isinstance(content.get("second_model"), dict):
+                    payload["second_model"] = content["second_model"]
             elif role == "tool":
                 payload = {"role": "tool", "tool_call_id": row["tool_call_id"], "content": content}
                 # ROADMAP_v3 §81 (IM2), mirroring storage._decode_images

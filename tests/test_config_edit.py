@@ -86,36 +86,23 @@ class TestTheCatalogueCoversTheFile:
         assert top == fields, (
             "the catalogue and the schema disagree about the top-level keys")
 
-    def test_the_two_tool_tables_are_expanded_AND_listed(self):
-        """The 28 tool names appear in `tool_permissions`; all but the
-        three shell-mode ones appear in `tool_approvals`, which is the
-        whole reason the rows are prefixed. `shell` alone would be
-        ambiguous in a way nothing downstream could resolve -- and its
-        approval, like `shell_background`'s and `shell_monitor`'s, lives
-        solely in `shell_approval_mode`, so it has no approvals leaf.
-
-        Batch 87 gave the tables a row of their own as well. Expanding them
-        and emitting nothing for the table meant `/config tool_permissions`
-        answered "is not a key in config.yaml" -- false three times over:
-        it is a key, a top-level block in the file, and one of the nine
-        AUTHORITY keys."""
+    def test_the_tools_are_expanded_AND_listed(self):
+        """One word for each tool (ROADMAP_v4 §177, CV4), a row for each, and
+        a row for the table. Batch 87 gave the table its own: expanding it
+        and emitting nothing for it meant asking about it answered "is not a
+        key in config.yaml", which was false."""
         rows = {row.name: row for row in config_edit.catalogue()}
-        for table in config_edit.TABLES:
-            assert table in rows, f"{table} cannot be asked about"
-            assert rows[table].kind == "container"
-            assert not rows[table].settable, "a whole table is not settable"
-            assert rows[table].authority
+        assert rows["tools"].kind == "table"
+        assert not rows["tools"].settable, "a whole table is not settable"
+        assert rows["tools"].authority
         from security.permissions import APPROVAL_BY_SHELL_MODE
 
-        names = set(rows)
-        tools = list(config_schema.ToolPermissionsModel.model_fields)
-        assert len(tools) == 32
+        tools = list(config_schema.ToolsModel.model_fields)
+        assert len(tools) == 33
         for tool in tools:
-            assert f"tool_permissions.{tool}" in names
-            if tool in APPROVAL_BY_SHELL_MODE:
-                assert f"tool_approvals.{tool}" not in names
-            else:
-                assert f"tool_approvals.{tool}" in names
+            choices = rows[f"tools.{tool}"].choices
+            assert ("ask" in choices) is (tool not in APPROVAL_BY_SHELL_MODE)
+            assert {"disabled", "allowed"} <= set(choices)
 
     def test_the_order_is_the_files_order(self):
         """Not alphabetical. The schema declares fields in the order the
@@ -139,10 +126,7 @@ class TestTheCatalogueCoversTheFile:
         marked = {row.name for row in config_edit.catalogue() if row.authority}
         expected = set(config_schema.HARNESS_AUTHORITY_KEYS)
         leaves = {name for name in marked if "." in name}
-        assert len(leaves) == 60, (
-            "tool_permissions holds all 32 tools and tool_approvals holds "
-            "all but the four whose approval lives solely in "
-            "shell_approval_mode")
+        assert len(leaves) == 33, "one word for each tool"
         assert marked - leaves == expected
 
     def test_every_settings_override_names_something_real(self):
@@ -173,15 +157,24 @@ class TestTheCatalogueCoversTheFile:
         assert marked == expected
 
     def test_a_key_with_two_masters_names_both(self):
-        """Batch 87. `model_name` loses to `$AGENT_MODEL` AND to
+        """Batch 87. `default_model` loses to `$AGENT_MODEL` AND to
         `settings.json default_model`, and an `if/elif` reported only the
         first -- so the tier that arrives with a directory you cloned was
         the one never mentioned."""
-        row = config_edit.find("model_name")
+        row = config_edit.find("default_model")
         assert row.environment_variable == "AGENT_MODEL"
         assert row.settings_key == "default_model"
         assert "$AGENT_MODEL" in row.outranked_by
         assert "settings.json default_model" in row.outranked_by
+
+    def test_uppercase_key_names_work_in_authority_key_explain_and_propose(self):
+        assert config_edit.authority_key("HOST_COMMANDS") == "host_commands"
+        assert config_edit.authority_key("ALLOW_HOST_BACKEND") == "host_commands"
+        assert config_edit.authority_key("TOOL_PERMISSIONS.SHELL") == "tools"
+        assert config_edit.explain("HOST_COMMANDS") == config_edit.explain("host_commands")
+        assert config_edit.explain("WORKSPACE_DIR") == config_edit.explain("workspace_dir")
+        assert config_edit.propose("MAX_OUTPUT_TOKENS", 18000).name == "max_output_tokens"
+        assert config_edit.propose("MAX_TOKENS", 18000).name == "max_output_tokens"
 
 
 class TestTheDescriptionsComeFromTheSchema:
@@ -197,11 +190,11 @@ class TestTheDescriptionsComeFromTheSchema:
 
     def test_a_bool_is_true_or_false(self):
         assert config_edit.find("ensemble_mode").values == "true | false"
-        assert config_edit.find("tool_permissions.shell").values == (
-            "true | false")
+        assert config_edit.find("tools.shell").values == (
+            "allowed | disabled")
 
     def test_the_ranges_are_read_off_the_constraints(self):
-        assert config_edit.find("max_tokens").values == (
+        assert config_edit.find("max_output_tokens").values == (
             "whole number, above 0")
         assert config_edit.find("max_injected_memories").values == (
             "whole number, 0 or more")
@@ -211,18 +204,18 @@ class TestTheDescriptionsComeFromTheSchema:
     def test_a_closed_range_and_a_non_empty_text_say_so(self):
         """#213's two shapes, read off the constraints like the rest: the
         panel offers what the schema now refuses, not a lax `int` or `text`."""
-        assert config_edit.find("ssh_port").values == (
-            "whole number from 1 to 65535")
         assert config_edit.find("db_path").values == "text, not empty"
         assert config_edit.find("workspace_dir").values == "text"
 
-    def test_a_container_says_so_and_is_not_settable(self):
-        row = config_edit.find("domain_authority_suffixes")
-        assert row.kind == "container"
-        assert not row.settable
+    def test_a_table_says_so_and_its_entries_are_what_is_set(self):
+        for name in config_schema.ENTRY_TABLES:
+            row = config_edit.find(name)
+            assert row.kind == "table"
+            assert not row.settable
+        assert config_edit.find("compaction_target_ratios.3").settable
 
-    def test_the_two_model_pairs_take_the_critic_grammar(self):
-        for name in ("critic_model", "embedder_model"):
+    def test_the_model_pairs_take_the_critic_grammar(self):
+        for name in ("critic_model", "embedder_model", "fallback_model"):
             row = config_edit.find(name)
             assert row.kind == "pair"
             assert row.settable
@@ -233,7 +226,7 @@ class TestTypedTextBecomesAValue:
         """The reason this is not one `yaml.load` call. The shipped image
         tag has a colon in it, and a parser asked to guess would return a
         mapping for something nobody typed as one."""
-        row = config_edit.find("sandbox_docker_image")
+        row = config_edit.find("sandbox_image")
         assert config_edit.parse_value(row, "python:3.13-slim") == (
             "python:3.13-slim")
         url = config_edit.find("scholar_api_url")
@@ -242,7 +235,7 @@ class TestTypedTextBecomesAValue:
 
     def test_numbers_and_bools_parse_as_yaml(self):
         assert config_edit.parse_value(
-            config_edit.find("max_tokens"), "18000") == 18000
+            config_edit.find("max_output_tokens"), "18000") == 18000
         assert config_edit.parse_value(
             config_edit.find("compaction_trigger_fraction"), "0.5") == 0.5
         assert config_edit.parse_value(
@@ -261,14 +254,14 @@ class TestTypedTextBecomesAValue:
         assert config_edit.parse_value(row, 'a"b') == 'a"b'
 
     def test_off_clears_an_optional(self):
-        row = config_edit.find("default_effort")
+        row = config_edit.find("effort")
         assert config_edit.parse_value(row, "off") is None
         assert config_edit.parse_value(row, "null") is None
         assert config_edit.parse_value(row, "high") == "high"
 
     def test_an_empty_value_says_what_the_key_takes(self):
         with pytest.raises(ValueError, match="whole number, above 0"):
-            config_edit.parse_value(config_edit.find("max_tokens"), "   ")
+            config_edit.parse_value(config_edit.find("max_output_tokens"), "   ")
 
 
 class TestTheRoundTripIsLossless:
@@ -284,18 +277,16 @@ class TestTheRoundTripIsLossless:
     def test_setting_every_leaf_to_its_own_value_changes_nothing(self):
         """The path-resolution check, over the WHOLE catalogue rather than
         a sample. A leaf written to the wrong place shows up here as a
-        diff, including all 45 of the tool booleans whose names collide
-        across the two tables (`tool_approvals` deliberately has no
-        `shell`)."""
+        diff."""
         text, _ = config_edit.read_text()
         tree = config_edit.document()
         touched = 0
         for row in _settable_scalars():
-            if "." in row.name:
-                table, leaf = row.name.split(".", 1)
-                tree[table][leaf] = tree[table][leaf]
-            else:
-                tree[row.name] = tree[row.name]
+            *path, leaf = config_schema.address(row.name)
+            node = tree
+            for part in path:
+                node = node[part]
+            node[leaf] = node[leaf]
             touched += 1
         # 115 since batch 91: `model_call_max_retries` and
         # `model_call_retry_base_delay_s`. 120 since batch 94: the five
@@ -332,33 +323,49 @@ class TestTheRoundTripIsLossless:
         # (ROADMAP_v3 §132, CH5). 182 since batch 313:
         # `respect_robots_txt` (ROADMAP_v3 §136, RT2).
         # 186 since batch 322: ROADMAP_v3 §140 (CD6)'s four sandbox keys.
-        # 187 since batch 323: `network_host_min_interval_s` (ROADMAP_v3
+        # 187 since batch 323: `site_request_gap_s` (ROADMAP_v3
         # §107, OA2). 188 since batch 327: `preset` (ROADMAP_v3 §141, CP3).
         # 190 since batch 330: `file_link_escape` and `file_outside_warning`
         # (ROADMAP_v3 §142, LE2, LE4). 191 since batch 331:
-        # `file_hook_write` (ROADMAP_v3 §143, HK2).
-        assert touched == 191, f"{touched} settable scalars, expected 191"
+        # `file_hook_write` (ROADMAP_v3 §143, HK2). 192:
+        # `allow_unisolated_host_commands`. 201 since batch 351: ROADMAP_v3
+        # §112's four `lineage_*` keys and `citations` in each tool table.
+        # 203 since batch 355: `lineage_group_min_share` and
+        # `lineage_group_min_works` (§112, LG14). 204 since batch 357:
+        # `lineage_nearby_groups` (§112, LG18). 205 since batch 365:
+        # `synthesis_outline` (§110, AD4). 207 since batch 368:
+        # `plan_wider_queries` and `completeness_lineage` (§112, LG21). 208
+        # since batch 370: `read_whole_sources` (§116, QA3). 209 since batch
+        # 372: `read_pages_together` (§106, SO8). 210 since batch 374:
+        # `recheck_conclusions` (§111, DG11).
+        # 214 with ROADMAP_v4 §166's `plugins_enabled`, `plugin_marketplace`
+        # and `plugin_tool_isolation` (PN10, PN11, PN25).
+        # 212 with ROADMAP_v4 §177: one word for each tool where two tables
+        # had 62 switches, three words for five switches, the retired SSH
+        # keys gone, 16 of the 19 keys that only settings.json had, and the
+        # ten entries of three fixed tables.
+        assert touched == 212, f"{touched} settable scalars, expected 212"
         assert config_edit._dump(tree) == text
 
     def test_a_one_value_change_is_a_one_line_diff(self, tmp_path,
                                                    monkeypatch):
         _copy_config(tmp_path, monkeypatch)
-        proposal = config_edit.propose("max_tokens", 18000)
+        proposal = config_edit.propose("max_output_tokens", 18000)
         assert len(proposal.lines) == 1
         number, before, after = proposal.lines[0]
-        assert before == "max_tokens: 32000"
-        assert after == "max_tokens: 18000"
+        assert before == "max_output_tokens: 32000"
+        assert after == "max_output_tokens: 18000"
 
     def test_the_comments_survive_a_write(self, tmp_path, monkeypatch):
         target = _copy_config(tmp_path, monkeypatch)
         before = _read(target)
-        proposal = config_edit.propose("max_tokens", 18000)
+        proposal = config_edit.propose("max_output_tokens", 18000)
         config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
         after = _read(target)
         assert after.count("# AUTHORITY --") == before.count("# AUTHORITY --")
         assert after.count("#") == before.count("#")
         assert len(after.split("\n")) == len(before.split("\n"))
-        assert "max_tokens: 18000" in after
+        assert "max_output_tokens: 18000" in after
 
     def test_a_crlf_checkout_stays_crlf(self, tmp_path, monkeypatch):
         """`core.autocrlf=true` is how this repo is developed, so a
@@ -368,9 +375,9 @@ class TestTheRoundTripIsLossless:
         target = _copy_config(tmp_path, monkeypatch)
         text = _read(target)
         open(target, "w", encoding="utf-8", newline="").write(
-            text.replace("\n", "\r\n"))
+            text.replace("\r\n", "\n").replace("\n", "\r\n"))
 
-        proposal = config_edit.propose("max_tokens", 18000)
+        proposal = config_edit.propose("max_output_tokens", 18000)
         assert proposal.newline == "\r\n"
         config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
         written = _read(target)
@@ -417,10 +424,10 @@ class TestTheWriteKeepsTheProseAroundIt:
         config_edit.forget_document()
         before = _read(target)
         tree = config_edit.document(fresh=True)
-        config_edit.place(tree, "models_rejecting_sampling_params", ["only"])
+        config_edit.place(tree, "read_only_commands", ["only"])
         after = config_edit._dump(tree)
         assert after.count("#") == before.count("#")
-        assert "# Critic and embedder routing" in after
+        assert "# AUTHORITY -- first words that make a sandboxed" in after
 
 
 class TestWhatChangedIsReportedHonestly:
@@ -439,28 +446,27 @@ class TestWhatChangedIsReportedHonestly:
     def test_a_one_line_change_is_one_line(self, tmp_path, monkeypatch):
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        one = config_edit.propose("max_tokens", 18000)
-        # Line 55 since batch 302, whose four comment lines above the key
-        # say what a model that refuses it is sent (ROADMAP_v3 §127); 51
-        # from batch 289 (§104).
+        one = config_edit.propose("max_output_tokens", 18000)
+        text = _read(config_schema.CONFIG_PATH)
+        line = text.split("\n").index("max_output_tokens: 32000") + 1
         assert [(n, a, b) for n, a, b in one.lines] == [
-            (55, "max_tokens: 32000", "max_tokens: 18000")]
+            (line, "max_output_tokens: 32000", "max_output_tokens: 18000")]
 
 
 class TestTheTablesCanBeAskedAbout:
-    """`/config tool_permissions` used to answer "is not a key in
+    """`/config tool_permissions`, `tools` now, used to answer "is not a key in
     config.yaml" -- false three times over."""
 
     def test_a_table_is_found_and_explained(self):
-        row = config_edit.find("tool_permissions")
+        row = config_edit.find("tools")
         assert row is not None
-        assert "32 tools" in row.values
-        lines = " ".join(config_edit.explain("tool_permissions"))
+        assert "33 entries" in row.summary
+        lines = " ".join(config_edit.explain("tools"))
         assert "not a key" not in lines
         assert "AUTHORITY" in lines
 
     def test_a_table_is_not_settable_from_here(self):
-        assert not config_edit.find("tool_approvals").settable
+        assert not config_edit.find("tools").settable
 
 
 class TestWhatOutranksAKeyIsReportedWhole:
@@ -468,10 +474,10 @@ class TestWhatOutranksAKeyIsReportedWhole:
     def test_a_settings_only_key_names_its_path(self):
         """`main.py:resolve_review` states `research.subagent_review >
         config.SUBAGENT_REVIEW`, and the table was missing the entry."""
-        row = config_edit.find("subagent_review")
+        row = config_edit.find("research_review")
         assert row.settings_key == "research.subagent_review"
         assert any("settings.json" in line
-                   for line in config_edit.explain("subagent_review"))
+                   for line in config_edit.explain("research_review"))
 
     def test_one_vocabulary_for_the_words_that_mean_nothing(self):
         """`tui/app._config_set` carried its own copy WITH `auto` while this
@@ -487,16 +493,16 @@ class TestAChangeIsValidatedBeforeItIsWritten:
                                                    monkeypatch):
         _copy_config(tmp_path, monkeypatch)
         cases = [
-            ("max_tokens", -5, "max_tokens"),
-            ("max_iterations", 0, "max_iterations"),
+            ("max_output_tokens", -5, "max_output_tokens"),
+            ("max_steps", 0, "max_steps"),
             ("shell_approval_mode", "yolo", "shell_approval_mode"),
             ("compaction_trigger_fraction", float("nan"),
              "compaction_trigger_fraction"),
             ("compaction_trigger_fraction", 5.0,
              "compaction_trigger_fraction"),
-            ("tool_permissions.shell", "yes", "tool_permissions.shell"),
-            ("model_name", 123, "model_name"),
-            ("sandbox_memory_mb", 0, "sandbox_memory_mb"),
+            ("tools.shell", "yes", "tools.shell"),
+            ("default_model", 123, "default_model"),
+            ("shell_memory_mb", 0, "shell_memory_mb"),
         ]
         for name, value, named in cases:
             with pytest.raises(ValueError) as caught:
@@ -509,14 +515,14 @@ class TestAChangeIsValidatedBeforeItIsWritten:
         target = _copy_config(tmp_path, monkeypatch)
         before = _read(target)
         with pytest.raises(ValueError):
-            config_edit.propose("max_tokens", -5)
+            config_edit.propose("max_output_tokens", -5)
         assert _read(target) == before
 
     def test_no_temp_file_is_left_behind(self, tmp_path, monkeypatch):
         _copy_config(tmp_path, monkeypatch)
-        config_edit.propose("max_tokens", 18000)
+        config_edit.propose("max_output_tokens", 18000)
         with pytest.raises(ValueError):
-            config_edit.propose("max_tokens", -5)
+            config_edit.propose("max_output_tokens", -5)
         leftovers = [name for name in os.listdir(tmp_path)
                      if name != "config.yaml"]
         assert leftovers == []
@@ -524,28 +530,28 @@ class TestAChangeIsValidatedBeforeItIsWritten:
     def test_the_whole_document_is_validated_not_the_one_field(
             self, tmp_path, monkeypatch):
         """A change is judged against the file it lands in. Break another
-        key by hand and even a perfectly good `max_tokens` is refused --
+        key by hand and even a perfectly good `max_output_tokens` is refused --
         which is what stops `/config` from certifying a document that
         cannot start."""
         target = _copy_config(tmp_path, monkeypatch)
         text = _read(target)
         open(target, "w", encoding="utf-8", newline="").write(
-            text.replace("max_iterations: 100", "max_iterations: 0"))
-        with pytest.raises(ValueError, match="max_iterations"):
-            config_edit.propose("max_tokens", 18000)
+            text.replace("max_steps: 250", "max_steps: 0"))
+        with pytest.raises(ValueError, match="max_steps"):
+            config_edit.propose("max_output_tokens", 18000)
 
     def test_an_unknown_key_is_refused(self):
         with pytest.raises(ValueError, match="not a key in config.yaml"):
             config_edit.propose("no_such_key", 1)
 
-    def test_a_container_is_refused_with_a_pointer(self):
-        with pytest.raises(ValueError, match="edited in config.yaml"):
-            config_edit.propose("domain_authority_suffixes", {})
+    def test_a_table_of_your_own_is_refused_with_how_to_set_an_entry(self):
+        with pytest.raises(ValueError, match="/config sites.domains"):
+            config_edit.propose("sites", {})
 
     def test_setting_a_value_to_what_it_already_is_changes_no_lines(
             self, tmp_path, monkeypatch):
         _copy_config(tmp_path, monkeypatch)
-        assert config_edit.propose("max_tokens", 32000).lines == []
+        assert config_edit.propose("max_output_tokens", 32000).lines == []
 
 
 class TestTheGrammarReadsTypesNotPhrasing:
@@ -554,13 +560,13 @@ class TestTheGrammarReadsTypesNotPhrasing:
     a rendering detail decided how a field was parsed."""
 
     def test_the_facts_come_off_the_annotation(self):
-        text_field = config_edit.find("sandbox_docker_image")
+        text_field = config_edit.find("sandbox_image")
         assert text_field.takes_text and not text_field.nullable
         plain_text = config_edit.find("scholar_mailto")
         assert plain_text.takes_text and not plain_text.nullable
-        nullable_text = config_edit.find("default_effort")
+        nullable_text = config_edit.find("effort")
         assert nullable_text.takes_text and nullable_text.nullable
-        number = config_edit.find("max_tokens")
+        number = config_edit.find("max_output_tokens")
         assert not number.takes_text and not number.nullable
 
     def test_a_display_string_starting_with_text_does_not_make_it_text(self):
@@ -585,8 +591,8 @@ class TestTheGrammarReadsTypesNotPhrasing:
 
     def test_a_null_word_clears_only_a_nullable_field(self):
         assert config_edit.parse_value(
-            config_edit.find("default_effort"), "off") is None
-        image = config_edit.find("sandbox_docker_image")
+            config_edit.find("effort"), "off") is None
+        image = config_edit.find("sandbox_image")
         assert config_edit.parse_value(image, "off") == "off"
 
 
@@ -596,9 +602,8 @@ class TestAKeyIsFoundHoweverItIsTyped:
     because the schema's field names are the source of them."""
 
     def test_an_uppercase_name_resolves(self):
-        assert config_edit.find("MAX_TOKENS").name == "max_tokens"
-        assert config_edit.find("Tool_Permissions.Shell").name == (
-            "tool_permissions.shell")
+        assert config_edit.find("MAX_TOKENS").name == "max_output_tokens"
+        assert config_edit.find("Tools.Shell").name == "tools.shell"
 
     def test_the_panel_completes_the_same_rows(self):
         assert ([row.name for row in config_edit.matching("MAX_")]
@@ -621,7 +626,7 @@ class TestAnUnwritableInstallIsAnOrdinaryInstall:
             return real(*args, **kwargs)
 
         monkeypatch.setattr(tempfile, "mkstemp", refuse_the_install_directory)
-        assert config_edit.propose("max_tokens", 18000).after == 18000
+        assert config_edit.propose("max_output_tokens", 18000).after == 18000
 
     def test_a_failed_write_leaves_no_rubble(self, tmp_path, monkeypatch):
         """The old fixed `config.yaml.tmp` survived a failed os.replace --
@@ -632,7 +637,7 @@ class TestAnUnwritableInstallIsAnOrdinaryInstall:
         text, newline = config_edit.read_text()
         monkeypatch.setattr(os, "replace", _boom)
         with pytest.raises(OSError):
-            config_edit.write("max_tokens: 1\n", newline, expected=text)
+            config_edit.write("max_output_tokens: 1\n", newline, expected=text)
         leftovers = [p for p in os.listdir(tmp_path)
                      if p != os.path.basename(str(target))]
         assert leftovers == [], leftovers
@@ -655,10 +660,10 @@ class TestTheFileAndTheSessionAreTwoThings:
                                                       monkeypatch):
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        proposal = config_edit.propose("max_tokens", 18000)
+        proposal = config_edit.propose("max_output_tokens", 18000)
         config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
 
-        row = config_edit.find("max_tokens")
+        row = config_edit.find("max_output_tokens")
         assert row.in_file == 18000
         assert row.in_session == 32000
         assert row.pending
@@ -671,11 +676,11 @@ class TestTheFileAndTheSessionAreTwoThings:
         session: the second is replacing the first, not the launch value."""
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        first = config_edit.propose("max_tokens", 18000)
+        first = config_edit.propose("max_output_tokens", 18000)
         assert first.before == 32000
         config_edit.write(first.text, first.newline, expected=first.base)
 
-        second = config_edit.propose("max_tokens", 20000)
+        second = config_edit.propose("max_output_tokens", 20000)
         assert second.before == 18000, (
             "the second write reported the launch value as the one it was "
             "replacing, which is what batch 85 fixed")
@@ -685,32 +690,39 @@ class TestTheFileAndTheSessionAreTwoThings:
         """The flow this round came from: several values, one restart."""
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        for name, value in (("max_tokens", 18000), ("max_iterations", 60),
-                            ("tool_approvals.read", True)):
+        for name, value in (("max_output_tokens", 18000), ("max_steps", 60),
+                            ("tools.read", "ask")):
             proposal = config_edit.propose(name, value)
             config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
 
         pending = {row.name: (row.in_session, row.in_file)
                    for row in config_edit.pending_changes()}
         assert pending == {
-            "max_tokens": (32000, 18000),
-            "max_iterations": (100, 60),
-            "tool_approvals.read": (False, True)}
+            "max_output_tokens": (32000, 18000),
+            "max_steps": (250, 60),
+            "tools.read": ("disabled", "ask")}
         # And the document still validates as a whole, which is what makes
         # one restart at the end safe rather than hopeful.
         config_schema.load(path=str(tmp_path / "config.yaml"))
 
-    def test_a_container_is_never_pending(self):
+    def test_a_list_is_pending_by_what_it_holds(self, tmp_path, monkeypatch):
         """The raw document hands back the list YAML spells where the model
-        holds a tuple or a frozenset, so all sixteen differ by construction
-        -- and none of them can be written from here anyway. Without this
-        every container row read `pending restart` from launch."""
-        containers = [row for row in config_edit.catalogue()
-                      if row.kind == "container"]
-        assert len(containers) == 20, (
-            "18 value containers plus the two permission tables, which "
-            "batch 87 gave rows of their own (agent_cycle, §59, is the 18th)")
-        assert not [row.name for row in containers if row.pending]
+        holds something else, so comparing the objects would call every list
+        pending from launch (ROADMAP_v4 §177, CV20)."""
+        _copy_config(tmp_path, monkeypatch)
+        config_edit.forget_document()
+        lists = [row for row in config_edit.catalogue()
+                 if row.kind in ("words", "ordered", "table")]
+        assert len(lists) == 10
+        assert not [row.name for row in lists if row.pending]
+
+        row = config_edit.find("network_allowed_commands")
+        proposal = config_edit.propose(
+            row.name, config_edit.parse_value(row, "add uv"))
+        config_edit.write(proposal.text, proposal.newline,
+                          expected=proposal.base)
+        assert [row.name for row in config_edit.pending_changes()] == [
+            "network_allowed_commands"]
 
     def test_an_environment_override_is_not_pending(self, monkeypatch):
         """A difference explained by a variable is not a change waiting on a
@@ -719,7 +731,7 @@ class TestTheFileAndTheSessionAreTwoThings:
         the alternative is re-loading the schema's global cache under a
         changed environment and leaving it there."""
         row = config_edit.KeyRow(
-            name="model_name", kind="scalar", values="text",
+            name="default_model", kind="scalar", values="text",
             in_file="from-the-file", in_session="from-the-variable",
             authority=False, environment_variable="AGENT_MODEL")
 
@@ -786,15 +798,15 @@ class TestTheDocumentIsCached:
             f"builds; the panel builds one per keystroke")
 
     def test_a_write_invalidates_it(self, tmp_path, monkeypatch):
-        """Not left to the stamp: `max_tokens: 32000` and `18000` are the
+        """Not left to the stamp: `max_output_tokens: 32000` and `18000` are the
         same SIZE, so mtime would be carrying the whole comparison and two
         writes inside one filesystem tick would be invisible."""
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        assert config_edit.find("max_tokens").in_file == 32000
-        proposal = config_edit.propose("max_tokens", 18000)
+        assert config_edit.find("max_output_tokens").in_file == 32000
+        proposal = config_edit.propose("max_output_tokens", 18000)
         config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
-        assert config_edit.find("max_tokens").in_file == 18000
+        assert config_edit.find("max_output_tokens").in_file == 18000
 
     def test_an_edit_from_outside_is_picked_up(self, tmp_path, monkeypatch):
         """The case `write()` cannot see: another window, while the harness
@@ -803,16 +815,16 @@ class TestTheDocumentIsCached:
         explicitly so the assertion does not depend on clock resolution."""
         target = _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        assert config_edit.find("max_tokens").in_file == 32000
+        assert config_edit.find("max_output_tokens").in_file == 32000
 
-        text = _read(target).replace("max_tokens: 32000", "max_tokens: 12345")
+        text = _read(target).replace("max_output_tokens: 32000", "max_output_tokens: 12345")
         assert len(text) == len(_read(target))
         with open(target, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
         stamp = os.stat(target).st_mtime_ns + 1_000_000_000
         os.utime(target, ns=(stamp, stamp))
 
-        assert config_edit.find("max_tokens").in_file == 12345
+        assert config_edit.find("max_output_tokens").in_file == 12345
 
 
 class TestExplainSaysWhatTheValueIsSubjectTo:
@@ -825,7 +837,7 @@ class TestExplainSaysWhatTheValueIsSubjectTo:
     def test_an_environment_override_is_named(self, monkeypatch):
         monkeypatch.delenv("AGENT_MODEL", raising=False)
         assert any("AGENT_MODEL would override" in line
-                   for line in config_edit.explain("model_name"))
+                   for line in config_edit.explain("default_model"))
 
     def test_a_set_environment_variable_says_it_is_winning(self,
                                                            monkeypatch):
@@ -834,7 +846,7 @@ class TestExplainSaysWhatTheValueIsSubjectTo:
         monkeypatch.setenv("AGENT_MODEL", "some-other-model")
         config_schema.load(force=True)
         try:
-            lines = " ".join(config_edit.explain("model_name"))
+            lines = " ".join(config_edit.explain("default_model"))
             assert "AGENT_MODEL is set" in lines
             assert "config.yaml says" in lines
         finally:
@@ -907,15 +919,48 @@ class TestExplainSaysWhatTheValueIsSubjectTo:
         assert "can win over whatever is written here" in lines
         assert "is in force" not in lines
 
+    def test_default_model_reports_settings_json_alongside_env_var(
+            self, monkeypatch):
+        monkeypatch.delenv("AGENT_MODEL", raising=False)
+        self._speaking(monkeypatch,
+                       {"default_model": "gpt-5.1"},
+                       {"default_model": "project"})
+
+        lines = " ".join(config_edit.explain("default_model"))
+
+        assert "This project's settings.json sets default_model to gpt-5.1" in lines
+        assert "AGENT_MODEL" in lines
+
+    def test_default_model_mentions_settings_json_even_when_unset(
+            self, monkeypatch):
+        monkeypatch.delenv("AGENT_MODEL", raising=False)
+        self._speaking(monkeypatch, {}, {})
+
+        lines = " ".join(config_edit.explain("default_model"))
+
+        assert "settings.json default_model" in lines
+        assert "AGENT_MODEL" in lines
+
+    def test_research_unattended_reports_settings_override(self, monkeypatch):
+        row = config_edit.find("research_unattended")
+        assert row.settings_key == "research.unattended"
+        self._speaking(monkeypatch,
+                       {"research": {"unattended": True}},
+                       {"research.unattended": "project"})
+
+        lines = " ".join(config_edit.explain("research_unattended"))
+
+        assert "This project's settings.json sets research.unattended" in lines
+
     def test_the_sentence_is_not_only_for_compaction(self, monkeypatch):
         """`settings_overrides()` maps eleven rows and the lookup is one
         table, so restricting this to the seven compaction keys would
         have meant writing a second, narrower one to stay quiet about the
         rest."""
-        self._speaking(monkeypatch, {"research": {"subagent_review": True}},
+        self._speaking(monkeypatch, {"research": {"research_review": True}},
                        {"research.subagent_review": "project"})
 
-        lines = " ".join(config_edit.explain("subagent_review"))
+        lines = " ".join(config_edit.explain("research_review"))
 
         assert "This project's settings.json" in lines
         assert "research.subagent_review" in lines
@@ -945,9 +990,9 @@ class TestExplainSaysWhatTheValueIsSubjectTo:
         assert f"sets compaction.trigger_tokens to {imported}" not in lines
 
     def test_a_container_lists_its_entries_capped(self):
-        lines = config_edit.explain("domain_authority_suffixes")
-        assert any("and 93 more" in line for line in lines)
-        assert any("CONFIG_ARCHITECTURE.md" in line for line in lines)
+        lines = config_edit.explain("read_only_commands")
+        held = len(config_edit.file_value("read_only_commands"))
+        assert any(f"and {held - 12} more" in line for line in lines)
 
 
 class TestTheWorkspaceIsNotAutomaticallyTheProject:
@@ -1047,7 +1092,7 @@ class TestTheRelaunch:
     be asserted without replacing the test process to find out."""
 
     def _request(self, **kwargs):
-        return config_edit.RestartRequest(key="max_tokens", **kwargs)
+        return config_edit.RestartRequest(key="max_output_tokens", **kwargs)
 
     def test_the_thread_on_screen_replaces_any_that_was_passed(self):
         request = self._request(thread_id="new-id")
@@ -1104,6 +1149,29 @@ class TestTheRelaunch:
             ["main.py", "--tui", "--ref", "a", "--ref=b", "--effort", "low"])[2:]
         assert rest == ["--tui", "--effort", "low", "--thread", "t"]
 
+    @pytest.mark.parametrize("typed", [
+        ["--preset", "permissive"], ["--preset=permissive"],
+        ["--pres", "permissive"], ["--trust-project"], ["--trust"],
+        ["--preset", "permissive", "--trust-project"]],
+        ids=" ".join)
+    def test_what_the_first_launch_settled_is_not_asked_again(self, typed):
+        """The preset is in config.yaml, which the restart is there to read
+        again, and the grant is in the trust store. Both spellings argparse
+        takes: `--flag=value`, and a flag cut short."""
+        rest = main.relaunch_argv(
+            self._request(thread_id="t"),
+            ["main.py", "--tui", *typed, "--effort", "low"])[2:]
+        assert rest == ["--tui", "--effort", "low", "--thread", "t"]
+
+    def test_a_value_or_a_longer_flag_is_not_taken_for_one(self):
+        """`--project-config` shares a beginning with nothing dropped, and
+        `--p` is no flag argparse would take."""
+        rest = main.relaunch_argv(
+            self._request(), ["main.py", "--tui", "--effort", "high"])[2:]
+        assert rest == ["--tui", "--effort", "high"]
+        assert main._drop_flag(["--p", "x", "--project-config"],
+                               "--preset") == ["--p", "x", "--project-config"]
+
     def test_windows_waits_rather_than_orphaning_the_terminal(self,
                                                               mocker):
         """Windows has no exec: the C runtime emulates it by starting a
@@ -1129,7 +1197,7 @@ class TestTheRelaunch:
 
 
 class TestRememberedPairIsSurfaced:
-    """The `/model` memory and the `/config model_name` row are two tiers:
+    """The `/model` memory and the `/config default_model` row are two tiers:
     the remembered whole-pair from ui_preferences.json and the harness
     default from config.yaml. The panel used to show only the file value
     as `now`, so a session running a remembered model read as running the
@@ -1139,43 +1207,43 @@ class TestRememberedPairIsSurfaced:
     pair = ("OPENROUTER", "nex-agi/nex-n2.5-pro:free")
 
     def test_the_panel_names_the_remembered_pair(self):
-        row = config_edit.find("model_name", self.pair)
+        row = config_edit.find("default_model", self.pair)
         assert (f"remembered {self.pair[0]} | {self.pair[1]}"
                 in row.summary)
         assert "now " in row.summary  # the file value stays first
 
     def test_other_rows_carry_no_remembered_pair(self):
-        row = config_edit.find("max_tokens", self.pair)
+        row = config_edit.find("max_output_tokens", self.pair)
         assert row.remembered is None
         assert "remembered" not in row.summary
 
     def test_nothing_is_shown_when_nothing_is_remembered(self):
-        row = config_edit.find("model_name")
+        row = config_edit.find("default_model")
         assert row.remembered is None
         assert "remembered" not in row.summary
 
     def test_explain_names_the_running_pair_when_it_is_in_force(self):
         lines = " ".join(config_edit.explain(
-            "model_name", remembered=self.pair, session_pair=self.pair))
+            "default_model", remembered=self.pair, session_pair=self.pair))
         assert f"running {self.pair[0]} | {self.pair[1]}" in lines
         assert "remembered with /model" in lines
         assert "still wins at the next launch" in lines
 
     def test_explain_says_when_a_remembered_pair_is_dormant(self):
         lines = " ".join(config_edit.explain(
-            "model_name", remembered=self.pair,
+            "default_model", remembered=self.pair,
             session_pair=("ANTHROPIC", "claude-sonnet-5")))
         assert "stored, but this session is not running it" in lines
 
     def test_explain_says_flags_outrank_a_remembered_pair(self):
         lines = " ".join(config_edit.explain(
-            "model_name", remembered=self.pair, cli_pinned=True,
+            "default_model", remembered=self.pair, cli_pinned=True,
             session_pair=self.pair))
         assert "stored, but this session is not running it" in lines
 
     def test_explain_names_a_flag_pinned_session(self):
         lines = " ".join(config_edit.explain(
-            "model_name", cli_pinned=True,
+            "default_model", cli_pinned=True,
             session_pair=("OPENAI", "gpt-5.1")))
         assert "pinned with --provider/--model" in lines
         assert "running OPENAI | gpt-5.1" in lines
@@ -1184,13 +1252,13 @@ class TestRememberedPairIsSurfaced:
             self, monkeypatch):
         monkeypatch.setenv("AGENT_MODEL", "from-the-variable")
         lines = " ".join(config_edit.explain(
-            "model_name", remembered=self.pair, session_pair=self.pair))
+            "default_model", remembered=self.pair, session_pair=self.pair))
         assert "outranks it this session" in lines
         assert "what this session is using" not in lines
 
     def test_an_environment_claim_stands_without_one(self, monkeypatch):
         monkeypatch.setenv("AGENT_MODEL", "from-the-variable")
-        lines = " ".join(config_edit.explain("model_name"))
+        lines = " ".join(config_edit.explain("default_model"))
         assert "what this session is using" in lines
 
     def test_a_pending_write_names_the_running_pair(
@@ -1198,10 +1266,10 @@ class TestRememberedPairIsSurfaced:
         monkeypatch.delenv("AGENT_MODEL", raising=False)
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
-        proposal = config_edit.propose("model_name", "other-model")
+        proposal = config_edit.propose("default_model", "other-model")
         config_edit.write(proposal.text, proposal.newline, expected=proposal.base)
         lines = " ".join(config_edit.explain(
-            "model_name", session_pair=self.pair))
+            "default_model", session_pair=self.pair))
         assert ("still running OPENROUTER | "
                 "nex-agi/nex-n2.5-pro:free" in lines)
 
@@ -1274,33 +1342,33 @@ class TestAFileEditedUnderTheSessionSaysSo:
         target = self._broken(
             tmp_path, monkeypatch,
             lambda text: "\n".join(line for line in text.split("\n")
-                                   if not line.startswith("max_tokens:")))
+                                   if not line.startswith("max_output_tokens:")))
 
         with pytest.raises(ValueError) as caught:
             config_edit.catalogue()
 
         message = str(caught.value)
         assert str(target) in message
-        assert "max_tokens" in message
+        assert "max_output_tokens" in message
         assert "relaunch" in message.lower()
 
+    @pytest.mark.parametrize("table", ["tools", "models", "sites"])
     def test_a_flattened_table_names_the_file_and_the_remedy(
-            self, tmp_path, monkeypatch):
-        """The SECOND subscript, not the first: `tree["tool_permissions"]`
+            self, tmp_path, monkeypatch, table):
+        """The SECOND subscript, not the first: `tree["tools"]`
         answers with the scalar and `[tool]` raises `TypeError: string
         indices must be integers`. Not a ValueError and not an OSError --
         and this is the shape measurement found on top of the two the
         finding reported."""
         target = self._broken(tmp_path, monkeypatch,
-                              lambda text: _scalarise(text,
-                                                      "tool_permissions"))
+                              lambda text: _scalarise(text, table))
 
         with pytest.raises(ValueError) as caught:
             config_edit.catalogue()
 
         message = str(caught.value)
         assert str(target) in message
-        assert "tool_permissions" in message
+        assert table in message
         assert "relaunch" in message.lower()
 
     def test_a_file_that_no_longer_parses_names_the_file_and_the_remedy(
@@ -1310,7 +1378,7 @@ class TestAFileEditedUnderTheSessionSaysSo:
         not parse now it has been edited since."""
         target = self._broken(
             tmp_path, monkeypatch,
-            lambda text: text.replace("max_tokens:", "max_tokens: : :", 1))
+            lambda text: text.replace("max_output_tokens:", "max_output_tokens: : :", 1))
 
         with pytest.raises(ValueError) as caught:
             config_edit.catalogue()
@@ -1327,13 +1395,13 @@ class TestAFileEditedUnderTheSessionSaysSo:
         self._broken(
             tmp_path, monkeypatch,
             lambda text: "\n".join(line for line in text.split("\n")
-                                   if not line.startswith("max_tokens:")))
+                                   if not line.startswith("max_output_tokens:")))
 
         for read in (config_edit.catalogue,
-                     lambda: config_edit.find("max_tokens"),
+                     lambda: config_edit.find("max_output_tokens"),
                      lambda: config_edit.matching("max_"),
                      config_edit.pending_changes,
-                     lambda: config_edit.file_value("max_tokens")):
+                     lambda: config_edit.file_value("max_output_tokens")):
             with pytest.raises(ValueError):
                 read()
 
@@ -1344,8 +1412,8 @@ class TestAFileEditedUnderTheSessionSaysSo:
         _copy_config(tmp_path, monkeypatch)
         config_edit.forget_document()
 
-        assert config_edit.find("max_tokens").in_file == 32000
-        assert config_edit.file_value("tool_permissions.read") is not None
+        assert config_edit.find("max_output_tokens").in_file == 32000
+        assert config_edit.file_value("tools.read") is not None
         assert len(config_edit.catalogue()) > 100
 
 
@@ -1431,10 +1499,17 @@ class TestWhatAPersonReadsNamesConfigYaml:
                         and id(node) not in docstrings):
                     yield rel, node.lineno, node.value
 
+    # Exact path-table entries (not reader-facing prose) that legitimately
+    # name the repository file `config.py`.
+    _PATH_ENTRIES = frozenset({
+        ("scripts/plugin_ci.py", "config.py"),
+    })
+
     def test_no_message_sends_a_reader_to_config_py(self):
         named = [f"{rel}:{line}: {text[:70]!r}"
                  for rel, line, text in self._literals()
-                 if re.search(r"\bconfig\.py\b", text)]
+                 if re.search(r"\bconfig\.py\b", text)
+                 and (rel, text) not in self._PATH_ENTRIES]
         assert not named, (
             "these strings name config.py, which is the loader and not a "
             "file to edit -- name config.yaml:\n  " + "\n  ".join(named))
@@ -1475,3 +1550,8 @@ class TestWhatAPersonReadsNamesConfigYaml:
         assert not self._attribute_spelling("PERSIST_SOURCE_TEXT")
         assert self._attribute_spelling("config.SHELL_APPROVAL_MODE")
         assert self._attribute_spelling("Raise MAX_INJECTED_REFS first")
+
+
+def test_authority_key_handles_split_alias_allow_unisolated_host_commands():
+    assert config_edit.authority_key("allow_unisolated_host_commands") == "host_inherit_environment"
+    assert config_edit.authority_key("ALLOW_UNISOLATED_HOST_COMMANDS") == "host_inherit_environment"

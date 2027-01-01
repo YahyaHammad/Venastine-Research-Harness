@@ -672,10 +672,8 @@ class TestWhereTheFileLives:
 
 
 class TestTheTwinHelpersAgree:
-    """`main._secret_twin_name` and `tui.app._secret_twin` are the same
-    nine lines in two modules, because main.py must not import the TUI
-    (that would pull Textual into every CLI run). Held against each other
-    here, so the duplication is a checked one rather than a hole."""
+    """`security.secrets.twin_name` is the single helper both shells use
+    for `ssh.<host>.login` <-> `ssh.<host>.sudo` (SS58)."""
 
     @pytest.mark.parametrize("name,expected", [
         ("ssh.build.login", "ssh.build.sudo"),
@@ -686,11 +684,7 @@ class TestTheTwinHelpersAgree:
         ("", None),
     ])
     def test_both_copies_answer_the_same(self, name, expected):
-        import main
-        from tui import app as tui_app
-
-        assert main._secret_twin_name(name) == expected
-        assert tui_app._secret_twin(name) == expected
+        assert secrets.twin_name(name) == expected
 
 
 class TestTheMarkerMatchesTheRedactor:

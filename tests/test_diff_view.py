@@ -143,6 +143,10 @@ class TestTheWrap:
         code that comes back left-aligned is a different line of code."""
         assert diffs.wrap_source("        deeply indented", 40) == \
             ["        deeply indented"]
+        assert diffs.wrap_source("        very_long_identifier_here", 20) == \
+            ["        very_long_id", "entifier_here"]
+        assert diffs.wrap_source("    first second third", 16) == \
+            ["    first second", "third"]
 
     def test_an_unmeasurable_width_returns_the_line_whole(self):
         """A widget built bare in this suite has no size, and `_wrap_width`
@@ -494,7 +498,7 @@ async def test_a_write_to_a_new_file_is_all_addition(tmp_path, monkeypatch):
         app._transcript.reset()
         await _drive(app, pilot, "write",
                      {"path": "fresh.md", "content": "one\ntwo"},
-                     {"result": "Wrote 7 characters to fresh.md"})
+                     {"result": "Created fresh.md (7 characters)"})
         blocks = [t for r, t in app._transcript._entries if r == "diff"]
 
     _path, rows = diffs.parse(blocks[0])

@@ -36,7 +36,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only, never imported at runtime
 
 
 # The tools whose approval is decided by `shell_approval_mode` and nothing
-# else, so they have a `tool_permissions` field and no `tool_approvals` one.
+# else, so their word in `tools` is `disabled` or `allowed`, never `ask`.
 # `shell` since §28 (G3): a field there was the ratchet, and every answer it
 # could give is one the mode already names. The two background-session start
 # tools since ROADMAP_v3 §49 (SS16), because they run a command through the
@@ -52,6 +52,13 @@ APPROVAL_BY_SHELL_MODE = frozenset({"shell", "shell_background",
                                     "shell_interactive"})
 
 
+#: The names that exist only once something third-party is connected or
+#: installed: an MCP server's tools (§17) and, since ROADMAP_v4 §166 slice
+#: 2, a plugin's (PN20). Neither can ever have a declared field, and both
+#: are allowed but asked about by default, for the same reasons.
+DYNAMIC_PREFIXES = ("mcp__", "plugin__")
+
+
 def _default_for_unknown_tool(tool_name: str) -> bool:
     """Explicit, named default for tools with no declared field, rather
     than letting getattr's fallback decide by omission.
@@ -65,8 +72,12 @@ def _default_for_unknown_tool(tool_name: str) -> bool:
     and for statically registered tools, omission is caught outright by
     assert_permissions_declared() at import time (D24), so this branch
     should be unreachable for them.
+
+    A plugin's `plugin__<plugin>__<tool>` is allowed for the MCP reason:
+    its control point is the plugin's own trust modal (§166 PN15), and
+    `plugins_enabled` and `/plugin disable` are the switches over it.
     """
-    return tool_name.startswith("mcp__")
+    return tool_name.startswith(DYNAMIC_PREFIXES)
 
 
 def _default_for_unknown_approval(tool_name: str) -> bool:
@@ -80,9 +91,12 @@ def _default_for_unknown_approval(tool_name: str) -> bool:
     entries that installers appended.
 
     Everything else unknown defaults to not requiring approval, matching
-    the previous getattr fallback.
+    the previous getattr fallback. A plugin's tools ask for the same
+    reason an MCP server's do, and because the owner decided they should
+    (§166 PN23); `/plugin approval <id> auto` is the per-plugin opt-out,
+    set through set_dynamic_approval_default below.
     """
-    return tool_name.startswith("mcp__")
+    return tool_name.startswith(DYNAMIC_PREFIXES)
 
 
 # Base approval defaults for tools that cannot have a declared field --
@@ -218,7 +232,7 @@ def assert_permissions_declared(tool_names: Iterable[str]) -> None:
     missing = [
         name
         for name in tool_names
-        if not name.startswith("mcp__")
+        if not name.startswith(DYNAMIC_PREFIXES)
         and not (hasattr(permissions, name)
                  and (name in APPROVAL_BY_SHELL_MODE
                       or hasattr(approvals, name)))
@@ -227,11 +241,10 @@ def assert_permissions_declared(tool_names: Iterable[str]) -> None:
         raise RuntimeError(
             "Tools are registered with no declared permission/approval "
             f"field, so they would be silently denied forever: {sorted(missing)}. "
-            "Add a bool field for each to ToolPermissionsModel and -- "
-            f"except {sorted(APPROVAL_BY_SHELL_MODE)}, whose approval lives "
-            "solely in shell_approval_mode -- to ToolApprovalsModel in "
-            "config_schema.py, and a key for each to tool_permissions "
-            "(and, with the same exception, tool_approvals) in config.yaml "
+            "Add a field for each to ToolsModel in config_schema.py (without "
+            f"`ask` for {sorted(APPROVAL_BY_SHELL_MODE)}, whose approval "
+            "lives solely in shell_approval_mode), and its word to tools in "
+            "config.yaml "
             "(ROADMAP_v2 §15, D24). The field names live in Python so this "
             "check stays a build-time one; the values live in the YAML."
         )

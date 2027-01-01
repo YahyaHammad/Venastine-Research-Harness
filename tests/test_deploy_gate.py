@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location(
@@ -118,6 +119,19 @@ class TestTheVerdict:
         checks.append(_check("gate", 8, status="in_progress",
                              conclusion=None))
         assert _decide(runs, checks).verdict == gate.DEPLOY
+
+    @pytest.mark.parametrize("status, conclusion", [
+        ("completed", "failure"), ("in_progress", None)])
+    def test_the_wikis_run_on_the_tag_is_not_counted(self, status, conclusion):
+        """It copies the released pages to the wiki and checks nothing about
+        the code, so a wiki that refuses the push does not hold the demo."""
+        runs, checks = _green()
+        runs.append(_run("wiki", 9, branch="v0.3.83", status=status,
+                         conclusion=conclusion, path=gate.WIKI_WORKFLOW))
+        checks.append(_check("publish", 9, status=status,
+                             conclusion=conclusion))
+        assert _decide(runs, checks).verdict == gate.DEPLOY
+        assert (gate.ROOT / gate.WIKI_WORKFLOW).is_file()
 
     def test_a_check_from_another_app_counts(self):
         runs, checks = _green()
@@ -451,6 +465,13 @@ class TestWhichWorkflowsAreRequired:
         assert "publish (npm)" not in names
         assert all(wf.path != gate.DEPLOY_WORKFLOW
                    for wf in gate.required_workflows())
+        for wf in gate.required_workflows():
+            on = gate._triggers(yaml.safe_load(
+                (gate.ROOT / wf.path).read_text(encoding="utf-8")))
+            assert "pull_request" in on, f"{wf.path} skips pull requests"
+            assert (on["push"] or {}).get("branches") == ["main"], (
+                f"{wf.path} runs on every branch push, so each commit of a "
+                f"pull request runs it twice")
 
     def test_the_bare_on_key_yaml_reads_as_true_is_understood(self, tmp_path):
         self._write(tmp_path, "a.yml", "name: a\non:\n  push:\n")

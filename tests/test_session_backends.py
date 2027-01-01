@@ -13,7 +13,6 @@ the Popen keyword arguments are what is asserted.
 """
 
 import os
-import shlex
 import signal
 import subprocess
 from unittest.mock import MagicMock, patch
@@ -85,6 +84,12 @@ class TestTheOneShotArgvIsUnchangedButForTheProcessLabel:
             # ROADMAP_v3 §140 (CD1): the second, and the two capabilities.
             "--cap-drop", "MKNOD", "--cap-drop", "SETFCAP",
             *protected_paths.readonly_mounts(real),
+            # No network, so no proxy: `sandbox._proxy_flags`.
+            *(part for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY",
+                                "https_proxy", "FTP_PROXY", "ftp_proxy",
+                                "ALL_PROXY", "all_proxy", "NO_PROXY",
+                                "no_proxy")
+              for part in ("-e", f"{name}=")),
             "-e", "PATH=/usr/bin:/bin:/usr/local/bin",
             config.SANDBOX_DOCKER_IMAGE, "bash", "-c", "echo hi"]
 
@@ -95,9 +100,8 @@ class TestTheOneShotArgvIsUnchangedButForTheProcessLabel:
 class TestTheRouteIsTheContainmentTheGateAssumed:
 
     _CONTAINMENT = {
-        sandbox.ROUTE_HOST_READ: capability.UNCONTAINED,
+        sandbox.ROUTE_HOST: capability.UNCONTAINED,
         sandbox.ROUTE_CONTAINER: capability.CONTAINED,
-        sandbox.ROUTE_INERT_HOST: capability.UNCONTAINED,
         sandbox.ROUTE_FALLBACK: capability.UNCONTAINED,
         sandbox.ROUTE_UNAVAILABLE: capability.UNAVAILABLE,
         sandbox.ROUTE_WSL: capability.UNCONTAINED,
@@ -105,7 +109,7 @@ class TestTheRouteIsTheContainmentTheGateAssumed:
     }
 
     @pytest.mark.parametrize("backend_up", [False, True])
-    @pytest.mark.parametrize("backend", ["container", "wsl", "ssh"])
+    @pytest.mark.parametrize("backend", [None, "container", "host", "wsl", "ssh"])
     @pytest.mark.parametrize("fallback", [False, True])
     @pytest.mark.parametrize("docker", [False, True])
     @pytest.mark.parametrize("tier", [INERT, HOST_READ, SANDBOXED,
@@ -132,7 +136,7 @@ class TestTheRouteIsTheContainmentTheGateAssumed:
         still be compared against each other here -- which is the property
         this test exists for, and the reason it is safe to say so.
         """
-        set_posture(monkeypatch, allow_insecure_fallback=fallback,
+        set_posture(monkeypatch, allow_host_backend=backend_up, allow_insecure_fallback=fallback,
                     allow_wsl_backend=backend_up,
                     allow_ssh_backend=backend_up)
         monkeypatch.setattr(sandbox, "_wsl_probe",
@@ -221,7 +225,8 @@ class TestHostSessions:
 
     def test_the_fallback_runs_the_shell_with_a_scrubbed_environment(
             self, popen, ws, monkeypatch):
-        set_posture(monkeypatch, allow_insecure_fallback=True)
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True)
+        monkeypatch.setattr(sandbox.platform, "system", lambda: "Linux")
         with patch("security.sandbox._unix_resource_limits") as limits:
             limits.return_value = None
             session = sandbox.start_sandboxed(
@@ -235,14 +240,52 @@ class TestHostSessions:
         assert session.ran_on == "host"
         limits.assert_called_once_with(cpu_seconds=900)
 
-    @pytest.mark.parametrize("tier, docker", [(HOST_READ, True),
-                                              (INERT, False)])
-    def test_a_host_read_or_an_inert_session_without_a_runtime_is_an_argv(
-            self, popen, ws, tier, docker):
+    def test_unisolated_fallback_session_inherits_host_env_and_skips_rlimits(
+            self, popen, ws, monkeypatch):
+        monkeypatch.setenv("USER_TOOLCHAIN_HOME", "/opt/toolchain")
+        monkeypatch.setenv("VENASTINE_HOSTED", "shared")
+        monkeypatch.setenv("AGENT_PROVIDERS_FILE", "/secret/providers.json")
+        monkeypatch.setenv("VEN_ASKPASS_TOKEN", "tok-123")
+        monkeypatch.setenv("APP_DB_PATH", "/secret/app.db")
+        set_posture(monkeypatch, allow_host_backend=True, allow_insecure_fallback=True,
+                    host_inherit_environment=True, host_no_limits=True)
+        with patch("security.sandbox._unix_resource_limits") as limits:
+            session = sandbox.start_sandboxed(
+                "python x.py", ws, profile=_profile(SANDBOXED),
+                docker_available=False, timeout_s=900, shell_binary="bash")
+        args, kwargs = popen.call_args
+        assert args[0] == ["bash", "-c", "python x.py"]
+        assert kwargs["cwd"] == ws
+        assert kwargs["env"].get("USER_TOOLCHAIN_HOME") == "/opt/toolchain"
+        for stripped in ("VENASTINE_HOSTED", "AGENT_PROVIDERS_FILE",
+                         "VEN_ASKPASS_TOKEN", "APP_DB_PATH"):
+            assert stripped not in kwargs["env"]
+        assert kwargs["preexec_fn"] is None
+        limits.assert_not_called()
+        assert kwargs["stdin"] is subprocess.DEVNULL
+        assert session.ran_on == "host"
+        assert session.disk_watch is not None
+
+    def test_unisolated_fallback_alone_cannot_start_a_fallback_session(
+            self, popen, ws, monkeypatch):
+        set_posture(monkeypatch, allow_insecure_fallback=False,
+                    host_inherit_environment=True, host_no_limits=True)
+        with pytest.raises(SandboxUnavailable, match="No container runtime"):
+            sandbox.start_sandboxed(
+                "python x.py", ws, profile=_profile(SANDBOXED),
+                docker_available=False, timeout_s=60)
+        popen.assert_not_called()
+
+    @pytest.mark.parametrize("tier", [INERT, HOST_READ])
+    def test_host_reads_use_the_native_shell_and_effective_environment(
+            self, popen, ws, monkeypatch, tier):
+        monkeypatch.setenv("USER_TOOLCHAIN_HOME", "/opt/toolchain")
+        set_posture(monkeypatch, allow_host_backend=True, host_inherit_environment=True, host_no_limits=True)
         sandbox.start_sandboxed(
-            "cat notes.txt", ws, profile=_profile(tier),
-            docker_available=docker, timeout_s=60)
-        assert popen.call_args[0][0] == shlex.split("cat notes.txt")
+            "cat notes.txt", ws, profile=_profile(tier), backend="host",
+            docker_available=True, timeout_s=60, shell_binary="bash")
+        assert popen.call_args[0][0] == ["bash", "-c", "cat notes.txt"]
+        assert popen.call_args[1]["env"]["USER_TOOLCHAIN_HOME"] == "/opt/toolchain"
 
     def test_with_no_route_nothing_starts(self, popen, ws, monkeypatch):
         set_posture(monkeypatch, allow_insecure_fallback=False)
@@ -250,6 +293,16 @@ class TestHostSessions:
             sandbox.start_sandboxed(
                 "python x.py", ws, profile=_profile(SANDBOXED),
                 docker_available=False, timeout_s=60)
+        popen.assert_not_called()
+
+    def test_a_route_without_a_branch_is_refused(self, popen, ws, monkeypatch):
+        """Both functions name every route they serve and refuse the rest."""
+        monkeypatch.setattr(sandbox, "_route", lambda *_: "unlisted")
+        call = {"profile": _profile(SANDBOXED), "docker_available": True}
+        with pytest.raises(SandboxUnavailable):
+            sandbox.start_sandboxed("pytest -x", ws, timeout_s=60, **call)
+        with pytest.raises(SandboxUnavailable):
+            sandbox.run_sandboxed("pytest -x", ws, **call)
         popen.assert_not_called()
 
     def test_a_refused_workspace_starts_nothing(self, popen, ws):

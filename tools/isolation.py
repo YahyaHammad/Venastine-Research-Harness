@@ -159,7 +159,7 @@ def _resource_limits():
     import resource
 
     cpu_seconds = max(1, int(math.ceil(config.TOOL_COMPUTE_TIMEOUT_S)))
-    mem_bytes = config.SANDBOX_MEMORY_MB * 1024 * 1024
+    mem_bytes = config.TOOL_COMPUTE_MEMORY_MB * 1024 * 1024
 
     def _set_limits():
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
@@ -358,6 +358,12 @@ def _child_main() -> int:
     request = json.loads(sys.stdin.read())
     import importlib
 
+    from security import program_lookup
+
+    # Before the handler's module: pypdf looks for a program as it is
+    # imported, and on Python 3.11 the variable `_child_env` set does not
+    # reach that lookup by itself (ROADMAP_v3 §146, BN6).
+    program_lookup.keep_current_folder_out()
     module = importlib.import_module(request["module"])
     handler = getattr(module, request["function"])
     if request.get("confine"):

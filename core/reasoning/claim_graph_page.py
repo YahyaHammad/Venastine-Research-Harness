@@ -47,6 +47,7 @@ from core.reasoning import (
     wanted_sources,
     workspace_evidence,
 )
+from core.reasoning.base import one_line as _one_line
 from core.reasoning.source_corpus import normalize_url
 
 FILENAME = "claim_graph.html"
@@ -60,7 +61,6 @@ _PAD = 20
 _CHARS = 38           # characters on one line of a node
 
 _LINK = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
-_TIERS = ("HIGH", "MEDIUM", "LOW", "UNVERIFIED")
 
 _STYLE = """
 :root{color-scheme:dark;--bg:#161615;--fg:#e8e8e3;--muted:#a3a39b;
@@ -303,10 +303,6 @@ POLICY = ("default-src 'none'; "
 
 def _e(text) -> str:
     return html.escape(str(text), quote=True)
-
-
-def _one_line(text) -> str:
-    return " ".join(str(text or "").split())
 
 
 def _clip(text: str, limit: int) -> str:

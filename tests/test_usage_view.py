@@ -152,7 +152,8 @@ class TestTheLedgerKeepsModelsApart:
             (THREAD, "A", "m", None, ()),
             (RESEARCH, "B", "n", None, ()),
             (HARNESS, "A", "m", None, ()))
-        assert ledger.calls == 3
+        sections, _runs = ledger.snapshot()
+        assert sum(t.calls for blocks in sections.values() for _, t in blocks) == 3
 
     def test_concurrent_writers_lose_nothing(self):
         """Background children and the parallel tool pool write from
@@ -173,7 +174,7 @@ class TestTheLedgerKeepsModelsApart:
         for worker in workers:
             worker.join()
         sections, _runs = ledger.snapshot()
-        assert ledger.calls == 4000
+        assert sum(t.calls for _pair, t in sections[SUBAGENTS]) == 4000
         assert sum(t.totals["input_tokens"]
                    for _pair, t in sections[SUBAGENTS]) == 4000
 
@@ -301,7 +302,7 @@ class TestTheScope:
                 target=record, args=("A", "m", {"input_tokens": 3}))
             worker.start()
             worker.join()
-        assert ledger.calls == 0
+        assert ledger.snapshot()[0] == {}
 
 
 class TestTheReport:

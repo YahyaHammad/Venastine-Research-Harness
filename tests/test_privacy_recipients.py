@@ -27,7 +27,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 # Which command chooses each model role.
 ROLE_COMMANDS = {"critic": "critic", "embedder": "embedder",
-                 "subagent": "submodel"}
+                 "subagent": "submodel", "fallback": "fallback"}
 
 
 def _section(path: pathlib.Path, heading: str) -> str:
@@ -70,6 +70,11 @@ def test_the_critic_passes_named_are_the_ones_the_critic_runs():
     routed = set(re.findall(
         r'_run_pass_with_json_retry\("(Pass \w+)", [^,]+, critic_model, '
         r'critic_provider', source))
+    # Since batch 350 a pass that answers for claims is called through
+    # `batched` (ROADMAP_v3 §104, OC2), with the pair as keywords.
+    routed |= set(re.findall(
+        r'\bbatched\(\s*"(Pass \w+)",[^)]*?model=critic_model,\s*'
+        r'provider_name=critic_provider', source))
     assert routed == {"Pass 3a", "Pass 3b", "Pass 6b"}
 
 

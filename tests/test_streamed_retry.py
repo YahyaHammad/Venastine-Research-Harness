@@ -145,7 +145,7 @@ def harness(mocker, fake_storage, tmp_path):
     # that address is composed and refused. This file is not about that
     # rule (tests/test_url_supply.py is), and dispatch() is replaced above,
     # so the loop's half of the check is stubbed here too.
-    mocker.patch("core.loop.registry.composed_url", return_value=None)
+    mocker.patch("core.loop.registry.url_question", return_value=None)
 
     def drive(on_event=None, **kwargs):
         events, error = [], None

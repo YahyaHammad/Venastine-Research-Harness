@@ -286,12 +286,32 @@ def _is_fence_line(line: str) -> bool:
     return line.lstrip(" \t").startswith(FENCE)
 
 
+#: What `str.splitlines` ends a line on, which is how the splitter below
+#: finds its lines.
+_LINE_ENDS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
+
+
 def _fence_line_count(text: str) -> int:
     """How many fence-lines `text` holds. `commit_span`'s parity check,
     kept beside the splitter so the two cannot drift into substring
-    counting on one path and line counting on the other."""
-    return sum(1 for raw in text.splitlines()
-               if _is_fence_line(raw))
+    counting on one path and line counting on the other.
+
+    Goes from one FENCE to the next and asks whether it starts its line,
+    rather than asking every line whether it starts with one. `commit_span`
+    runs this over the whole answer so far for each piece that arrives, so
+    a long answer paid for all its lines each time.
+    `test_the_fence_count_is_the_line_by_line_one` holds it to
+    `_is_fence_line`."""
+    count = 0
+    at = text.find(FENCE)
+    while at >= 0:
+        start = at
+        while start and text[start - 1] in " \t":
+            start -= 1
+        if not start or text[start - 1] in _LINE_ENDS:
+            count += 1
+        at = text.find(FENCE, at + len(FENCE))
+    return count
 
 
 def split_blocks(text: str):
@@ -482,7 +502,7 @@ def _delimiter_aligns(text: str, columns: int):
     asking: a `|---|` under a three-column header is not a table with a
     mistake in it, it is not a table.
     """
-    if not text.strip():
+    if verbatim(text) or not text.strip():
         return None
     cells = _cells(text)
     if len(cells) != columns:
@@ -516,7 +536,7 @@ def _delimiter_possible(prefix: str) -> bool:
     Deciding this from a prefix is what keeps a `|` inside a sentence from
     holding the whole paragraph that follows it.
     """
-    return all(char in _DELIMITER_CHARS for char in prefix)
+    return not verbatim(prefix) and all(char in _DELIMITER_CHARS for char in prefix)
 
 
 # ---------------------------------------------------------------------------
@@ -1053,17 +1073,9 @@ def _plain_cut(line: str, start: int, width: int):
             space_at = index
         cells += cell_len(char)
         if cells > width:
-            break
-    else:
-        return None
-    if space_at > start:
-        return space_at + 1
-    cells = 0
-    for index in range(start, len(line)):
-        char_cells = cell_len(line[index])
-        if cells + char_cells > width:
+            if space_at > start:
+                return space_at + 1
             return index if index > start else None
-        cells += char_cells
     return None
 
 
@@ -1099,7 +1111,7 @@ def plain_wrap(line: str, width: int) -> list[str]:
     return rows
 
 
-def wrap_display(line: str, width: int, *, block: bool = False):
+def wrap_display(line: str, width: int):
     """The rows `line` occupies when drawn at `width` cells.
 
     `width_split`'s rule applied until the text runs out, but in ONE pass
@@ -1107,8 +1119,8 @@ def wrap_display(line: str, width: int, *, block: bool = False):
     would rescan from the start of the remainder each time and go
     quadratic on a long line, once per render and again on every `/theme`.
 
-    `block` defaults to False because the only caller wraps a list item's
-    BODY, which is a fragment of its line: the marker has already been
+    Parses inline spans (`block=False`) because the only caller wraps a list
+    item's BODY, which is a fragment of its line: the marker has already been
     taken off the front, so nothing about where the line started applies
     to it any more.
 
@@ -1119,14 +1131,12 @@ def wrap_display(line: str, width: int, *, block: bool = False):
     """
     if width <= 0 or not line:
         return [line]
-    points = _cut_points(_spans(line, block=block))
-    if not points:
-        return [line]
+    points = _cut_points(_spans(line, block=False))
 
     rows, start, base, space = [], 0, 0, None
     for index, cells in points:
         if cells - base > width:
-            cut = space if space is not None else None
+            cut = space
             if cut is None and index > start:
                 cut = (index, cells)
             if cut is not None:
@@ -1150,9 +1160,9 @@ def _opens_line_construct(line: str) -> bool:
     function's caller ENFORCES. The renderer asks "is this one", and past
     the limit the answer is no; the cap asks "should I still be waiting",
     and it has to hold first in order to give up afterwards.
+    The caller has already skipped `verbatim(line)`.
     """
-    return not verbatim(line) and bool(_HEADING.match(line)
-                                       or _LIST.match(line))
+    return bool(_HEADING.match(line) or _LIST.match(line))
 
 
 def commit_span(committed: str, pending: str):
@@ -1179,6 +1189,7 @@ def commit_span(committed: str, pending: str):
     line_at = None
     lines = pending.splitlines(keepends=True)
     in_table = False
+    in_table_delimiter = False
     offset = 0
 
     for index, raw in enumerate(lines):
@@ -1187,8 +1198,13 @@ def commit_span(committed: str, pending: str):
         complete = raw.endswith("\n")
         line = _strip_eol(raw)
 
+        if in_table_delimiter:
+            in_table_delimiter = False
+            continue
+
+        is_fence = _is_fence_line(line)
         if fence_open:
-            if _is_fence_line(line):
+            if is_fence:
                 fence_open = False
                 # ONLY once that line has ended. §38's own pin is this
                 # case: a block whose closing fence has no newline after
@@ -1200,17 +1216,14 @@ def commit_span(committed: str, pending: str):
                     block_at = None
             continue
 
-        # A table ends at the first line that is not a row, and a fence
-        # opener is one -- so this is settled BEFORE the fence branch. The
-        # other order clears the table's hold by never reaching it, and
-        # then the fence's own hold reports a later offset than the table
-        # it silently swallowed.
+        # As in split_blocks, a fence ends the table even if its info
+        # string contains a pipe. Release the table before holding the fence.
         if in_table:
-            if _is_row(line):
+            if not is_fence and _is_row(line):
                 continue
             in_table, block_at = False, None
 
-        if _is_fence_line(line):
+        if is_fence:
             fence_open, block_at = True, _hold(block_at, start)
             continue
 
@@ -1220,7 +1233,9 @@ def commit_span(committed: str, pending: str):
                 block_at = _hold(block_at, start)
                 continue
             if verdict:
-                in_table, block_at = True, _hold(block_at, start)
+                in_table, in_table_delimiter, block_at = (
+                    True, True, _hold(block_at, start)
+                )
                 continue
             # settled as prose: fall through and treat it as a normal line
 

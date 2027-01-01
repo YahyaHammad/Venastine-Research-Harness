@@ -10,7 +10,11 @@ import httpx
 from pydantic import BaseModel, Field
 
 import config
-from safety.policy_enforcement import is_url_permitted, redact_output_text
+from safety.policy_enforcement import (
+    is_url_permitted,
+    permitted_addresses,
+    redact_output_text,
+)
 from tools.builtin import _net_common, _pace, _page_text, _robots
 from tools.builtin._net_common import MAX_URL_CHARS, ThirdPartyText, TTLCache
 
@@ -24,7 +28,11 @@ _TOOL_DESCRIPTION = (
     "it was truncated, its message names the offset to pass for the next "
     "page."
 )
-MAX_CONTENT_CHARS = 5000
+# How many characters one page of a document is, and so what one step of a
+# reading pass can take in. 10,000 since batch 369, the owner's figure; 5,000
+# until then, at which an 80,000-character paper was 16 pages. `read_source`
+# pages a supplied file by the same number.
+MAX_CONTENT_CHARS = 10_000
 
 # ROADMAP_v2 §31 (H7), #55. How many BYTES of a TEXT body -- JSON, plain
 # text, XML, source -- may be pulled off the wire before the connection is
@@ -32,7 +40,7 @@ MAX_CONTENT_CHARS = 5000
 # needed and they bound different things: MAX_CONTENT_CHARS is what the
 # model reads, this is what the process holds.
 #
-# Generous next to 5000 characters -- a multi-byte encoding can spend
+# Generous next to 10,000 characters -- a multi-byte encoding can spend
 # four bytes on one of them -- because the point is not to be tight. It
 # is that `response.text` had no ceiling AT ALL: httpx.get buffers the
 # entire body before the slice happens, and the body is chosen by
@@ -56,8 +64,10 @@ REQUEST_TIMEOUT_S = 8.0
 HELD_CHARS = 200_000
 
 # How many link markers one page of text lists URLs for. Past it the page
-# says how many more it cited, so the cut is visible.
-LINKS_PER_PAGE = 30
+# says how many more it cited, so the cut is visible. Twice what it was
+# before batch 369, as the page is: at 30 a page of double the text would
+# have listed half of what it cites.
+LINKS_PER_PAGE = 60
 
 # Redirects are followed BY HAND (see run()), so this is the loop bound,
 # not httpx's. httpx's own default is 20; this is lower because a
@@ -80,11 +90,11 @@ _ACCEPT = ("text/html,application/xhtml+xml,application/pdf;q=0.9,"
 # actually pages over, not the milliseconds an eager probe measures:
 # four were byte-identical and `news.ycombinator.com` was not. Its first
 # difference landed at byte 2,019, INSIDE page 1, and the text at
-# offset 5000..10000 differed between the two fetches. So a model that read
-# page 1 and asked for page 2 would have been handed two halves of two
-# different documents, spliced at an arbitrary point, with nothing in the
-# result able to say so. A news front page is exactly what a research run
-# reads.
+# offset 5000..10000, page 2 then, differed between the two fetches. So a
+# model that read page 1 and asked for page 2 would have been handed two
+# halves of two different documents, spliced at an arbitrary point, with
+# nothing in the result able to say so. A news front page is exactly what a
+# research run reads.
 #
 # Since batch 240 a page PAST the held window does re-fetch, because the
 # owner asked for the whole document to be readable. The splice that
@@ -267,36 +277,38 @@ def _bounded_body(response, url: str) -> tuple:
     runs once, on the whole decoded text, above both the cache and the
     slice.
     """
-    declared = _kind_from_type(_content_type(response))
+    content_type = _content_type(response)
+    declared = _kind_from_type(content_type)
     if declared == "pdf":
+        pdf_limit = _limit_for("pdf")
         length = _header(response, "content-length")
-        if length.isdigit() and int(length) > _limit_for("pdf"):
-            raise _Refused(_too_large(url, int(length), _limit_for("pdf")))
+        if length.isdigit() and int(length) > pdf_limit:
+            raise _Refused(_too_large(url, int(length), pdf_limit))
     if declared == "binary":
-        raise _Refused(_binary(url, _content_type(response)))
+        raise _Refused(_binary(url, content_type))
+
+    def _classify(sample: bytes) -> tuple[str, int]:
+        sniffed = _sniff(sample, declared)
+        if sniffed == "binary":
+            raise _Refused(_binary(url, content_type))
+        return sniffed, _limit_for(sniffed)
+
     chunks, total, kind, limit = [], 0, None, MAX_CONTENT_BYTES
     for chunk in response.iter_bytes():
         chunks.append(chunk)
         total += len(chunk)
         if kind is None and (total >= 1024 or not chunk):
-            kind = _sniff(b"".join(chunks), declared)
-            if kind == "binary":
-                raise _Refused(_binary(url, _content_type(response)))
-            limit = _limit_for(kind)
+            kind, limit = _classify(b"".join(chunks))
         if kind is not None and total > limit:
             if kind == "pdf":
                 raise _Refused(_too_large(url, total, limit))
-            raw = b"".join(chunks)[:limit]
-            return kind, raw, True
+            return kind, b"".join(chunks)[:limit], True
     raw = b"".join(chunks)
     if kind is None:
         # A body shorter than the sniff window is typed here, after the
         # loop -- and must still meet its limit, which a short limit can
         # make shorter than the window (the test that moves the constants).
-        kind = _sniff(raw, declared)
-        if kind == "binary":
-            raise _Refused(_binary(url, _content_type(response)))
-        limit = _limit_for(kind)
+        kind, limit = _classify(raw)
         if len(raw) > limit:
             if kind == "pdf":
                 raise _Refused(_too_large(url, len(raw), limit))
@@ -327,8 +339,8 @@ def _keep_link(third: ThirdPartyText):
     """The link filter `_page_text` applies: a URL this tool would refuse,
     or one too long for it to accept, is not offered as a route (A58)."""
     def keep(url: str) -> Optional[str]:
-        kept, withheld = third.url(url)
-        if kept is None or withheld:
+        kept, _ = third.url(url)
+        if kept is None:
             return None
         if is_url_permitted(kept, resolve=False):
             return None
@@ -396,16 +408,6 @@ def _held_pdf(url: str, raw: bytes, start: int):
 
 # ---- One page of a held document -------------------------------------------
 
-def _page(url: str, body: str, more: bool, offset: int) -> dict:
-    """One page of a whole held body, plus how to reach the next (§51).
-
-    The shape every caller before batch 240 used, kept for them: it is a
-    held document whose window is the whole body.
-    """
-    return _held_page(_Held(url=url, text=body, start=0, total=len(body),
-                            more=more, read_limit=MAX_CONTENT_BYTES), offset)
-
-
 def _held_page(held: _Held, offset: int, changed: bool = False) -> dict:
     """One page of a held document, plus how to reach the next (§51, PG1/PG4).
 
@@ -446,9 +448,10 @@ def _held_page(held: _Held, offset: int, changed: bool = False) -> dict:
         result["pages"] = held.pages
     cited = _page_text.markers_in(chunk)
     if cited:
-        listed = [n for n in cited if n in held.links][:LINKS_PER_PAGE]
+        present = [n for n in cited if n in held.links]
+        listed = present[:LINKS_PER_PAGE]
         result["links"] = {f"L{n}": held.links[n] for n in listed}
-        omitted = len([n for n in cited if n in held.links]) - len(listed)
+        omitted = len(present) - len(listed)
         if omitted:
             result["links_omitted"] = omitted
 
@@ -496,7 +499,8 @@ def _redacted(url: str, body: str) -> str:
     `check_output_policy`, so this text was always redacted -- but it was
     redacted AFTER the page had been cut out of it, and a pattern only
     matches what it can see whole. Measured (batch 106), a `ghp_` token
-    straddling character 5,000 survived both pages untouched, was rejoined by
+    straddling character 5,000, where page 1 ended then, survived both pages
+    untouched, was rejoined by
     the corpus's PG7 append, and landed in `sources/<sha256>.txt` and in the
     window sent to the embedding provider. Every one of the ten patterns is
     defeated by some cut; the fixed-length tokens and both credential shapes
@@ -691,7 +695,7 @@ def run(params: dict, parent_run=None) -> dict:
 
     url = parsed.url
     for _ in range(MAX_REDIRECTS):
-        refusal = is_url_permitted(url)
+        refusal, addresses = permitted_addresses(url)
         if refusal:
             return {"error": refusal}
 
@@ -714,7 +718,10 @@ def run(params: dict, parent_run=None) -> dict:
             # admitted and counted against the tool meter, once per hop.
             # Batch 240: a descriptive User-Agent, because Wikimedia
             # answers httpx's default with 403 (measured).
-            with _net_common.stream("GET", url, timeout=REQUEST_TIMEOUT_S,
+            # ROADMAP_v3 §148 (UP8): connected to the addresses the check
+            # above was given, so the host is not looked up twice.
+            with _net_common.stream("GET", url, addresses,
+                                    timeout=REQUEST_TIMEOUT_S,
                                     follow_redirects=False,
                                     headers={"User-Agent":
                                              _net_common.USER_AGENT,

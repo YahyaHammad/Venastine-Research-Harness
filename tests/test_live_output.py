@@ -843,14 +843,16 @@ class TestThePipelineToolLine:
             "belongs to the report")
         assert label < report
 
-    def test_a_pipeline_tool_line_renders_with_the_tool_style(self):
+    def test_a_pipeline_tool_line_renders_with_the_tool_style(self, monkeypatch):
         """The alias is the whole point of the dedicated branch: the
         else-branch styles by the role's own name, and `pipeline_tool`
         has no palette entry of its own -- without the branch the line
         would go out unstyled. A marker palette makes the difference
         visible outside a running app."""
+        import tui.widgets as widgets_mod
         transcript, written = _recording_objects()
-        transcript._styles = lambda: {"tool": "bold cyan"}
+        monkeypatch.setattr(
+            widgets_mod, "_styles_for", lambda _w: {"tool": "bold cyan"})
 
         transcript.write_role("pipeline_tool", "  ▸ web_search  q")
 
@@ -985,6 +987,16 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
     side of a fence.
     """
 
+    # Issue #411. Start with a paragraph so the stream is already open
+    # when the final table, pipe line or unclosed fence arrives.
+    FINAL_TABLE = (
+        "The costs:\n\n"
+        "| Pass | Calls |\n"
+        "|---|---|\n"
+        "| 1 | 4 |")
+    PROSE_WITH_PIPE = "Choose one:\n\nred | blue"
+    UNCLOSED_FENCE = "Try this:\n\n```py\nx = 1"
+
     CASES = {
         "one line": "One short line.",
         "paragraphs": (
@@ -1074,6 +1086,48 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
         # still be equal.
         "a list item past the hold limit": (
             "- " + ("filler word here " * 80) + "and the end of it.\n"),
+        # Issue #427. Two renderable blocks with no blank line between
+        # them split to [CodeBlock, "\n", CodeBlock]; the lone "\n" is
+        # structural and must draw nothing, not a blank row. A blank line
+        # between them ("\n\n") is one real row and must stay.
+        "adjacent fenced blocks": (
+            "```py\n"
+            "x = 1\n"
+            "```\n"
+            "```py\n"
+            "y = 2\n"
+            "```\n"),
+        "a table directly before a fence": (
+            "| Name | Value |\n"
+            "|---|---|\n"
+            "| x | 1 |\n"
+            "```py\n"
+            "y = 2\n"
+            "```\n"),
+        "a fence directly before a table": (
+            "```py\n"
+            "y = 2\n"
+            "```\n"
+            "| Name | Value |\n"
+            "|---|---|\n"
+            "| x | 1 |\n"),
+        "fenced blocks with a blank line between": (
+            "```py\n"
+            "x = 1\n"
+            "```\n\n"
+            "```py\n"
+            "y = 2\n"
+            "```\n"),
+        # A table is held until something follows it, so the flush is what
+        # draws one that ends an answer. It kept the last newline, which
+        # drew a blank row under the table that a replay did not have.
+        "a table that ends an answer": FINAL_TABLE + "\n",
+        "a table followed by a blank line": FINAL_TABLE + "\n\n",
+        # A pipe in prose could still be a table header until the next line.
+        "a final line with a pipe": PROSE_WITH_PIPE + "\n",
+        "a blank line after prose with a pipe": PROSE_WITH_PIPE + "\n\n",
+        "an unclosed fence": UNCLOSED_FENCE + "\n",
+        "an unclosed fence ending in a blank line": UNCLOSED_FENCE + "\n\n",
     }
 
     @staticmethod
@@ -1092,7 +1146,8 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
                     app.post_message(LoopEventMessage(
                         LoopEvent(token_delta=text[i:i + 5])))
                 await pilot.pause()
-                transcript.flush_stream()
+                assert transcript.flush_stream() == text
+                assert transcript.last_answer() == text
             else:
                 transcript.write_answer(text)
             await pilot.pause()
@@ -1102,7 +1157,10 @@ class TestAStreamedAnswerRendersLikeAWrittenOne:
     @pytest.mark.parametrize("name", list(CASES))
     async def test_the_two_paths_agree(self, name):
         text = self.CASES[name]
-        assert await self._rows(text, True) == await self._rows(text, False)
+        streamed = await self._rows(text, True)
+        assert streamed == await self._rows(text, False)
+        if text.endswith("\n\n"):
+            assert streamed[-1] == "" and streamed[-2] != "", streamed
 
     # -- TECHNICAL_DEBT 24 -------------------------------------------------
     #

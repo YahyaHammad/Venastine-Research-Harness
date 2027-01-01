@@ -60,9 +60,9 @@ def _writing(directory) -> list:
 
 @pytest.fixture
 def box(tmp_path, monkeypatch):
-    """An install that adopted 0.2.0, the user's `max_tokens: 31337` mirrored
+    """An install that adopted 0.2.0, the user's `max_output_tokens: 31337` mirrored
     at the end of a session, and npm's 0.3.0 just written over it: a release
-    whose `max_iterations` default moved from the shipped 100 to 55.
+    whose `max_steps` default moved from the shipped 250 to 55.
 
     test_config_update.py's `install` fixture with the update applied, and
     CONFIG_HOME moved for the reason that fixture gives.
@@ -88,15 +88,15 @@ def box(tmp_path, monkeypatch):
 
     bump("0.2.0")
     original = _read(live)
-    assert _value(live, "max_tokens") == 32000
-    assert _value(live, "max_iterations") == 100
+    assert _value(live, "max_output_tokens") == 32000
+    assert _value(live, "max_steps") == 250
     config_update.reconcile(state=str(state), live=str(live), first_run=True)
-    _set_scalar(str(live), "max_tokens", 31337)
+    _set_scalar(str(live), "max_output_tokens", 31337)
     assert config_update.mirror(
         state=str(state), live=str(live)).action == "mirrored"
 
     _write(live, original)
-    _set_scalar(str(live), "max_iterations", 55)
+    _set_scalar(str(live), "max_steps", 55)
     bump("0.3.0")
     yield SimpleNamespace(root=root, live=live, state=state, run=run,
                           bump=bump, shipped=_read(live))
@@ -178,10 +178,10 @@ def _disk_fills_writing(monkeypatch, target):
         yield
 
 
-def _then_another_update(box, max_iterations=60):
-    """npm writes 0.4.0, whose `max_iterations` default moved again."""
+def _then_another_update(box, max_steps=60):
+    """npm writes 0.4.0, whose `max_steps` default moved again."""
     _write(box.live, box.shipped)
-    _set_scalar(str(box.live), "max_iterations", max_iterations)
+    _set_scalar(str(box.live), "max_steps", max_steps)
     box.bump("0.4.0")
     return box.run()
 
@@ -212,8 +212,8 @@ class TestAMergeThatStoppedPartWay:
             self, box, monkeypatch, stop):
         _stopped_at(box, monkeypatch, STOPS[stop])
         assert box.run().action == "updated"
-        assert _value(box.live, "max_tokens") == 31337
-        assert _value(box.live, "max_iterations") == 55, (
+        assert _value(box.live, "max_output_tokens") == 31337
+        assert _value(box.live, "max_steps") == 55, (
             "the retry pinned the old release's default as a user edit")
 
     def test_the_retry_records_what_was_shipped_as_the_baseline(
@@ -233,8 +233,8 @@ class TestAMergeThatStoppedPartWay:
         box.run()
         report = _then_another_update(box)
         assert report.action == "updated"
-        assert _value(box.live, "max_tokens") == 31337
-        assert _value(box.live, "max_iterations") == 60
+        assert _value(box.live, "max_output_tokens") == 31337
+        assert _value(box.live, "max_steps") == 60
 
     def test_nothing_is_left_staged(self, box, monkeypatch, stop):
         _stopped_at(box, monkeypatch, STOPS[stop])
@@ -250,7 +250,7 @@ class TestWhatARetryTrusts:
 
     def test_an_update_that_did_not_stop_leaves_nothing_staged(self, box):
         assert box.run().action == "updated"
-        assert _value(box.live, "max_tokens") == 31337
+        assert _value(box.live, "max_output_tokens") == 31337
         assert _read(box.state / config_update.SHIPPED_FILE) == box.shipped
         assert INCOMING not in os.listdir(box.state)
 
@@ -261,13 +261,13 @@ class TestWhatARetryTrusts:
             box.shipped.encode("utf-8"))
         (box.state / INCOMING_VERSION).write_bytes(
             b"0.3.0")
-        _set_scalar(str(box.live), "max_tokens", 31337)
+        _set_scalar(str(box.live), "max_output_tokens", 31337)
         box.run()
         assert _read(box.state / config_update.SHIPPED_FILE) == box.shipped
 
     def test_a_copy_staged_for_another_version_is_not_used(self, box):
         (box.state / INCOMING).write_bytes(
-            b"max_tokens: 1\n")
+            b"max_output_tokens: 1\n")
         (box.state / INCOMING_VERSION).write_bytes(
             b"0.2.5")
         box.run()
@@ -277,7 +277,7 @@ class TestWhatARetryTrusts:
         """The tag is removed before a copy is staged and written after, so
         a copy with none is one that may have been torn."""
         (box.state / INCOMING).write_bytes(
-            b"max_tokens: 1\n")
+            b"max_output_tokens: 1\n")
         box.run()
         assert _read(box.state / config_update.SHIPPED_FILE) == box.shipped
 
@@ -288,14 +288,14 @@ class TestWhatARetryTrusts:
         retry keeps it and does not record it as the baseline, so the update
         after keeps it too."""
         _stopped_at(box, monkeypatch, "config.yaml")
-        _set_scalar(str(box.live), "max_json_retries", 7)
+        _set_scalar(str(box.live), "research_format_retries", 7)
         box.run()
-        assert _value(box.live, "max_json_retries") == 7
-        assert _value(box.live, "max_tokens") == 31337
+        assert _value(box.live, "research_format_retries") == 7
+        assert _value(box.live, "max_output_tokens") == 31337
         assert _read(box.state / config_update.SHIPPED_FILE) == box.shipped
         _then_another_update(box)
-        assert _value(box.live, "max_json_retries") == 7
-        assert _value(box.live, "max_tokens") == 31337
+        assert _value(box.live, "research_format_retries") == 7
+        assert _value(box.live, "max_output_tokens") == 31337
 
 
 class TestTheOtherSavesAreWholeToo:
@@ -308,7 +308,7 @@ class TestTheOtherSavesAreWholeToo:
     def steady(self, box):
         """`box` once its update has gone through, with a new edit since."""
         assert box.run().action == "updated"
-        _set_scalar(str(box.live), "max_json_retries", 7)
+        _set_scalar(str(box.live), "research_format_retries", 7)
         return box
 
     def test_the_launch_that_changes_nothing(self, steady, monkeypatch):
@@ -364,8 +364,8 @@ class TestAMergeThatFindsTheFileChanged:
 
         def and_meanwhile(text, live):
             problem = real(text, live)
-            if _value(box.live, "max_json_retries") != 9:
-                _set_scalar(str(box.live), "max_json_retries", 9)
+            if _value(box.live, "research_format_retries") != 9:
+                _set_scalar(str(box.live), "research_format_retries", 9)
             return problem
 
         patch.setattr(config_update, "_validates", and_meanwhile)
@@ -374,8 +374,8 @@ class TestAMergeThatFindsTheFileChanged:
         self._saved_meanwhile(box, monkeypatch)
         report = box.run()
         assert report.action == "failed"
-        assert _value(box.live, "max_json_retries") == 9
-        assert _value(box.live, "max_tokens") == 32000, (
+        assert _value(box.live, "research_format_retries") == 9
+        assert _value(box.live, "max_output_tokens") == 32000, (
             "the merge wrote over a file saved after it read it")
         assert _read(box.state / config_update.VERSION_FILE) == "0.2.0"
 
@@ -384,9 +384,9 @@ class TestAMergeThatFindsTheFileChanged:
             self._saved_meanwhile(box, patch)
             box.run()
         assert box.run().action == "updated"
-        assert _value(box.live, "max_json_retries") == 9
-        assert _value(box.live, "max_tokens") == 31337
-        assert _value(box.live, "max_iterations") == 55
+        assert _value(box.live, "research_format_retries") == 9
+        assert _value(box.live, "max_output_tokens") == 31337
+        assert _value(box.live, "max_steps") == 55
         assert _read(box.state / config_update.SHIPPED_FILE) == box.shipped
 
 
@@ -435,10 +435,10 @@ class TestAConfirmationThatWaited:
     def test_a_hand_edit_saved_meanwhile_is_kept(self, copy):
         app = _bare_app()
         _cmd_config(app, "shell_approval_mode never")
-        _set_scalar(str(copy), "max_json_retries", 7)
+        _set_scalar(str(copy), "research_format_retries", 7)
         _confirm(app)
         assert _value(copy, "shell_approval_mode") == "never"
-        assert _value(copy, "max_json_retries") == 7, (
+        assert _value(copy, "research_format_retries") == 7, (
             "the confirmation wrote the document read when it opened")
         assert any("the other edit is kept" in line
                    for line in app._transcript.systems)
@@ -460,7 +460,7 @@ class TestAConfirmationThatWaited:
     def test_a_hand_edit_the_change_no_longer_fits_is_left_alone(self, copy):
         app = _bare_app()
         _cmd_config(app, "shell_approval_mode never")
-        _set_scalar(str(copy), "max_tokens", -5)
+        _set_scalar(str(copy), "max_output_tokens", -5)
         before = _read(copy)
         _confirm(app)
         assert _read(copy) == before
@@ -488,7 +488,7 @@ def _saved_during_validation(patch, path):
         real(candidate, name, value)
         if not done:
             done.append(name)
-            _set_scalar(str(path), "max_json_retries", 7)
+            _set_scalar(str(path), "research_format_retries", 7)
 
     patch.setattr(config_edit, "_validate_candidate", and_meanwhile)
 
@@ -502,17 +502,17 @@ class TestEveryWriterChecks:
         document runs the loader on a candidate file."""
         _saved_during_validation(monkeypatch, copy)
         app = _bare_app()
-        _cmd_config(app, "max_tokens 18000")
-        assert _value(copy, "max_tokens") == 18000
-        assert _value(copy, "max_json_retries") == 7
+        _cmd_config(app, "max_output_tokens 18000")
+        assert _value(copy, "max_output_tokens") == 18000
+        assert _value(copy, "research_format_retries") == 7
 
     def test_the_hosted_unlock_keeps_an_edit_saved_meanwhile(
             self, copy, monkeypatch):
         _saved_during_validation(monkeypatch, copy)
         assert single_user.unlock_config(), "nothing was unlocked"
-        for name in single_user.UNLOCKED:
-            assert config_edit.file_value(name) is True, name
-        assert _value(copy, "max_json_retries") == 7
+        for name, value in single_user.UNLOCKED.items():
+            assert config_edit.file_value(name) == value, name
+        assert _value(copy, "research_format_retries") == 7
 
     def test_a_save_between_the_check_and_the_rename_writes_nothing(
             self, copy, monkeypatch):
@@ -523,14 +523,14 @@ class TestEveryWriterChecks:
         def and_meanwhile(*args, **kwargs):
             made = real(*args, **kwargs)
             if kwargs.get("suffix") == ".writing.yaml":
-                _set_scalar(str(copy), "max_json_retries", 7)
+                _set_scalar(str(copy), "research_format_retries", 7)
             return made
 
         monkeypatch.setattr(tempfile, "mkstemp", and_meanwhile)
         app = _bare_app()
-        _cmd_config(app, "max_tokens 18000")
-        assert _value(copy, "max_json_retries") == 7
-        assert _value(copy, "max_tokens") == 32000
+        _cmd_config(app, "max_output_tokens 18000")
+        assert _value(copy, "research_format_retries") == 7
+        assert _value(copy, "max_output_tokens") == 32000
         assert ("changed as this change was being written"
                 in " ".join(app._transcript.errors))
         assert _writing(copy.parent) == []
@@ -538,11 +538,11 @@ class TestEveryWriterChecks:
 
     def test_the_check_cannot_be_left_out(self, copy):
         with pytest.raises(TypeError):
-            config_edit.write("max_tokens: 1\n")
+            config_edit.write("max_output_tokens: 1\n")
 
     def test_a_file_saved_since_is_not_replaced(self, copy):
-        proposal = config_edit.propose("max_tokens", 18000)
-        _set_scalar(str(copy), "max_json_retries", 7)
+        proposal = config_edit.propose("max_output_tokens", 18000)
+        _set_scalar(str(copy), "research_format_retries", 7)
         before = _read(copy)
         with pytest.raises(config_edit.ConfigChanged):
             config_edit.write(proposal.text, proposal.newline,
@@ -551,7 +551,7 @@ class TestEveryWriterChecks:
         assert _writing(copy.parent) == []
 
     def test_a_changed_newline_is_a_change(self, copy):
-        proposal = config_edit.propose("max_tokens", 18000)
+        proposal = config_edit.propose("max_output_tokens", 18000)
         other = "\n" if proposal.newline == "\r\n" else "\r\n"
         _write(copy, proposal.base.replace("\n", other))
         with pytest.raises(config_edit.ConfigChanged):

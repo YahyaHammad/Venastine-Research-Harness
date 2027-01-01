@@ -328,7 +328,7 @@ class TestTheSessionLineIsTheInlineAnchor:
         view = Transcript()
         view.write_role("tool", "▸ shell_background  x", (),
                         ("session", "call_3"))
-        assert view.opens_at(len(view._entries) - 1) == ("session", "call_3")
+        assert view._opens.get(len(view._entries) - 1, ()) == ("session", "call_3")
 
     def test_a_reset_drops_it(self):
         """Keyed by entry index, so a table that outlived its entries
@@ -338,7 +338,7 @@ class TestTheSessionLineIsTheInlineAnchor:
                         ("session", "call_3"))
         view.reset()
         view.write_role("tool", "▸ fetch_url  https://x.test/a")
-        assert view.opens_at(0) == ()
+        assert view._opens.get(0, ()) == ()
 
 
 class TestTheCallMapLearnsFromTheResult:

@@ -87,8 +87,6 @@ def test_every_pair_is_kept_not_just_the_latest():
 
     assert model_windows.window_for(*PAIR) == 400_000
     assert model_windows.window_for(*OTHER_MODEL) == 128_000
-    assert model_windows.all_windows() == {PAIR: 400_000,
-                                           OTHER_MODEL: 128_000}
 
 
 def test_a_mismatched_read_leaves_the_entry_alone():

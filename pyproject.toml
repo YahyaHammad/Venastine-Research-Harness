@@ -18,7 +18,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "venastine-research-harness"
-version = "0.3.46b1+bench.runner.r4456e72de551"
+version = "0.4.13"
 description = "A from-scratch agentic harness: tool-using chat plus a ten-pass self-critiquing research pipeline."
 readme = "README.md"
 # The same words as package.json's `keywords`, in the same order: what a
@@ -26,8 +26,10 @@ readme = "README.md"
 keywords = [
     "agent", "llm", "research", "anthropic", "openai", "mcp", "agentic-ai",
     "ai-agent", "agent-harness", "llm-agent", "research-agent", "deep-research",
-    "fact-checking", "tool-use", "model-context-protocol", "gemini", "deepseek",
-    "openrouter", "hugging-face", "modelscope", "security", "cli", "tui",
+    "fact-checking", "claim-verification", "provenance", "grounding",
+    "reproducibility", "tool-use", "model-context-protocol", "gemini",
+    "deepseek", "openrouter", "hugging-face", "modelscope", "security", "cli",
+    "tui",
 ]
 requires-python = ">=3.11"
 # PEP 639: a bare SPDX expression, not the deprecated `{ text = ... }` table, and no
@@ -47,6 +49,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Environment :: Console",
     "Operating System :: OS Independent",
     "Intended Audience :: Developers",
@@ -132,6 +135,10 @@ dependencies = { file = ["requirements.txt"] }
 # developers may run 3.12/3.13 locally -- UP modernisations must be valid
 # where CI runs, not just where they were written.
 target-version = "py311"
+# ROADMAP_v4 §166 (PN40): a plugin's code is its author's, reviewed by
+# plugin-review.yml's scanner and tested by plugins.yml, never held to the
+# harness's own lint.
+extend-exclude = ["plugins"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]

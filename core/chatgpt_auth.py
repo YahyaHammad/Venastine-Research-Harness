@@ -382,7 +382,9 @@ class _Listener:
         self._server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         self.port = self._server.server_address[1]
         self._closed = False
-        threading.Thread(target=self._server.serve_forever,
+        # `close()` waits for this loop to look up, which by default is every
+        # half second.
+        threading.Thread(target=self._server.serve_forever, args=(0.05,),
                          name="chatgpt-sign-in", daemon=True).start()
 
     def close(self) -> None:
@@ -879,7 +881,6 @@ class Status:
     signed_in: bool
     plan_usage: bool
     registered: bool
-    expires_at: Optional[float]
     # §137: whose, and how many accounts this install keeps.
     email: str = ""
     saved: int = 0
@@ -894,7 +895,6 @@ def status() -> Status:
     return Status(signed_in=bool(session.get("refresh_token")),
                   plan_usage=bool(session.get("plan_usage")),
                   registered=bool(entry.get("client_id")),
-                  expires_at=session.get("expires_at"),
                   email=str(entry.get("email") or ""),
                   saved=len(data.get("accounts") or {}))
 

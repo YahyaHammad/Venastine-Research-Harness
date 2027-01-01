@@ -39,7 +39,6 @@ from __future__ import annotations
 import functools
 import hashlib
 import html
-import logging
 import math
 import re
 
@@ -47,8 +46,6 @@ import config
 from core.reasoning import workspace_evidence
 from core.reasoning.payload_validation import finite_number
 from safety.policy_enforcement import redact_output_text
-
-logger = logging.getLogger(__name__)
 
 # Country-code second-level registries that gate registration the way the
 # bare TLDs do -- `gov.uk`, `ac.uk`, `edu.au`, `mil.br`. DERIVED rather
@@ -60,7 +57,10 @@ logger = logging.getLogger(__name__)
 # score any `example.ac` as a university.
 _RESTRICTED_SECOND_LEVEL = frozenset({"gov", "mil", "edu", "ac"})
 
-_TAG_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>|<[^>]+>",
+# A tag opens with a letter, `/`, `!` or `?` straight after the `<`, as HTML
+# has it: `p < 0.05 ... q > 0.1` is text, and lost what lay between the two
+# (ROADMAP_v3 §92, PT11).
+_TAG_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>|<[a-z/!?][^>]*>",
                      re.IGNORECASE | re.DOTALL)
 _WHITESPACE_RE = re.compile(r"\s+")
 
@@ -447,7 +447,7 @@ def _score_authority(source: dict, scored: dict, claim,
 # --- Tunable -- change these, not the logic below, to retune similarity ---
 #
 # THE ONE IDEA HERE IS MATCHING GRANULARITY. A claim is one sentence; a
-# fetched page is up to 5000 characters. Embedding the page whole averages
+# fetched page is up to 10,000 characters. Embedding the page whole averages
 # twenty topics into one vector, and the claim's topic contributes a few
 # percent of its direction -- that IS the dilution, and it makes every long
 # source look equally irrelevant. A window of roughly a claim's own length
@@ -494,14 +494,13 @@ def split_sentences(text: str) -> list:
 
 
 def chunk_text(text: str, window_chars: int = WINDOW_CHARS,
-               max_windows: int | None = MAX_WINDOWS,
-               overlap: int = WINDOW_OVERLAP_SENTENCES) -> list:
+               max_windows: int | None = MAX_WINDOWS) -> list:
     """`text` as overlapping windows of about `window_chars`, the first
     `max_windows` of them, or all of them for None.
 
-    Sentences are packed greedily and windows overlap by `overlap`
-    sentences, so a claim stated across a boundary still lands whole
-    inside some window. A single sentence longer than the budget is hard
+    Sentences are packed greedily and windows overlap by
+    WINDOW_OVERLAP_SENTENCES, so a claim stated across a boundary still lands
+    whole inside some window. A single sentence longer than the budget is hard
     split rather than emitted oversized -- one 4000-character
     "sentence" (an unpunctuated navigation blob, which raw HTML produces
     constantly) would otherwise become one diluted window and crowd out
@@ -518,8 +517,6 @@ def chunk_text(text: str, window_chars: int = WINDOW_CHARS,
             sentence = sentence[window_chars:]
         if sentence:
             sentences.append(sentence)
-    if not sentences:
-        return []
 
     windows = []
     start = 0
@@ -537,7 +534,7 @@ def chunk_text(text: str, window_chars: int = WINDOW_CHARS,
             break
         # At least one sentence forward, so an overlap wider than the
         # window cannot stall the loop.
-        start = max(start + 1, end - overlap)
+        start = max(start + 1, end - WINDOW_OVERLAP_SENTENCES)
     return windows
 
 

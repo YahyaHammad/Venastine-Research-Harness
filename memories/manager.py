@@ -50,7 +50,7 @@ class MemoryManager:
         """
         return config_loader.get_project_path()
 
-    def visible(self, scope: Optional[str] = None) -> list:
+    def visible(self) -> list:
         """Every memory this session may see, newest first.
 
         Global rows plus the project rows recorded against exactly this
@@ -70,7 +70,7 @@ class MemoryManager:
         path = self.scope_path()
         if path is None:
             return []
-        return list_memories(project_path=path, scope=scope)
+        return list_memories(project_path=path)
 
     def wants_memories(self, agent) -> bool:
         """Does this run get memories injected?

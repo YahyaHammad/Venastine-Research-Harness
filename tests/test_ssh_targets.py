@@ -18,6 +18,7 @@ import pytest
 
 import config
 import config_edit
+import config_moves
 import config_schema
 import main
 import ssh_targets
@@ -100,6 +101,17 @@ class TestSavingAndReading:
         assert set(record) == {"host", "user", "port", "identity_file",
                                "remote_workspace", "host_key", "stored"}
 
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+    def test_only_its_owner_may_read_or_change_it(self):
+        """As the stores beside it, and whatever the umask: it says which
+        host a saved secret goes to."""
+        old = os.umask(0o002)
+        try:
+            _target()
+        finally:
+            os.umask(old)
+        assert os.stat(_file()).st_mode & 0o777 == 0o600
+
     def test_a_record_without_stored_reads_as_not_yet_checked(self):
         """ST13: the reading that asks rather than the one that guesses."""
         _write_raw({"version": 1, "active": HOST,
@@ -180,6 +192,28 @@ class TestWhatARecordMayHold:
         for host in (HOST, "192.0.2.7", "fe80::1%eth0", "[::1]"):
             assert ssh_targets.name_problem(host) == ""
         assert "space" in ssh_targets.name_problem("my box")
+
+    @pytest.mark.parametrize("host, why", [
+        ("ssh://box.example.invalid", "`/`"), ("box/x", "`/`"),
+        ("box.example.invalid:2222", "port has a field"),
+        ("192.0.2.7:22", "port has a field"), ("[::1]:22", "port has a field")])
+    def test_a_host_is_a_host_and_nothing_else(self, host, why):
+        assert why in ssh_targets.field_problem("host", host)
+        with pytest.raises(ssh_targets.TargetsError, match=why):
+            ssh_targets.target_from_record("t", {"host": host, "user": "u"})
+
+    def test_an_address_in_the_users_place_is_refused(self):
+        assert "read as an address" in ssh_targets.field_problem(
+            "user", "ssh://agent")
+
+    @pytest.mark.parametrize("host, user", [
+        (HOST, "agent"), ("192.0.2.7", "DOMAIN\\agent"), ("::1", "agent"),
+        ("[2001:db8::1]", "agent"), ("fe80::1%eth0", "agent"),
+        ("gateway.example.invalid", "agent:box"),
+        ("gateway.example.invalid", "agent/box")])
+    def test_what_ssh_takes_there_still_passes(self, host, user):
+        assert ssh_targets.field_problem("host", host) == ""
+        assert ssh_targets.field_problem("user", user) == ""
 
     def test_one_bad_record_does_not_take_the_rest_with_it(self):
         _write_raw({"version": 1, "active": "good", "targets": {
@@ -396,7 +430,7 @@ class TestTheBackendReadsTheActiveTarget:
 
 
 # ===========================================================================
-RETIRED = config_schema.RETIRED_KEYS
+RETIRED = config_moves.RETIRED_SSH
 
 #: The six keys as a slice 4 user set them.
 OLD_KEYS = {
@@ -489,20 +523,53 @@ class TestTheRetiredKeysAreImportedOnce:
         assert ssh_targets.load().active == HOST
         assert len(lines) == 2 and "read-only install" in lines[1]
 
-    def test_the_launch_imports_the_values_this_process_bound(
-            self, monkeypatch, tmp_path):
-        """main.py's half: the values `config` bound at import -- the file
-        as the launcher's merge left it -- and `config_edit` clearing them
-        in the file."""
-        cleared = []
-        for name, value in OLD_KEYS.items():
-            monkeypatch.setattr(config, name.upper(), value)
-        monkeypatch.setattr(config_edit, "clear_retired", cleared.extend)
+    @pytest.fixture
+    def aside(self, monkeypatch, tmp_path):
+        """What an update kept aside, as a dict to fill, and whether it was
+        forgotten. `config.yaml` has no place for these keys any more
+        (ROADMAP_v4 §177, CV24)."""
+        kept, state = {}, {"forgotten": 0}
+        monkeypatch.setattr(main.config_update, "carried_ssh",
+                            lambda: dict(kept))
+        monkeypatch.setattr(
+            main.config_update, "forget_carried_ssh",
+            lambda: state.update(forgotten=state["forgotten"] + 1))
         monkeypatch.setenv("AGENT_SECRETS_FILE", str(tmp_path / "none.json"))
+        monkeypatch.setattr(config_schema, "moved_names",
+                            lambda: config_moves.Moved({}))
+        return kept, state
+
+    def test_the_launch_imports_what_the_update_kept_aside(self, aside):
+        """main.py's half."""
+        kept, state = aside
+        kept.update(OLD_KEYS)
         lines = main._import_retired_ssh_keys()
         assert ssh_targets.load().active == HOST
-        assert sorted(cleared) == sorted(OLD_KEYS)
         assert lines and f"`{HOST}`" in lines[0]
+        assert state["forgotten"]
+
+    def test_the_launch_says_nothing_when_there_is_nothing(self, aside):
+        assert main._import_retired_ssh_keys() == []
+        assert not aside[1]["forgotten"]
+
+    def test_values_typed_into_the_file_are_imported_and_taken_out(
+            self, aside, monkeypatch):
+        dropped = []
+        monkeypatch.setattr(config_edit, "drop_retired", dropped.extend)
+        monkeypatch.setattr(config_schema, "moved_names",
+                            lambda: config_moves.Moved({}, ssh=OLD_KEYS))
+        main._import_retired_ssh_keys()
+        assert ssh_targets.load().active == HOST
+        assert sorted(dropped) == sorted(OLD_KEYS)
+
+    def test_a_target_file_that_cannot_be_read_keeps_them_for_next_time(
+            self, aside):
+        kept, state = aside
+        kept.update(OLD_KEYS)
+        _write_raw("{not json")
+        lines = main._import_retired_ssh_keys()
+        assert "not imported" in lines[0]
+        assert not state["forgotten"]
 
 
 # ===========================================================================
@@ -539,74 +606,42 @@ class TestAnImportedTargetConnectsAsTheKeysDid:
 
 # ===========================================================================
 class TestTheRetiredKeysInConfig:
-    """ST9's other half and ST15."""
+    """ST9's other half and ST15, since ROADMAP_v4 §177 took the keys out."""
 
-    def test_each_retired_key_is_still_a_setting(self):
-        """Known, so the launcher's merge keeps a user's value for the
-        launch that imports it -- the trap measured in batch 338."""
+    def test_none_is_a_setting(self):
         fields = config_schema.HarnessConfig.model_fields
-        assert set(RETIRED) <= set(fields)
-        assert "ssh_binary" not in RETIRED
-        assert "allow_ssh_backend" not in RETIRED
-
-    def test_the_shipped_file_holds_each_unset(self):
-        document = config_schema.read_document(None)
-        for name, unset in RETIRED.items():
-            assert document[name] == unset, name
-
-    def test_the_shipped_comment_says_they_are_not_read(self):
-        with open(config_schema.CONFIG_PATH, encoding="utf-8") as handle:
-            text = handle.read()
-        block = text[:text.index("ssh_host:")]
-        assert "RETIRED" in block[-1500:] and "/ssh" in block[-1500:]
-        assert "NEVER asks for, holds or stores a" not in text
-
-    def test_config_shows_them_as_retired(self):
-        rows = {row.name: row for row in config_edit.catalogue()}
-        for name in RETIRED:
-            assert rows[name].retired
-            assert rows[name].summary.startswith("retired, see /ssh")
-        assert not rows["ssh_binary"].retired
-
-    def test_explain_points_at_ssh(self):
-        lines = config_edit.explain("ssh_user")
-        assert any("retired and not read" in line and "/ssh" in line
-                   for line in lines)
-
-    @pytest.mark.parametrize("name, value", [
-        ("ssh_host", HOST), ("ssh_port", 2222), ("ssh_host_key", KEY)])
-    def test_a_value_is_refused_and_names_ssh(self, name, value):
-        with pytest.raises(ValueError, match="/ssh"):
-            config_edit.propose(name, value)
+        assert not set(RETIRED) & set(fields)
+        assert not set(RETIRED) & set(config_schema.read_document(None))
+        assert "ssh_binary" in fields and "ssh_commands" in fields
 
     @pytest.mark.parametrize("name", sorted(RETIRED))
-    def test_clearing_is_taken(self, name):
-        """ST15: what stops the launch line about a set retired key."""
-        proposal = config_edit.propose(name, RETIRED[name])
-        assert proposal.after == RETIRED[name]
+    def test_config_points_at_ssh(self, name):
+        assert "/ssh" in config_edit.explain(name)[0]
+        with pytest.raises(ValueError, match="/ssh"):
+            config_edit.propose(name, "x")
 
-    def test_clear_retired_writes_them_back_and_keeps_every_comment(
-            self, tmp_path, monkeypatch):
+    def _file(self, tmp_path, monkeypatch, added: str):
         target = tmp_path / "config.yaml"
         with open(config_schema.CONFIG_PATH, encoding="utf-8",
                   newline="") as handle:
             original = handle.read()
-        assert original.count("ssh_host: ''") == 1
-        assert original.count("ssh_port: 22\n") + \
-            original.count("ssh_port: 22\r\n") == 1
-        changed = original.replace("ssh_host: ''", f"ssh_host: {HOST}")
-        changed = changed.replace("ssh_port: 22", "ssh_port: 2222")
         with open(target, "w", encoding="utf-8", newline="") as handle:
-            handle.write(changed)
+            handle.write(original + added)
         monkeypatch.setattr(config_schema, "CONFIG_PATH", str(target))
         config_edit.forget_document()
-        config_edit.clear_retired(["ssh_host", "ssh_port"])
+        return target, original
+
+    def test_dropping_them_takes_out_their_lines_and_nothing_else(
+            self, tmp_path, monkeypatch):
+        target, original = self._file(
+            tmp_path, monkeypatch, f"ssh_host: {HOST}\nssh_port: 2222\n")
+        config_edit.drop_retired(["ssh_host", "ssh_port"])
         with open(target, encoding="utf-8", newline="") as handle:
             assert handle.read() == original
 
-    def test_clear_retired_refuses_a_key_that_is_not_retired(self):
-        with pytest.raises(ValueError, match="not retired"):
-            config_edit.clear_retired(["ssh_binary"])
+    def test_only_the_retired_keys_can_be_dropped(self):
+        with pytest.raises(ValueError, match="not a retired"):
+            config_edit.drop_retired(["ssh_binary"])
 
 
 def test_wildcard_matches_is_linear_on_adversarial_patterns():

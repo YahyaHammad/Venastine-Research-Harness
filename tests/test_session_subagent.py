@@ -224,7 +224,7 @@ class TestTheWakeLimit:
         assert len(turns) == 2, "one wake at the limit, then one final one"
         assert "exited with code 0" in turns[1]["text"]
         assert result["result"] == "woken 2"
-        assert manager.live_for(CHILD) == 0
+        assert not [r for r in manager.live_rows() if r.owner_thread == str(CHILD)]
 
     def test_a_session_still_running_at_the_limit_is_stopped_and_said_so(
             self, agent, manager, session_starter, mocker, wakes,
@@ -245,7 +245,7 @@ class TestTheWakeLimit:
 
         assert len(wakes) == 1
         assert "ran out of wakes" in wakes[0]["text"]
-        assert manager.live_for(CHILD) == 0
+        assert not [r for r in manager.live_rows() if r.owner_thread == str(CHILD)]
         assert manager.row("s2").state == ss.KILLED
 
 
@@ -262,7 +262,7 @@ class TestAChildThatFails:
         with pytest.raises(RuntimeError, match="provider fell over"):
             _spawn()
 
-        assert manager.live_for(CHILD) == 0
+        assert not [r for r in manager.live_rows() if r.owner_thread == str(CHILD)]
         row = manager.row("s1")
         assert row.state == ss.KILLED
 
@@ -277,8 +277,9 @@ class TestAChildThatFails:
         with pytest.raises(RuntimeError):
             _spawn()
 
-        assert manager.live_for("someone-else") == 1
-        assert manager.live_for(CHILD) == 0
+        assert len([r for r in manager.live_rows()
+                    if r.owner_thread == "someone-else"]) == 1
+        assert not [r for r in manager.live_rows() if r.owner_thread == str(CHILD)]
 
 
 def test_the_spawn_does_not_block_forever_when_a_session_outlives_it(

@@ -149,6 +149,33 @@ def _forget_confirmed(app, ids: list, confirmed: bool) -> None:
             app._transcript.write_error(f"No memory with id {memory_id}.")
 
 
+def _run_busy_worker(app, name: str, work) -> None:
+    """Mark *app* busy, run *work* on a worker thread, and always clear `_busy`."""
+    app._busy = True
+
+    def _wrapped() -> None:
+        try:
+            work()
+        finally:
+            app.call_from_thread(setattr, app, "_busy", False)
+
+    app.run_worker(_wrapped, thread=True, exit_on_error=False, name=name)
+
+
+def _summarize(app, thread_id):
+    """Run compaction.summarize_thread for a top-level TUI command (depth 0).
+
+    getattr: these commands are driven against stub apps in the suite
+    (tests/test_thread_refs.py), and a summary must not depend on a sidebar
+    widget existing. None is a fully supported sink.
+    """
+    from core import compaction
+
+    return compaction.summarize_thread(
+        thread_id, app.model, app.provider_name,
+        activity=getattr(app, "_activity", None), depth=0)
+
+
 def _cmd_summary(app, args: str) -> None:
     """Distil this conversation and show the result (ROADMAP_v2 §21c).
 
@@ -169,27 +196,15 @@ def _cmd_summary(app, args: str) -> None:
         return
 
     memory = app.memory
-    app._busy = True
     app._transcript.write_system("Summarising this conversation…")
 
     def _work() -> None:
-        from core import compaction
         try:
-            notice = compaction.summarize_thread(
-                memory.thread_id, app.model, app.provider_name,
-                # Batch 59. /summary runs the compactor with
-                # nothing above it, so depth 0 -- it IS the stack.
-                # getattr: these commands are driven against stub apps
-                # in the suite (tests/test_thread_refs.py), and a
-                # summary must not depend on a sidebar widget
-                # existing. None is a fully supported sink.
-                activity=getattr(app, "_activity", None), depth=0)
+            notice = _summarize(app, memory.thread_id)
         except Exception as e:  # noqa: BLE001 — same containment as /compact
             app.call_from_thread(
                 app._transcript.write_error, f"Summary failed: {e}")
             return
-        finally:
-            app.call_from_thread(setattr, app, "_busy", False)
         if notice is None:
             app.call_from_thread(
                 app._transcript.write_error,
@@ -198,8 +213,7 @@ def _cmd_summary(app, args: str) -> None:
         app.call_from_thread(app._transcript.write_system, "Summary:")
         app.call_from_thread(app._transcript.write_answer, notice["text"])
 
-    app.run_worker(_work, thread=True, exit_on_error=False,
-                   name="summary")
+    _run_busy_worker(app, "summary", _work)
 
 
 def _cmd_ref(app, args: str) -> None:
@@ -270,30 +284,20 @@ def _write_ref_list(app) -> None:
 def _attach_in_worker(app, thread_id, threads) -> None:
     """Summarise the chosen thread and attach it. On a worker: summarising is
     a model call unless the stored summary is still current."""
-    from core import compaction
     from core.loop import attach_ref
 
     memory = app.memory
     label = next((t.get("preview", "") for t in threads
                   if t["id"] == thread_id), "")
-    app._busy = True
     app._transcript.write_system(f"Summarising thread {thread_id}…")
 
     def _work() -> None:
         try:
-            notice = compaction.summarize_thread(
-                thread_id, app.model, app.provider_name,
-                # getattr: these commands are driven against stub apps
-                # in the suite (tests/test_thread_refs.py), and a
-                # summary must not depend on a sidebar widget
-                # existing. None is a fully supported sink.
-                activity=getattr(app, "_activity", None), depth=0)
+            notice = _summarize(app, thread_id)
         except Exception as e:  # noqa: BLE001
             app.call_from_thread(
                 app._transcript.write_error, f"Reference failed: {e}")
             return
-        finally:
-            app.call_from_thread(setattr, app, "_busy", False)
         if notice is None:
             app.call_from_thread(
                 app._transcript.write_error,
@@ -304,7 +308,7 @@ def _attach_in_worker(app, thread_id, threads) -> None:
                  else app._transcript.write_error)
         app.call_from_thread(write, message)
 
-    app.run_worker(_work, thread=True, exit_on_error=False, name="ref")
+    _run_busy_worker(app, "ref", _work)
 
 
 def attach_launch_refs(app, specs) -> None:
@@ -328,7 +332,6 @@ def attach_launch_refs(app, specs) -> None:
     would clear it while a second was still summarising.
     """
     import storage
-    from core import compaction
     from core.loop import attach_ref
 
     named = getattr(app, "_launch_thread", None)
@@ -351,42 +354,36 @@ def attach_launch_refs(app, specs) -> None:
     if started:
         app._transcript.write_system(
             f"Started thread {memory.thread_id} for the references.")
-    app._busy = True
 
     def _work() -> None:
-        try:
-            for source in sources:
-                if source == memory.thread_id:
-                    app.call_from_thread(
-                        app._transcript.write_system,
-                        "--ref: that is this thread; skipped.")
-                    continue
-                app.call_from_thread(app._transcript.write_system,
-                                     f"Summarising thread {source}…")
-                try:
-                    notice = compaction.summarize_thread(
-                        source, app.model, app.provider_name,
-                        activity=getattr(app, "_activity", None), depth=0)
-                except Exception as e:  # noqa: BLE001 -- one failed
-                    # reference must not stop the rest, or the session.
-                    app.call_from_thread(
-                        app._transcript.write_error,
-                        f"--ref: could not summarise {source}: {e}")
-                    continue
-                if notice is None:
-                    app.call_from_thread(
-                        app._transcript.write_error,
-                        f"--ref: nothing to summarise in {source}.")
-                    continue
-                ok, message = attach_ref(memory, source, notice["text"],
-                                         storage.thread_preview(source))
-                write = (app._transcript.write_system if ok
-                         else app._transcript.write_error)
-                app.call_from_thread(write, f"--ref: {message}")
-        finally:
-            app.call_from_thread(setattr, app, "_busy", False)
+        for source in sources:
+            if source == memory.thread_id:
+                app.call_from_thread(
+                    app._transcript.write_system,
+                    "--ref: that is this thread; skipped.")
+                continue
+            app.call_from_thread(app._transcript.write_system,
+                                 f"Summarising thread {source}…")
+            try:
+                notice = _summarize(app, source)
+            except Exception as e:  # noqa: BLE001 -- one failed
+                # reference must not stop the rest, or the session.
+                app.call_from_thread(
+                    app._transcript.write_error,
+                    f"--ref: could not summarise {source}: {e}")
+                continue
+            if notice is None:
+                app.call_from_thread(
+                    app._transcript.write_error,
+                    f"--ref: nothing to summarise in {source}.")
+                continue
+            ok, message = attach_ref(memory, source, notice["text"],
+                                     storage.thread_preview(source))
+            write = (app._transcript.write_system if ok
+                     else app._transcript.write_error)
+            app.call_from_thread(write, f"--ref: {message}")
 
-    app.run_worker(_work, thread=True, exit_on_error=False, name="launch-refs")
+    _run_busy_worker(app, "launch-refs", _work)
 
 
 def register_memory_commands() -> None:

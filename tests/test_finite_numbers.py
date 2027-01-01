@@ -176,14 +176,14 @@ class TestWhatTheBoundaryIsFor:
         claim.critic_severity = severity
         return score_claim(claim)
 
-    def test_a_nan_severity_is_the_best_score_there_is(self):
-        tier, breakdown = self._scored(_parsed("NaN"))
-        assert tier == "HIGH" and breakdown["raw_score"] == 1.0
-        assert self._scored(0.9)[0] == "LOW"
-
-    def test_a_long_severity_raises_in_pass_5(self):
-        with pytest.raises(OverflowError):
-            self._scored(_parsed(LONG))
+    @pytest.mark.parametrize("severity", ["NaN", LONG], ids=["nan", "long"])
+    def test_a_severity_that_is_no_number_scores_as_the_harshest(self, severity):
+        """It was the best score there is, and a crash. The boundary still
+        asks again; this is what a value that came another way gets."""
+        tier, breakdown = self._scored(_parsed(severity))
+        assert (tier, breakdown["raw_score"]) == (
+            self._scored(1.0)[0], self._scored(1.0)[1]["raw_score"])
+        assert breakdown["out_of_range_critic_severity"] == "not a number"
 
 
 # ===========================================================================

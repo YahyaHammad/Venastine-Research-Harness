@@ -4,7 +4,7 @@ test_output_ceiling_resend.py
 ROADMAP_v3 §127 (batch 302): the step ceiling and the output ceiling are
 raised, and a model that refuses the output ceiling is sent what fits.
 
-The owner raised `max_iterations` from 50 to 100 and `max_tokens` from
+The owner raised `max_steps` from 50 to 100 and `max_tokens` from
 16,000 to 32,000, with the rule batch 301 set: no change may make a provider
 refuse a call it took before. 32,000 is refused where 16,000 was taken by a
 model capped between the two (an OpenAI-compatible model that "supports at
@@ -18,7 +18,8 @@ context length"). So:
        for the session; a resend refused too raises the first refusal, one
        that fails the way a retry is for raises its own error, and a
        refusal about anything else is raised as before
-  OC9  `max_iterations` ships at 100, `max_tokens` at 32,000, and the fetch
+  OC9  `max_steps` ships at 250 (OC13; 100 until batch 369),
+       `max_tokens` at 32,000, and the fetch
        cache's entry cap (RB6) still holds one pass's reach at the shipped
        step ceiling
 
@@ -430,7 +431,7 @@ def chatgpt_sdk(monkeypatch):
 
     monkeypatch.setattr("core.client.load_provider_data", lambda: {})
     monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-        signed_in=True, plan_usage=True, registered=True, expires_at=None))
+        signed_in=True, plan_usage=True, registered=True))
     with real_package("openai", "httpx"):
         import openai
 
@@ -576,17 +577,18 @@ def _shipped():
 
 class TestTheShippedCeilings:
 
-    def test_the_step_ceiling_ships_at_100(self):
-        assert _shipped()["max_iterations"] == 100
+    def test_the_step_ceiling_ships_at_250(self):
+        assert _shipped()["max_steps"] == 250
 
     def test_the_output_ceiling_ships_at_32000(self):
-        assert _shipped()["max_tokens"] == 32000
+        assert _shipped()["max_output_tokens"] == 32000
 
     def test_the_fetch_cache_still_holds_one_pass(self):
         """RB6's derivation, as a relation rather than a number: one pass
-        makes at most `max_iterations` calls, and a redirecting fetch keeps
-        two keys for one body, so the cap must sit above twice the shipped
-        step ceiling or an eviction lands inside a pass."""
+        that asks for a page a step makes at most `max_steps` calls, and
+        a redirecting fetch keeps two keys for one body, so the cap must sit
+        above twice the shipped step ceiling or an eviction lands inside a
+        pass."""
         from tools.builtin._net_common import MAX_ENTRIES
 
-        assert MAX_ENTRIES > 2 * _shipped()["max_iterations"]
+        assert MAX_ENTRIES > 2 * _shipped()["max_steps"]

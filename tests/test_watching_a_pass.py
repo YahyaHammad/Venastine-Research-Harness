@@ -259,7 +259,8 @@ class TestTheLiveRecord:
 
     @pytest.mark.parametrize("seconds,text", [
         (0, "0s"), (59.9, "59s"), (60, "1m00s"), (400, "6m40s"),
-        (3599, "59m59s"), (3720, "1h02m"), (None, "0s"), (-3, "0s")])
+        (3599, "59m59s"), (3720, "1h02m"), (86340, "23h59m"),
+        (86400, "1d00h"), (223200, "2d14h"), (None, "0s"), (-3, "0s")])
     def test_a_duration_is_whole_seconds_in_few_columns(self, seconds, text):
         assert live_runs.duration(seconds) == text
 
@@ -1081,7 +1082,11 @@ class TestTheSidebarInTheApp:
     async def test_a_panel_that_grows_is_laid_out_again(self, runs):
         """`update_sized` skips the layout when no line's width changed,
         which is what made the spinner cheap. A panel that gained lines
-        must still be given the height to show them."""
+        must still be given the height to show them.
+
+        Both heights are WAITED for (batch 359). A bare `pause()` promises
+        no layout: the first height was read as 0, before the panel had
+        one, in about one run in eight on Windows with Python 3.11."""
         from tui.app import VenastineApp
 
         app = VenastineApp("ANTHROPIC", "test-model", {})
@@ -1090,11 +1095,14 @@ class TestTheSidebarInTheApp:
             panel = app._research_progress
             panel.start_run()
             panel.pass_started("Pass 1")
-            await pilot.pause()
-            before = panel.region.height
+            assert await settle(pilot, lambda: panel.region.height > 0), (
+                "a started run's panel was never laid out")
+            before, lines = panel.region.height, len(_lines(panel))
             panel.activity("Pass 1", 12000, 40000)
-            await pilot.pause()
-            assert panel.region.height == before + 2
+            assert len(_lines(panel)) == lines + 2
+            assert await settle(
+                pilot, lambda: panel.region.height == before + 2), (
+                f"two more lines, {panel.region.height - before} more rows")
 
     @pytest.mark.asyncio
     async def test_a_click_on_a_finished_pass_opens_it(self, mocker, runs):

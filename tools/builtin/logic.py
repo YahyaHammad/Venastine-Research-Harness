@@ -52,7 +52,7 @@ _OPERATIONS = Literal["simplify", "equivalent", "satisfiable", "tautology", "tru
 # parameter"), because the symbol count is derived from the expression and
 # is not a parameter anyone can cap.
 #
-# Measured on the real `logic.run`, with `config.MAX_READ_CHARS` (50,000)
+# Measured on the real `logic.run`, with `config.MAX_TOOL_OUTPUT_CHARS` (50,000)
 # as the ceiling the other five tools get in `serialize`:
 #
 #     columns   rows    chars returned   secs
@@ -206,7 +206,7 @@ def run(params: dict) -> dict:
             expr_b = safe_parse(parsed.expression_b, symbols=var_names,
                                 rewritten=rewritten)
             _require_boolean(expr_b, "expression_b", rewritten)
-            result = simplify_logic(expr) == simplify_logic(expr_b)
+            result = not satisfiable(sympy.Not(sympy.Equivalent(expr, expr_b)))
 
         elif op == "satisfiable":
             result = bool(satisfiable(expr))
@@ -214,7 +214,7 @@ def run(params: dict) -> dict:
         elif op == "tautology":
             result = not satisfiable(sympy.Not(expr))
 
-        elif op == "truth_table":
+        else:  # op == "truth_table"
             # `variables` decides the columns when it is given, which is
             # the half of its description that used to be inert: this list
             # was `sorted(expr.free_symbols, key=str)` regardless, so
@@ -240,9 +240,6 @@ def run(params: dict) -> dict:
                 }
                 for row in rows
             ]
-
-        else:
-            return {"error": f"Unknown operation: {op}"}
 
     except MathParseError as e:
         return {"error": str(e)}

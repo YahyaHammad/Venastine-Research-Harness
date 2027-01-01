@@ -27,7 +27,7 @@ import json
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 import yaml
@@ -84,8 +84,8 @@ _KNOWN_SETTINGS = {
     # need the merge deepened -- the code path review finding F2 broke
     # once. These are cost/quality knobs, not authority, so effort's merge
     # rule applies: normal tiers, deliberately NOT an R12 by-name
-    # rejection. The two keys that ARE authority -- critic_model and
-    # embedder_model -- are rejected above.
+    # rejection. The keys that ARE authority -- critic_model,
+    # embedder_model and fallback_model -- are rejected above.
     "confidence": dict,
     "source_scoring": dict,
 }
@@ -367,12 +367,18 @@ def _catalog_text(value) -> str:
     return text[:cap - 1].rstrip() + "\u2026"
 
 
-def _parse_frontmatter(text: str) -> tuple[dict, str]:
+def _parse_frontmatter(text: str, strict: bool = False) -> tuple[dict, str]:
     """Returns (frontmatter_dict, body). Uses a delimiter that must occupy
     its own line -- NOT text.find("---"), which matches the first bare
     '---' anywhere in the file, including a markdown horizontal rule
     inside the body itself (a very common convention in longer
     instructional content, which is exactly what agent/skill bodies are).
+
+    `strict` is a plugin's (batch 273, ROADMAP_v4 §166 PN2): its
+    frontmatter is read by the manifest's strict loader, which refuses a
+    key written twice and an alias. `yaml.safe_load` kept the LAST of two
+    `allowed_tools:` keys, so a reviewer reading the first saw a policy
+    the agent did not get.
     """
     matches = list(_FRONTMATTER_DELIM.finditer(text))
     if len(matches) < 2:
@@ -388,13 +394,20 @@ def _parse_frontmatter(text: str) -> tuple[dict, str]:
             "(the opening '---' must be the first line)")
     frontmatter_text = text[matches[0].end():matches[1].start()]
     body = text[matches[1].end():].strip()
+    if strict:
+        from core import plugin_format
+
+        return plugin_format.load_yaml(frontmatter_text), body
     return yaml.safe_load(frontmatter_text), body
 
 
-def _parse_md_file(path: str, kind: str, tier: str, category: str = ""):
+def _parse_md_file(path: str, kind: str, tier: str, category: str = "",
+                   limit: Optional[int] = None):
     """Parse one agent/skill .md file. Returns a SkillDef/AgentDef, or
     None (with a warning) for malformed files -- a broken definition
-    warns and skips rather than taking down startup."""
+    warns and skips rather than taking down startup. `limit` reads only that
+    many characters, for a caller that wants the frontmatter and not the
+    body."""
     try:
         # utf-8-sig, not utf-8: a BOM (Notepad's default on this project's
         # platform) is decoded as a leading ﻿, so the frontmatter's
@@ -405,9 +418,13 @@ def _parse_md_file(path: str, kind: str, tier: str, category: str = ""):
         # prompt's listing, before any grant, and a cloned skill linked to
         # /dev/zero was read until memory ran out. The refusal is an
         # OSError, so it warns and skips below like any broken definition.
-        text = read_regular_text(path)
-        fm, body = _parse_frontmatter(text)
-    except (OSError, ValueError, yaml.YAMLError) as e:
+        text = read_regular_text(path, limit=limit)
+        fm, body = _parse_frontmatter(text, strict=tier == "plugin")
+    except (OSError, ValueError, yaml.YAMLError, RecursionError) as e:
+        # RecursionError (batch 255): frontmatter nested deeper than the
+        # stack, which PyYAML's composer recurses through -- a plugin's
+        # skill is read before its trust modal, and this skips it like any
+        # broken definition instead of ending the install or a discovery.
         logger.warning("Skipping %s file %s: %s", kind, path, e)
         return None
     if not isinstance(fm, dict):
@@ -544,8 +561,8 @@ def _parse_md_file(path: str, kind: str, tier: str, category: str = ""):
         if not valid:
             logger.warning(
                 "Agent file %s: max_steps must be a positive integer, got "
-                "%r; defaulting to %s (max_iterations in config.yaml).",
-                path, max_steps, config_schema.current().max_iterations)
+                "%r; defaulting to %s (max_steps in config.yaml).",
+                path, max_steps, config_schema.current().max_steps)
             max_steps = None
     # Booleans are VALIDATED, not coerced. bool("false") is True, so
     # `use_memory: "false"` would invert a deliberate opt-out with no
@@ -705,15 +722,51 @@ def _md_files(directory: str, recursive: bool):
     return out
 
 
+def _plugin_definition(defn, plugin_name: str, plugin_id: str, category: str):
+    """ROADMAP_v4 §166 (PN4): a plugin's skill or agent, under its plugin's
+    name. `math:review`, never `review`, so no plugin can shadow a builtin,
+    a file you wrote, or another plugin -- the collision rule below never
+    has two plugins to choose between. Skills are grouped in the catalog
+    under the plugin's id, the folder they came from."""
+    renamed = replace(defn, name=f"{plugin_name}:{defn.name}")
+    if isinstance(renamed, SkillDef):
+        renamed = replace(renamed, category=plugin_id + (
+            f"/{category}" if category else ""))
+    return renamed
+
+
+def _discovery_dirs(kind: str, project_path: str, trusted: bool) -> list:
+    """(tier, directory, plugin record or None), in precedence order:
+    harness > user > PLUGIN > project.
+
+    Plugins sit between the two D29 tiers. Below the user tier, because
+    that is what you wrote; above the project tier, because a plugin went
+    through a trust modal of its own and a project only through the
+    workspace grant. With PN4's prefixes only a deliberately colon-named
+    file can ever meet one, so the order is a tie-breaker, not a policy
+    anyone should need.
+    """
+    from core import plugin_store
+
+    dirs = [(tier, directory, None)
+            for tier, directory in _tier_dirs(kind, project_path, trusted)]
+    plugins = [("plugin", os.path.join(record.root, kind), record)
+               for record in plugin_store.loadable(project_path)]
+    return dirs[:2] + plugins + dirs[2:]
+
+
 def _discover(kind: str, project_path: str, trusted: bool) -> dict:
     found = {}
-    for tier, directory in _tier_dirs(kind, project_path, trusted):
+    for tier, directory, plugin in _discovery_dirs(kind, project_path, trusted):
         if not os.path.isdir(directory):
             continue
         for path, category in _md_files(directory, recursive=(kind == "skills")):
             defn = _parse_md_file(path, kind, tier, category)
             if defn is None:
                 continue
+            if plugin is not None:
+                defn = _plugin_definition(defn, plugin.name, plugin.id,
+                                          category)
             if defn.name in found:
                 winner = found[defn.name]
                 if winner.tier == "harness":
@@ -763,15 +816,7 @@ def _type_ok(value, expected) -> bool:
     expecteds = expected if isinstance(expected, tuple) else (expected,)
     if isinstance(value, bool):
         return bool in expecteds
-    ok = False
-    for e in expecteds:
-        if e is bool:
-            continue          # a non-bool value can never match bool
-        if e is int:
-            ok = ok or isinstance(value, int)
-        else:
-            ok = ok or isinstance(value, e)
-    return ok
+    return any(e is not bool and isinstance(value, e) for e in expecteds)
 
 
 def _validate_settings(data, source: str) -> None:
@@ -835,6 +880,17 @@ def _validate_settings(data, source: str) -> None:
                 f"once, and a project's settings.json beats the user's. "
                 f"Launch with --preset, or use /config preset (same "
                 f"posture as shell_approval_mode).")
+        if key == "fallback_model":
+            # ROADMAP_v4 §180 (FB2). The rule below, for a key that is sent
+            # more than either of its two: the whole conversation, in chat
+            # as well as in research. Its own message, because its route is
+            # its own command.
+            raise ValueError(
+                f"settings.json at {source}: fallback_model is deliberately "
+                f"not supported -- it names a provider this harness sends "
+                f"your conversation to, and a project's settings.json beats "
+                f"the user's. Use /fallback, or set fallback_model in "
+                f"config.yaml (same posture as ensemble_models).")
         if key in ("critic_model", "embedder_model"):
             # ROADMAP_v2 §45 (SQ7), and the fourth application of R12's
             # rule. Both name a PROVIDER the pipeline will call: the critic
@@ -879,9 +935,6 @@ def _validate_settings(data, source: str) -> None:
         block = data.get(section)
         if block is None:
             continue
-        if not isinstance(block, dict):
-            raise ValueError(
-                f"settings.json at {source}: {section!r} must be an object")
         for key, value in block.items():
             if section == "research" and key == "granted_tools":
                 # §25 R12: rejected BY NAME, not as an unknown key. The
@@ -950,6 +1003,15 @@ _COMPACTION_DEFAULTS = {
 }
 
 
+def _compaction_defaults() -> dict:
+    cfg = config_schema.current()
+    return {**{key: getattr(cfg, field)
+               for key, field in _COMPACTION_DEFAULTS.items()},
+            # `auto` is a number here too: the checks below compare it, and
+            # `_trigger_is_configured` is who asks whether one was set.
+            "trigger_tokens": config_schema.trigger_tokens(cfg)}
+
+
 def shipped_defaults() -> dict:
     """Every nested knob at the value it takes when no settings.json
     speaks. `{section: {key: default}}`, sections only -- the top-level
@@ -966,10 +1028,8 @@ def shipped_defaults() -> dict:
     resolved at call time, which is why this can sit beside the compaction
     map it also reads.
     """
-    cfg = config_schema.current()
     return {
-        "compaction": {key: getattr(cfg, field)
-                       for key, field in _COMPACTION_DEFAULTS.items()},
+        "compaction": _compaction_defaults(),
         "confidence": _confidence_defaults(),
         "source_scoring": _source_scoring_defaults(),
     }
@@ -1018,10 +1078,10 @@ def effective_compaction(overrides: Optional[dict] = None,
         raise ValueError(
             f"compaction.strength must be one of "
             f"{sorted(cfg.compaction_target_ratios)}, got {strength!r}")
-    if values["strategy"] not in cfg.compaction_strategies:
+    if values["strategy"] not in config_schema.COMPACTION_STRATEGIES:
         raise ValueError(
             f"compaction.strategy must be one of "
-            f"{', '.join(cfg.compaction_strategies)}, "
+            f"{', '.join(config_schema.COMPACTION_STRATEGIES)}, "
             f"got {values['strategy']!r}")
     if values["trigger_tokens"] < 1:
         raise ValueError(
@@ -1092,7 +1152,7 @@ def _compaction_merge(overrides: Optional[dict] = None) -> tuple[dict, dict]:
     answers "did anything override this", which absence can express, and
     this one answers "where did this number come from", which it cannot.
     """
-    values = shipped_defaults()["compaction"]
+    values = _compaction_defaults()
     sources = dict.fromkeys(values, "config.yaml")
 
     tiers = settings_sources()
@@ -1314,6 +1374,78 @@ def assert_spawnable_declared(agents: dict) -> None:
             + ", ".join(undeclared))
 
 
+def refresh_plugins() -> None:
+    """Discover agents and skills again, after `/plugin` installed,
+    removed, or turned one on or off (ROADMAP_v4 §166, PN9).
+
+    Only the two definition dicts, and in place of the startup ones, so
+    every getter answers from the new set at once; the project, its trust
+    and settings.json are not re-read, because nothing `/plugin` does can
+    change them. Before initialize() there is nothing to refresh.
+    """
+    if _state is None:
+        return
+    project_path, trusted = _state["project_path"], _state["trusted"]
+    _state["agents"] = _discover("agents", project_path, trusted)
+    _state["skills"] = _discover("skills", project_path, trusted)
+
+
+class _Collect(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+def preview_plugin(root: str, plugin_name: str, plugin_id: str) -> tuple:
+    """({name: SkillDef}, {name: AgentDef}, [problems]) for a plugin
+    staged at `root`, read exactly as discovery will read it once
+    installed -- the trust modal describes what will load, not what the
+    files claim (ROADMAP_v4 §166, PN15).
+
+    A definition the parser would skip is a PROBLEM here, with the
+    parser's own sentence: discovery's answer to a broken file is a
+    warning and a skip, which is right for a file already on disk and
+    wrong for one about to be installed on purpose.
+    """
+    collect = _Collect()
+    logger.addHandler(collect)
+    try:
+        found = {}
+        problems = []
+        for kind in ("skills", "agents"):
+            found[kind] = {}
+            directory = os.path.join(root, kind)
+            if not os.path.isdir(directory):
+                continue
+            for path, category in _md_files(directory,
+                                            recursive=(kind == "skills")):
+                before = len(collect.messages)
+                defn = _parse_md_file(path, kind, "plugin", category)
+                rel = os.path.relpath(path, root).replace(os.sep, "/")
+                if defn is None:
+                    # The LAST line: the skip is the parser's final word,
+                    # after any note it made on the way.
+                    reason = (collect.messages[-1]
+                              if len(collect.messages) > before
+                              else "it could not be read")
+                    problems.append(f"{rel}: {reason.replace(path, rel)}")
+                    continue
+                defn = _plugin_definition(defn, plugin_name, plugin_id,
+                                          category)
+                if defn.name in found[kind]:
+                    problems.append(
+                        f"{rel}: another file in this plugin already "
+                        f"defines the {kind[:-1]} {defn.name}")
+                    continue
+                found[kind][defn.name] = defn
+    finally:
+        logger.removeHandler(collect)
+    return found["skills"], found["agents"], problems
+
+
 def reset() -> None:
     """Clear the startup cache (tests)."""
     global _state
@@ -1378,11 +1510,16 @@ def spend_cap() -> Optional[int]:
     is thresholds()/context_limit()'s instrument (compaction has NEVER
     keyed off this figure).
 
-    None -- the default, with or without the key present -- runs uncapped:
-    #4's whole point is that the harness's cumulative counter is a billing
-    meter, and hard spend limits belong to the provider's dashboard.
+    None -- the default -- runs uncapped: #4's whole point is that the
+    harness's cumulative counter is a billing meter, and hard spend limits
+    belong to the provider's dashboard.
+
+    settings.json, else config.yaml's `max_token_budget` (ROADMAP_v4 §177).
+    A null in settings.json says nothing, so it cannot lift a cap that
+    config.yaml sets: only another number replaces one.
     """
-    return get_settings().get("max_token_budget")
+    cap = get_settings().get("max_token_budget")
+    return cap if cap is not None else config_schema.current().max_token_budget
 
 
 def get_project_path() -> Optional[str]:
@@ -1523,7 +1660,7 @@ def _catalog_entries(root: str, files: list, shadows=None) -> list:
             continue
         kind = parts[0]
         defn = _parse_md_file(os.path.join(root, *parts), kind,
-                              "project")
+                              "project", limit=_PROMPT_READ_CHARS)
         if defn is None:
             out.append((kind, "/".join(parts),
                         "(could not be read -- see the log)", []))
@@ -1574,8 +1711,23 @@ def _shadowing_names(project_path: str) -> dict:
 _SECTION_LINES = 60
 _SECTION_CHARS = 6000
 
+#: How much of any one file the trust prompt READS. The bounds above are on
+#: what is printed; without this one the whole file was held in memory first,
+#: however large the project made it. Far above any file a section could show
+#: whole, so it is reached only by one that is cut anyway.
+_PROMPT_READ_CHARS = 1_000_000
 
-def _bounded(source: list, prefix: str, what: str) -> list:
+
+def _prompt_lines(path: str) -> tuple:
+    """`(lines, more)`: the start of `path` for the trust prompt, and whether
+    the file goes on past what was read."""
+    body = read_regular_text(path, limit=_PROMPT_READ_CHARS + 1)
+    return (body[:_PROMPT_READ_CHARS].splitlines(),
+            len(body) > _PROMPT_READ_CHARS)
+
+
+def _bounded(source: list, prefix: str, what: str,
+             more: bool = False) -> list:
     """`source`'s lines, prefixed and cut to BOTH bounds, with a marker
     naming what was withheld.
 
@@ -1606,6 +1758,9 @@ def _bounded(source: list, prefix: str, what: str) -> list:
     bounded prompt into one that misrepresents what it covers, and the
     grant is over the whole file either way -- which is why the sentence
     says so rather than stopping at an ellipsis.
+
+    `more` says the file goes on past `source` (`_prompt_lines`), so the
+    marker's counts are a least and it says that too.
     """
     shown: list = []
     used = 0
@@ -1627,7 +1782,13 @@ def _bounded(source: list, prefix: str, what: str) -> list:
         used += len(line)
     out = [prefix + line for line in shown]
     hidden_lines = len(source) - len(shown)
-    if hidden_lines or hidden_chars:
+    if more:
+        out.append(
+            f"{prefix}… more than {hidden_lines} more lines and "
+            f"{hidden_chars} more characters of {what} are not shown here: "
+            f"it is too long to read whole for this prompt. Trust covers "
+            f"the whole file, not the part printed.")
+    elif hidden_lines or hidden_chars:
         # Always plural. The grammar is a blemish; a marker whose wording
         # depends on the count is one a test can match by luck.
         out.append(
@@ -1675,7 +1836,7 @@ def describe_project_content(project_path: str) -> str:
         # to yet, so each is regular-files-only (batch 219, #214): a hub
         # linked to /dev/zero would otherwise be read until memory ran out.
         try:
-            body = read_regular_text(hub)
+            begins, more = _prompt_lines(hub)
         except (OSError, UnicodeDecodeError) as e:
             lines.append(
                 f"{workspace_trust.PROJECT_CONTEXT_FILENAME}: could not be "
@@ -1685,8 +1846,8 @@ def describe_project_content(project_path: str) -> str:
                 f"{workspace_trust.PROJECT_CONTEXT_FILENAME} would enter "
                 f"every opted-in agent's system prompt; it begins:")
             lines += _bounded(
-                body.splitlines(), "  | ",
-                workspace_trust.PROJECT_CONTEXT_FILENAME)
+                begins, "  | ",
+                workspace_trust.PROJECT_CONTEXT_FILENAME, more)
 
     # settings.json and mcp.json are shown VERBATIM, the rest by name.
     # These two are the ones whose contents change what runs: settings can
@@ -1702,7 +1863,7 @@ def describe_project_content(project_path: str) -> str:
         if not os.path.exists(path):
             continue
         try:
-            body = read_regular_text(path)
+            begins, more = _prompt_lines(path)
         except (OSError, UnicodeDecodeError) as e:
             # This function runs ONLY for untrusted projects, i.e. content
             # that is adversarial by definition. UnicodeDecodeError is a
@@ -1713,7 +1874,7 @@ def describe_project_content(project_path: str) -> str:
             lines.append(f"{fname}: could not be read ({e})")
             continue
         lines.append(label)
-        lines += _bounded(body.splitlines(), "  | ", fname)
+        lines += _bounded(begins, "  | ", fname, more)
 
     # §32 A6. Shown AFTER the two config files rather than beside the
     # file list, because the list answers "what is here" and this
@@ -1767,6 +1928,9 @@ def describe_project_content(project_path: str) -> str:
 # same shape effective_compaction uses for `config_schema`.
 _UNIT = ("a number between 0 and 1", lambda v: isinstance(v, NUMBER_TYPES)
          and not isinstance(v, bool) and 0.0 <= v <= 1.0)
+# For a knob the arithmetic divides by.
+_UNIT_ABOVE_ZERO = ("a number above 0 and up to 1",
+                    lambda v: _UNIT[1](v) and v > 0.0)
 _POSITIVE_INT = ("a positive whole number",
                  lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0)
 _NON_NEGATIVE_INT = ("a whole number of 0 or more",
@@ -1778,7 +1942,7 @@ _CONFIDENCE_KNOBS = {
     "assumption_flag_penalty": _UNIT,
     "non_factual_score_cap": _UNIT,
     "source_quality_floor": _UNIT,
-    "authority_full_credit": _UNIT,
+    "authority_full_credit": _UNIT_ABOVE_ZERO,
 }
 
 _SOURCE_SCORING_KNOBS = {
@@ -1799,39 +1963,38 @@ _SOURCE_SCORING_KNOBS = {
 
 
 def _confidence_defaults() -> dict:
-    from core.reasoning import confidence_scoring as cs
-
+    """config.yaml's `confidence_*` values, under settings.json's names."""
+    cfg = config_schema.current()
+    values = {key: getattr(cfg, f"confidence_{key}")
+              for key in _CONFIDENCE_KNOBS}
     return {
-        "grounding_weight_factor": cs.GROUNDING_WEIGHT_FACTOR,
-        "critic_weight_factor": cs.CRITIC_WEIGHT_FACTOR,
-        "assumption_flag_penalty": cs.ASSUMPTION_FLAG_PENALTY,
-        "non_factual_score_cap": cs.NON_FACTUAL_SCORE_CAP,
-        "source_quality_floor": cs.SOURCE_QUALITY_FLOOR,
-        "authority_full_credit": cs.AUTHORITY_FULL_CREDIT,
-        "grounding_weights": dict(cs.GROUNDING_WEIGHTS),
-        "tier_thresholds": {name: value for value, name in cs.TIER_THRESHOLDS},
+        **values,
+        # A claim with no verdict at all is worth nothing. JSON and YAML have
+        # no word for that key, so it is not a setting.
+        "grounding_weights": {**cfg.confidence_grounding_weights.model_dump(),
+                              None: 0.0},
+        "tier_thresholds": cfg.confidence_tier_thresholds.model_dump(),
     }
 
 
 def _source_scoring_defaults() -> dict:
-    from core.reasoning import source_scoring as ss
-
     cfg = config_schema.current()
     return {
         "similarity_floor": None,     # None means "use the per-model table"
         "similarity_ceiling": None,
         "authority_adjustment_cap": cfg.authority_adjustment_cap,
-        "window_chars": ss.WINDOW_CHARS,
-        "max_windows": ss.MAX_WINDOWS,
-        "claim_min_chars": ss.CLAIM_MIN_CHARS,
-        "top_k": ss.TOP_K,
+        "window_chars": cfg.source_window_chars,
+        "max_windows": cfg.source_max_windows,
+        "claim_min_chars": cfg.source_claim_min_chars,
+        "top_k": cfg.source_top_k,
         "venue_weight": cfg.scholar_venue_weight,
         "citation_weight": cfg.scholar_citation_weight,
         "author_weight": cfg.scholar_author_weight,
         "h_saturation": cfg.scholar_h_saturation,
         "min_cohort_size": cfg.scholar_min_cohort_size,
         "min_citation_age_days": cfg.scholar_min_citation_age_days,
-        "domain_overrides": {},
+        # ROADMAP_v4 §177 (CV9). The websites config.yaml gives a score.
+        "domain_overrides": config_schema.site_scores(cfg),
     }
 
 
@@ -1872,8 +2035,7 @@ def _apply_grounding_weights(values, supplied, warn):
                     "-- expected one of %s. Ignored for this run.",
                     status, ", ".join(sorted(GROUNDING_STATUSES)))
             continue
-        if isinstance(weight, NUMBER_TYPES) and not isinstance(weight, bool) \
-                and 0.0 <= weight <= 1.0:
+        if _UNIT[1](weight):
             merged[status] = weight
         elif warn:
             logger.warning(
@@ -1909,8 +2071,7 @@ def _apply_tier_thresholds(values, supplied, warn):
                     "expected one of %s. Ignored for this run.",
                     name, ", ".join(merged))
             continue
-        if isinstance(value, NUMBER_TYPES) and not isinstance(value, bool) \
-                and 0.0 <= value <= 1.0:
+        if _UNIT[1](value):
             merged[name] = value
         elif warn:
             logger.warning(
@@ -1974,16 +2135,14 @@ def effective_source_scoring(warn: bool = False) -> dict:
     if isinstance(overrides, dict):
         kept = {}
         for host, score in overrides.items():
-            if isinstance(host, str) and host and \
-                    isinstance(score, NUMBER_TYPES) and \
-                    not isinstance(score, bool) and 0.0 <= score <= 1.0:
+            if isinstance(host, str) and host and _UNIT[1](score):
                 kept[host.lower().lstrip(".")] = float(score)
             elif warn:
                 logger.warning(
                     "source_scoring.domain_overrides[%r] must be a number "
                     "between 0 and 1, got %r -- ignored for this run.",
                     host, score)
-        values["domain_overrides"] = kept
+        values["domain_overrides"] = {**values["domain_overrides"], **kept}
     elif overrides is not None and warn:
         logger.warning("source_scoring.domain_overrides must be an object, "
                        "got %r -- ignored for this run.",

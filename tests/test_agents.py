@@ -309,7 +309,7 @@ def test_goal_persists_and_injects_into_prompt(fake_storage, mocker):
 
     mem = ConversationMemory()
     mem.set_extra("goal", "Ship §18")
-    assert fake_storage.get_thread_extra(mem.thread_id)["goal"] == "Ship §18"
+    assert fake_storage._thread_extra.get(mem.thread_id, {})["goal"] == "Ship §18"
 
     captured = {}
 
@@ -326,7 +326,7 @@ def test_goal_persists_and_injects_into_prompt(fake_storage, mocker):
 
     # cleared goal disappears from the prompt
     mem.set_extra("goal", None)
-    assert fake_storage.get_thread_extra(mem.thread_id) == {}
+    assert fake_storage._thread_extra.get(mem.thread_id, {}) == {}
 
 
 # ---------------------------------------------------------------------------

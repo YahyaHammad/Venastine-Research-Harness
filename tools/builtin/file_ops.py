@@ -51,7 +51,7 @@ SECURITY MODEL (ROADMAP §6, deviated per user decision):
   `write` and `edit`, and git also runs files the working tree holds: the
   folder `core.hooksPath` names, a `.husky` folder, and pre-commit's and
   lefthook's configuration (`security/git_hooks.py` says which). A write
-  or an edit to one asks whatever `tool_approvals` says, with a warning
+  or an edit to one asks whatever `tools` in config.yaml says, with a warning
   naming why, or is refused under `file_hook_write: refuse` (hardened); a
   handler reached unapproved with one refuses. `read` is unaffected.
 
@@ -126,7 +126,6 @@ from pydantic import BaseModel, Field
 import config
 import credentials
 import json_store
-from json_store import write_text_atomic
 from security import git_hooks
 from security.protected_paths import (
     hardlinked_segment,
@@ -238,10 +237,6 @@ def _inside(resolved: str) -> bool:
     return resolved == WORKSPACE_ROOT or resolved.startswith(WORKSPACE_ROOT + os.sep)
 
 
-def _is_within_workspace(user_path: str) -> bool:
-    return _inside(resolve_path(user_path))
-
-
 def _written_inside(written: str) -> bool:
     """`_inside` for a path as WRITTEN, compared the way the filesystem
     compares names. A resolved path is canonical already; a written one is
@@ -252,23 +247,15 @@ def _written_inside(written: str) -> bool:
     return path == root or path.startswith(root + os.sep)
 
 
-def link_escape(user_path: str) -> Optional[tuple[str, str]]:
-    """`(written, resolved)` when *user_path* leaves the workspace through a
-    link, else None (ROADMAP_v3 §142, LE1).
+def _escape_of(paths: tuple[str, str]) -> Optional[tuple[str, str]]:
+    """`(written, resolved)` when a path leaves the workspace through a link,
+    else None (ROADMAP_v3 §142, LE1).
 
     Inside as WRITTEN and outside once its links are followed. `link/../x`
     counts, since POSIX follows the link before the `..`. A path written
     outside the workspace (`/data/x`, `../x`) is not this case: a person can
     see where it goes, and it asks as §6 always had it ask.
     """
-    if not isinstance(user_path, str):
-        return None
-    return _escape_of(_written_and_resolved(user_path))
-
-
-def _escape_of(paths: tuple[str, str]) -> Optional[tuple[str, str]]:
-    """`link_escape`'s answer for a `(written, resolved)` already computed,
-    so a handler asks it of the one resolution it then uses."""
     written, resolved = paths
     if _written_inside(written) and not _inside(resolved):
         return written, resolved
@@ -304,7 +291,7 @@ def _file_approval_check(tool_name: str, params: dict) -> bool:
     if not _inside(paths[1]):
         return True
     # ROADMAP_v3 §143 (HK2). A write or an edit to a file git runs on this
-    # machine asks whatever `tool_approvals` says: inside the workspace is
+    # machine asks whatever `tools` in config.yaml says: inside the workspace is
     # not inside the sandbox for a file the next commit runs.
     if tool_name in _WRITING_TOOLS and _hook_of(paths) is not None:
         return True
@@ -512,7 +499,7 @@ def approval_view(tool_name: str, params) -> tuple[Optional[str], bool]:
       * a link out of the workspace: the warning, naming the real file;
       * a path written outside it: the resolved file, in a plain line, or
         in the warning's form under `file_outside_warning`;
-      * inside it (asked because `tool_approvals` says so): nothing.
+      * inside it (asked because `tools` in config.yaml says so): nothing.
 
     The notice is ASCII apart from the paths, and the paths are `_quoted`:
     the mark itself is each shell's to draw, because a CLI whose stdout
@@ -679,7 +666,7 @@ def _write_text(resolved: str, content: str) -> None:
     if _inside(resolved) and json_store.beneath_supported():
         json_store.write_text_beneath(WORKSPACE_ROOT, resolved, content)
     else:
-        write_text_atomic(resolved, content)
+        json_store.write_text_atomic(resolved, content)
 
 
 def _protected_roots() -> list[str]:
@@ -727,7 +714,7 @@ def _refusal_for(tool_name: str):
         model = _PARAM_MODELS[tool_name]
         if isinstance(params, dict) and isinstance(params.get("path"), str):
             refused = _protected_path_error(
-                params["path"], writing=tool_name in ("write", "edit"))
+                params["path"], writing=tool_name in _WRITING_TOOLS)
             if refused is not None:
                 return refused
         return invalid_params(tool_name, model, params)
@@ -951,12 +938,13 @@ def workspace_text(user_path: str) -> tuple[str, str]:
     inside it that is not read: a folder, a protected file, one over the
     ceiling, or a file the reader cannot open.
     """
-    resolved = resolve_path(user_path)
+    paths = _written_and_resolved(user_path)
+    resolved = paths[1]
     if (resolved == WORKSPACE_ROOT or not _inside(resolved)
             or not os.path.exists(resolved)):
         raise NotInWorkspace(user_path)
     relative = os.path.relpath(resolved, WORKSPACE_ROOT).replace(os.sep, "/")
-    if _protected_path_error(user_path) is not None:
+    if _protected_path_error(user_path, paths=paths) is not None:
         raise WorkspaceFileNotRead(
             relative, "a protected file the harness does not read")
     if os.path.isdir(resolved):
@@ -1037,7 +1025,9 @@ def write_run(params: dict, approved: bool = False) -> dict:
         from core.file_mentions import note_file_created
 
         note_file_created(resolved)
-    return {"result": f"Wrote {len(parsed.content)} characters to {parsed.path}"}
+    # Say which: a model that meant to create a file should learn it replaced one.
+    done = "Created" if created else "Replaced the existing"
+    return {"result": f"{done} {parsed.path} ({len(parsed.content)} characters)"}
 
 
 # ===========================================================================

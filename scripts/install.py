@@ -140,6 +140,34 @@ def run(argv, **kwargs):
     subprocess.run(argv, check=True, **kwargs)  # nosec B603 - explicit interpreter and argument list, no shell
 
 
+def full_paths(path):
+    """PATH without the entries read against the current directory: empty ones,
+    `.`, and any other that is not a full path (ROADMAP_v3 §146, BN10)."""
+    if not _is_windows():
+        return ":".join(entry for entry in path.split(":") if entry.startswith("/"))
+    entries = re.findall(r'(?:[^;"]|"[^"]*"?)+', path)
+    return ";".join(entry for entry in entries
+                    if re.match(r"[A-Za-z]:[\\/]|[\\/]{2}", entry.replace('"', "")))
+
+
+def find_program(name, path=None):
+    """shutil.which, never answering from the current directory on Windows.
+
+    Python 3.11's looks there first whatever NoDefaultCurrentDirectoryInExePath
+    says, unless the path it is given already names it. Naming it last puts
+    PATH first; an answer from it is then dropped (ROADMAP_v3 §146, BN8). The
+    harness's own copy of both rules is security/program_lookup.py, which this
+    file, run before anything is installed, cannot import.
+    """
+    if not _is_windows():
+        return shutil.which(name, path=path)
+    path = os.environ.get("PATH", "") if path is None else path
+    if not path:  # with the separator added it would name the current directory
+        return None
+    found = shutil.which(name, path=f"{path}{os.pathsep}{os.curdir}")
+    return None if found and os.path.dirname(found) == os.curdir else found
+
+
 def runtime_python(runtime):
     return runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -327,7 +355,7 @@ def put_on_path(bin_dir, command, modify):
             notes.append(f"To use it in this terminal: export PATH={shlex.quote(str(bin_dir))}:\"$PATH\"")
         # Windows reads the user PATH after the system's; a shell block prepends.
         path = f"{path}{os.pathsep}{bin_dir}" if windows else f"{bin_dir}{os.pathsep}{path}"
-    found = shutil.which("venastine", path=path)
+    found = find_program("venastine", path=path)
     if found and not same_dir(found, command):
         notes.append(f"Another 'venastine' comes first on PATH: {found}. Remove it, or run "
                      f"{command} by its full path.")
@@ -353,10 +381,10 @@ def bench_python(uv=None):
     Nothing is ever downloaded."""
     candidates = [[sys.executable]]
     if _is_windows():
-        py = shutil.which("py")
+        py = find_program("py")
         if py:
             candidates += [[py, f"-{name.removeprefix('python')}"] for name in BENCH_PYTHON_NAMES]
-    candidates += [[found] for found in map(shutil.which, BENCH_PYTHON_NAMES) if found]
+    candidates += [[found] for found in map(find_program, BENCH_PYTHON_NAMES) if found]
     for argv in candidates:
         found = probe_python(argv)
         if found:
@@ -549,6 +577,8 @@ def install(ref, root, bin_dir, modify_path=False, uv=None, bench=True):
         by_name, notes = put_on_path(bin_dir, command, modify_path)
         for note in notes:
             print(note)
+        if (app / "core" / "setup.py").is_file():
+            print("With no model connected yet, the first launch opens a short setup.")
         print(f"Run from your project directory:\n  {'venastine' if by_name else command} --tui")
         return commit
     finally:
@@ -556,9 +586,13 @@ def install(ref, root, bin_dir, modify_path=False, uv=None, bench=True):
 
 
 def main(argv=None):
+    # Read by every lookup below and inherited by every child.
+    searched = full_paths(os.environ.get("PATH", "")) or full_paths(os.defpath)
+    if searched:  # an empty PATH would itself name the current directory
+        os.environ["PATH"] = searched
     if _is_windows():
-        # Prevent Windows shutil.which / child processes from resolving bare
-        # executables (e.g. `uv`, `py`) out of an untrusted current directory.
+        # Prevent child processes from resolving bare executables out of an
+        # untrusted current directory. find_program is the same for `uv`.
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default=os.environ.get("VENASTINE_REF", "main"), help="GitHub branch, tag, or full commit ID (default: main)")
@@ -578,7 +612,7 @@ def main(argv=None):
         parser.error("Python 3.11+ is required")
     try:
         install(args.ref, args.install_dir, args.bin_dir, modify_path=not args.no_modify_path,
-                uv=None if args.no_uv else shutil.which("uv"), bench=not args.no_bench)
+                uv=None if args.no_uv else find_program("uv"), bench=not args.no_bench)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print(f"Installation failed: {error}", file=sys.stderr)
         return 1

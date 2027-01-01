@@ -278,6 +278,30 @@ def test_the_google_reduction_keeps_the_shape_it_is_allowed_to_keep():
         assert genai_types.Schema(**params).nullable is True
 
 
+def test_google_schema_reduction_accepts_json_schema_type_arrays():
+    with real_package("google", "httpx"):
+        import core.client as client
+
+        schemas = [
+            {
+                "name": "mcp__srv__search",
+                "description": "Search items",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": ["string", "null"], "description": "Optional filter"},
+                        "limit": {"type": ["string", "integer", "null"]},
+                    },
+                },
+            }
+        ]
+        out = client._tools_for_provider("GOOGLE", schemas)
+        decl = out[0].function_declarations[0]
+        assert decl.parameters.properties["query"].nullable is True
+        assert decl.parameters.properties["limit"].nullable is True
+        assert len(decl.parameters.properties["limit"].any_of) == 2
+
+
 def test_the_FAKE_schema_carries_the_same_keys_as_the_REAL_one():
     """The fake `types.Schema` in the root `conftest.py` exists so that
     `_google_schema_keys` has a field set to read during the offline suite.
@@ -1117,7 +1141,7 @@ def _real_plan(monkeypatch, *answers):
     monkeypatch.setattr("core.client.load_provider_data",
                         lambda: {"CHATGPT": {"supports_stream_usage": True}})
     monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-        signed_in=True, plan_usage=True, registered=True, expires_at=None))
+        signed_in=True, plan_usage=True, registered=True))
     with real_package("openai", "httpx"):
         # httpx2 is not one of the root conftest's fakes, so this is the
         # same module the real openai just imported.
@@ -1429,7 +1453,7 @@ def test_a_refused_effort_is_dropped_and_the_turn_answers(monkeypatch,
     assert levels == [], "the next turn would send the effort again"
     said = " ".join(r.getMessage() for r in caplog.records)
     assert "refused reasoning effort 'high'" in said
-    assert "model_effort_levels" in said
+    assert "effort_levels: []" in said
 
 
 def test_a_resend_that_fails_too_reports_the_first_refusal(monkeypatch):
@@ -1558,6 +1582,33 @@ def test_openai_still_spells_a_withheld_reply_content_filter():
             IncompleteDetails.model_fields["reason"].annotation)[0])
         assert client._OPENAI_REFUSAL in chunk
         assert client._OPENAI_REFUSAL in incomplete
+
+
+def test_what_a_provider_says_about_a_stopped_reply_is_where_it_is_read():
+    """ROADMAP_v4 §179 (SF2, SF5). A field an SDK moved would leave a stop
+    with no reason, and a code it renamed would be retried again.
+    `cyber_policy` is documented and not in this pin's list."""
+    import typing
+
+    from core import provider_errors
+
+    with real_package("anthropic", "httpx"):
+        from anthropic.types import Message, RefusalStopDetails
+
+        assert "stop_details" in Message.model_fields
+        assert {"category", "explanation"} <= set(
+            RefusalStopDetails.model_fields)
+    with real_package("google", "httpx"):
+        from google.genai import types as genai_types
+
+        assert "finish_message" in genai_types.Candidate.model_fields
+    with real_package("openai", "httpx"):
+        from openai.types.responses import ResponseError
+
+        codes = typing.get_args(ResponseError.model_fields["code"].annotation)
+        assert {"bio_policy", "misalignment_policy_violation"} <= set(codes)
+        assert all(provider_errors.content_refusal({"code": code})
+                   for code in ("bio_policy", "misalignment_policy_violation"))
 
 
 def test_anthropic_still_spells_a_withheld_reply_refusal():

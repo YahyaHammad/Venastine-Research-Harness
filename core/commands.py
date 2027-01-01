@@ -101,9 +101,16 @@ _SPECS = (
                 absent={CLI: _IN_THE_TUI}),
     CommandSpec("disconnect", "remove a provider's key, or sign out of one",
                 "[name [--forget]]", absent={CLI: _IN_THE_TUI}),
+    # ROADMAP_v3 §109 (LC1): both shells, read-only view of the resolved
+    # launch, posture, provider flags, tool permissions and sandbox. 47
+    # characters with its name, inside the slash panel's 50 at 80x24.
+    CommandSpec("doctor", "show resolved launch, posture and tools"),
     CommandSpec("effort", "switch reasoning effort", "[level|auto]"),
     CommandSpec("embedder", "choose the model that scores source similarity",
                 "[[PROVIDER] name|off]", absent={CLI: _IN_THE_TUI}),
+    # ROADMAP_v4 §180: both shells, since a turn in either can be stopped.
+    CommandSpec("fallback", "second model for a stopped reply",
+                "[[PROVIDER] name|off]"),
     # ROADMAP_v3 §59: the id is optional in the TUI, where /forget alone
     # opens a picker. The CLI's handler still asks for it, and says so.
     # 49 characters with its name and usage, inside the slash panel's 50 at
@@ -135,6 +142,14 @@ _SPECS = (
     # with its name, inside the slash panel's 50 at 80x24.
     CommandSpec("network", "network data used against its limits"),
     CommandSpec("new", "start a new thread"),
+    # ROADMAP_v4 §166 (PN15-PN19). Both shells: installing is a trust
+    # decision, and a line terminal makes it as much as the TUI does.
+    CommandSpec("plugin", "install and manage plugins from the marketplace, "
+                          "a folder or a Git URL",
+                "[list [category] | info <id> | install <id> | "
+                "install --from <folder-or-git-url> [--path <name.plugin>] | "
+                "uninstall <id> [--purge] | "
+                "disable <id> | enable <id> | config <id> [<key> <value>]]"),
     # ROADMAP_v3 §125. TUI only, /connect's reason: the editor is a form.
     CommandSpec("providers", "add, edit or remove a model provider",
                 absent={CLI: _IN_THE_TUI}),
@@ -148,8 +163,8 @@ _SPECS = (
                 "<run-id> <run-id> [...]|--settings <run-id>"
                 "|--sweep [run-id ...]|--models"
                 # ROADMAP_v3 §115 (ME3).
-                "|--study <run|status|packet|grades|results> <case-file> "
-                "[grades.csv] [--held-out]|--help",
+                "|--study <run|status|judge|packet|grades|results> <case-file> "
+                "[grades.csv] [--held-out] [--sample N]|--help",
                 absent={CLI: 'not yet; run venastine --mode research '
                              '"<query>".'}),
     CommandSpec("resume", "resume a thread by id, even an old one",
@@ -157,6 +172,9 @@ _SPECS = (
     CommandSpec("secrets", "manage the harness-held secret store",
                 "[status|list|set <name>|delete <name>|lock]",
                 absent={CLI: "not yet; run venastine --secrets status."}),
+    # ROADMAP_v4 §178 (GI2). TUI only, /connect's reason: it is screens.
+    CommandSpec("setup", "open the guided installer",
+                absent={CLI: "run venastine --setup."}),
     CommandSpec("skill", "activate a skill for this session",
                 "[name|off <name>|clear]"),
     # ROADMAP_v3 §149 (ST1, ST10). Not in the CLI's chat: the CLI manages
@@ -481,10 +499,26 @@ class CommandRegistry:
         NOT sent to the model: a mistyped slash command should say so, not
         silently become a chat turn that burns a request.
         """
-        stripped = raw[1:].strip()
-        name, _, args = stripped.partition(" ")
-        command = self.get(name.lower())
+        name, args = parse_slash_command(raw)
+        if not name:
+            return False
+        command = self.get(name)
         if command is None:
             return False
-        command.handler(app, args.strip())
+        command.handler(app, args)
         return True
+
+
+def parse_slash_command(raw: str) -> tuple[str, str]:
+    """Extract `(name, args)` from a slash command line.
+
+    Leading whitespace before `/` is allowed, matching `matching()`. A space
+    immediately after `/` is not a command name and returns `("", "")`.
+    """
+    token = raw.lstrip()
+    if not token.startswith("/"):
+        return "", ""
+    head, _, args = token[1:].partition(" ")
+    if not head or any(c.isspace() for c in head):
+        return "", ""
+    return head.lower(), args.strip()

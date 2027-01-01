@@ -30,6 +30,7 @@ which its own reset helpers own.
 """
 
 import ast
+import functools
 import os
 
 from tests import conftest
@@ -88,6 +89,7 @@ def _memos(path):
             if not (name.startswith("__") and name.endswith("__"))}
 
 
+@functools.cache
 def _census():
     """{(relative path, name)} across production. The root `conftest.py`
     is the suite's fake-SDK installer, not production, and is skipped."""
@@ -115,6 +117,8 @@ RESET_ELSEWHERE = {
     ("core/client.py", "_effort_levels_cache"): "clear_client_cache",
     ("core/client.py", "_effort_drops_said"): "clear_client_cache",
     ("core/client.py", "_output_ceilings"): "clear_client_cache",
+    ("core/client.py", "_wants_every_reasoning"): "clear_client_cache",
+    ("core/client.py", "_leaves_out_unmatched"): "clear_client_cache",
     ("core/session.py", "_overrides"): "clear_client_cache",
     ("core/config_loader.py", "_state"): "clear_config_loader_state",
     ("core/reasoning/scholar.py", "_cache"): "clear_scholar_cache",
@@ -167,6 +171,10 @@ EXEMPT = {
         "as the process by design",
     ("mcp_client/client.py", "_thread"):
         "the thread that loop runs in",
+    ("mcp_client/client.py", "_holders"):
+        "the clients connected on that loop, so the last to disconnect "
+        "stops it (PL30); a client leaves as it disconnects, and a "
+        "leftover only keeps the loop running, which `_loop` already does",
     ("prompts/system_prompts.py", "passes_source_files"):
         "a constant table, pass id to file name; nothing mutates it",
     ("ssh_targets.py", "_listeners"):

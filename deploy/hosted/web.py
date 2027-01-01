@@ -312,7 +312,6 @@ class Bridge:
                  tickets_per_minute: int = 10,
                  forwarded_for: str = "last",
                  framed_by: str = "'none'",
-                 trust_forwarded_host: bool = False,
                  unlock=single_user.unlock_config) -> None:
         if forwarded_for not in ("first", "last"):
             raise ValueError(f"forwarded_for is 'first' or 'last', not "
@@ -326,7 +325,6 @@ class Bridge:
         self.tickets_per_minute = tickets_per_minute
         self.forwarded_for = forwarded_for
         self.framed_by = framed_by
-        self.trust_forwarded_host = bool(trust_forwarded_host)
         self._unlock = unlock
         self._unlocked = False
         self._tickets: dict = {}
@@ -383,15 +381,9 @@ class Bridge:
         if not host:
             return False
         allowed = set(self.allowed_hosts)
-        names = (
-            ("host", "x-forwarded-host")
-            if self.trust_forwarded_host
-            else ("host",)
-        )
-        for name in names:
-            value = headers.get(name)
-            if value:
-                allowed.add(value.split(",")[0].strip().lower())
+        value = headers.get("host")
+        if value:
+            allowed.add(value.split(",")[0].strip().lower())
         return host in allowed
 
     # -- routes --------------------------------------------------------------
@@ -531,8 +523,12 @@ class Bridge:
     def _html(self, body: str, status: int = 200):
         from starlette.responses import HTMLResponse
 
-        return HTMLResponse(body, status_code=status,
-                            headers=_SECURITY_HEADERS)
+        # Not stored, since the terminal's page carries a ticket, and framed
+        # only by the platform's own site, as the sign-in page is.
+        return HTMLResponse(body, status_code=status, headers={
+            **_SECURITY_HEADERS,
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": f"frame-ancestors {self.framed_by}"})
 
     async def landing(self, request):
         # HD13: each ModelScope site's line only where this bridge can
@@ -565,8 +561,7 @@ class Bridge:
             return self._notice("Too many sessions from here",
                                 "Wait a minute before starting another.", 429)
         return self._html(_page("terminal.html", ticket=ticket,
-                                static=STATIC_PREFIX, privacy=PRIVACY_URL,
-                                build=self.build))
+                                static=STATIC_PREFIX, privacy=PRIVACY_URL))
 
     def _callback_for(self, path):
         async def callback(request):
@@ -682,7 +677,9 @@ def build_bridge(env=None, root: Optional[Path] = None,
     command = [str(python), str(root / "main.py"), "--tui"] if python else None
     requested = single_user.requested(env)
     url = single_user.public_url(env)
-    gate = single_user.ReachabilityGate(url) if requested else None
+    gate = (single_user.ReachabilityGate(
+        url, not_found_is_private=single_user.not_found_is_private(url, env))
+        if requested else None)
     state_dir = None
     if requested:
         state_dir = Path(env.get("VENASTINE_STATE_DIR")
@@ -708,6 +705,9 @@ def build_bridge(env=None, root: Optional[Path] = None,
                     framed_by=FRAMED_BY.get(platform, "'none'"))
     # Decide at start, so a public deployment that asked for single-user
     # says so in its log before anyone visits, and a private one has its
-    # config.yaml written before the first session imports it.
+    # config.yaml written before the first session imports it. Nothing is
+    # listening yet, so the answer is not kept for the first visitor.
     bridge.refusal()
+    if gate is not None:
+        gate.forget()
     return bridge

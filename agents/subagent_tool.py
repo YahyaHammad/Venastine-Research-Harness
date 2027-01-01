@@ -143,9 +143,10 @@ def refusal_reason(params: dict, context=None):
         return "spawn_subagent requires an object of arguments."
     name = params.get("agent_name")
     task = params.get("task")
-    if not name or not task:
+    if not (isinstance(name, str) and name.strip()
+            and isinstance(task, str) and task.strip()):
         return ("spawn_subagent requires both 'agent_name' and "
-                "'task'.")
+                "'task' as non-empty strings.")
     from agents.manager import manager
 
     agent = manager.get(name)
@@ -227,7 +228,8 @@ def approval_notice(params: dict, context=None) -> str:
     """
     from agents.manager import manager
 
-    agent = manager.get(params.get("agent_name", ""))
+    name = params.get("agent_name", "")
+    agent = manager.get(name) if isinstance(name, str) else None
     if agent is None:
         return ""
     child = manager.child_context(agent, context or ToolContext())
@@ -264,11 +266,19 @@ def request_payload(params: dict, context=None) -> dict:
     """
     from agents.manager import manager
 
-    agent = manager.get(params.get("agent_name", ""))
+    name = params.get("agent_name", "")
+    agent = manager.get(name) if isinstance(name, str) else None
     if agent is None:
         return {}
     child = manager.child_context(agent, context or ToolContext())
-    return {"subject": agent.name, "agent": agent.name,
+    # A BACKGROUND SPAWN IS ITS OWN SUBJECT. Its notice asks about the whole
+    # of the child's run and a blocking spawn's about the rest of this turn,
+    # so a yes to one is not an answer to the other. `label` is how the
+    # reuse notice names it.
+    subject, label = agent.name, agent.name
+    if params.get("background") is True:
+        subject, label = (agent.name, "background"), f"{agent.name} in the background"
+    return {"subject": subject, "label": label, "agent": agent.name,
             "candidates": manager.candidate_approvals(child)}
 
 
@@ -304,6 +314,33 @@ def _child_pair(agent, parent_run) -> tuple:
         or (parent_run.provider_name if parent_run else None) \
         or DEFAULT_PROVIDER
     return model, provider
+
+
+def _stopped_early(response, max_steps: int) -> str:
+    """What a parent is told about a child that did not finish, or "".
+
+    `result` is the child's last text whichever way its run ended, so a
+    child that ran out of steps halfway through its work read as one that
+    had answered. The parent has no other way to know: the child's thread
+    is opened by a person, not by the model.
+    """
+    from core.client import output_ceiling
+    from core.loop import refusal_note
+
+    reason = getattr(response, "stop_reason", None) or "complete"
+    if reason == "complete":
+        return ""
+    cause = {
+        "max_steps_reached": f"it used all {max_steps} of its steps",
+        "max_tokens": "its last reply reached "
+                      f"{output_ceiling(getattr(response, 'ceiling', None))}",
+        "token_budget_exceeded": "it reached the token budget for one turn",
+        "cancelled": "it was stopped",
+        "refused": "its provider stopped its last reply for its content"
+                   + refusal_note(getattr(response, "refusal", None)),
+    }.get(reason, f"its run ended with {reason!r}")
+    return (f"The subagent did not finish: {cause}. What it returned is its "
+            f"last message, not a finished answer.")
 
 
 def run(params: dict, parent_context=None, parent_run=None,
@@ -427,10 +464,20 @@ def run(params: dict, parent_context=None, parent_run=None,
     if not background:
         response = _child_run(agent, task, child, common, activity=activity,
                               memory=memory, call_id=call_id)
-        return {
+        result = {
             "result": response.text,
             "subagent_thread_id": str(response.thread_id),
         }
+        stopped = _stopped_early(response, common["max_steps"])
+        if stopped:
+            result["stopped_early"] = stopped
+        switch = getattr(response, "second_model", None)
+        if switch:
+            # ROADMAP_v4 §180 (FB6): the parent is told whose answer it is.
+            from core.second_model import switched_line
+
+            result["second_model"] = switched_line(switch, "run")
+        return result
     # ROADMAP_v3 §100 (BG1, BG2). The same run, on a session's thread. The
     # owner is the PARENT'S thread, because that is the conversation its
     # answer wakes; a run with no thread has nothing to wake, which is
@@ -441,13 +488,17 @@ def run(params: dict, parent_context=None, parent_run=None,
         return {"error": "A background spawn needs a conversation to report "
                          "to, and this run has none. Spawn it without "
                          "background."}
+    def answer(on_thread):
+        response = _child_run(agent, task, child, common, activity=activity,
+                              memory=memory, call_id=call_id,
+                              on_thread=on_thread)
+        return shell_sessions.SubagentAnswer(
+            response.text, _stopped_early(response, common["max_steps"]))
+
     try:
         return shell_sessions.sessions.start_subagent(
             task=task, agent=agent.name, owner_thread=owner,
-            call_id=call_id or "", cancel=cancel,
-            run=lambda on_thread: _child_run(
-                agent, task, child, common, activity=activity,
-                memory=memory, call_id=call_id, on_thread=on_thread).text)
+            call_id=call_id or "", cancel=cancel, run=answer)
     except shell_sessions.SessionRefused as e:
         return {"error": str(e)}
 
@@ -555,21 +606,21 @@ def _sleep_for_sessions(response, common: dict):
     while True:
         batch = sessions.wait_for_wake(thread_id)
         if batch:
-            response = _wake(response, thread_id, batch, common)
+            response = _wake(thread_id, batch, common)
             continue
         if not sessions.suspended(thread_id):
             return response
         sessions.kill_owned(thread_id, shell_sessions.KILL_WAKE_LIMIT)
         held = sessions.take_held(thread_id)
         if held:
-            response = _wake(response, thread_id, held, common)
+            response = _wake(thread_id, held, common)
         # Anything that last turn started has nobody left to report to,
         # and nothing after this point will ever wake this thread again.
         sessions.kill_owned(thread_id, shell_sessions.KILL_WAKE_LIMIT)
         return response
 
 
-def _wake(response, thread_id, events, common: dict):
+def _wake(thread_id, events, common: dict):
     """One wake turn in the child's own thread, under its own run."""
     from core.loop import RunAgentLoop
     from core.session_wake import build_wake

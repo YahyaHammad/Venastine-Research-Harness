@@ -15,6 +15,431 @@ other name.
 
 ---
 
+## Multi-select full-option detail and consolidation with stopped-reply handling (#510, #558, #559) (`docs/devlog/YahyaHammad/consolidate-510-558-559.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Multi-select `QuestionScreen` clips highlighted options past ~52 characters or pushes decision buttons off screen at 80×24** | `test_a_long_multi_select_option_is_shown_whole_as_the_highlight_moves`, `test_every_modal_keeps_its_decision_on_screen` | Move the hint into `#question-list`'s `border_title`, show the highlighted option whole in `#question-detail` (`min-height: 2; max-height: 3; margin-bottom: 0`), and bound `#question-list` to `max-height: 4` so list + detail fit the same 7-row budget as `#question-options` (#508, #510) |
+| **Multi-select `QuestionScreen` double-counts terminal control sequences in `#modal-cleaned`** | `test_a_multi_select_question_counts_each_sequence_once` | Clean `#question-detail` through its own `Shown()` rather than passing `self._options[0]` through the screen's `shown` counter a second time (#508, #510) |
+| **17727 tests** | `test_the_documented_count_is_the_real_one` | +181 over 0.4.12 (17,546 -> 17,727): #558 (+84: `test_stopped_replies.py` 82, `test_sdk_conformance.py` +1, `test_study_judge.py` +1), #559 (+95: `test_second_model.py` 95), and #510 (+2: `test_tui.py` +1, `test_modal_text.py` +1) |
+
+## A second model for a reply its provider stopped (`docs/devlog/YahyaHammad/second-model.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`pipeline_models.ROLES` has a fourth role, `fallback`, with a `config.yaml` tier** | `test_every_model_role_is_mapped_to_its_command` | Map a new role to its command in `ROLE_COMMANDS`, and name the command in PRIVACY.md |
+| **The switch happens before the budget, the cancel or the client is checked** | `TestWhenItIsNotAsked`, `test_a_stop_pressed_as_the_reply_ends_wins` | `go_on_with_second` settles all of it before `retract` (ROADMAP_v4 §180, FB7) |
+| **The stopped half is stored, or not billed** | `test_the_stopped_half_is_never_a_row`, `test_both_calls_are_counted_each_under_its_model` | Only the reply that stands reaches `add_assistant_message`; `bill` counts both |
+| **A pass's corrective goes back to the model that stopped** | `test_a_passs_correction_stays_on_it`, `test_the_correction_goes_to_the_second_model` | `second_model.going_on` reads it off the thread, for every kind but chat (FB3) |
+| **`FakeStorage` and `storage._to_neutral` disagree about `second_model`** | `test_storage_reads_it_back`, `test_the_stopped_half_is_never_a_row` | Both keep it when it is an object (FB6) |
+| **A run with no second model writes a new key** | `test_a_reply_with_no_switch_is_written_as_before`, `test_a_run_with_no_switch_says_nothing` | The row's key, the settings' `second_model` and the report section appear only when there is something to say |
+| **A study's cell is answered by another model** | `TestAStudy` | `@second_model.never_used` on both generators (FB9) |
+| **17725 tests** | `test_the_documented_count_is_the_real_one` | +95: `test_second_model.py` (new, 95) |
+
+## A reply the provider stopped for its content (`docs/devlog/YahyaHammad/stopped-replies.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A branch of `call_model_stream` reads a provider's refusal only when nothing arrived** | `TestEachBranchSaysItWasStopped`, `test_a_reply_the_output_limit_ended_says_so` | `finish_reason` is `CONTENT_STOP` and `refusal` holds `_stopped_for(...)` on a reply with text or a call (ROADMAP_v4 §179, SF1). A test that expected None for `SAFETY` or `content_filter` reads the new value |
+| **The loop runs a stopped reply's calls, or leaves one with no result** | `test_no_call_in_it_runs_and_each_is_answered`, `test_the_rows_are_written_before_a_reader_can_leave` | `_finish_refused`, above the spend cap: every row first, then the events (SF3) |
+| **An error object with a policy code is retried, or loses the text before it** | `TestAPolicyCode` | `provider_errors.content_refusal` reads the code in both OpenAI-shaped branches, before `refuses_effort` is asked (SF5). It never reads the sentence |
+| **`FakeStorage` and `storage._to_neutral` disagree about a stopped row** | `TestTheStoredTurn` | Both keep `finish_reason` for `length` and `refused`, and `refusal` when it is an object (SF4) |
+| **A stopped JSON answer is sent a corrective, or its batch is halved** | `TestAJsonAnswerThatWasStopped`, `test_a_stopped_batch_is_not_asked_in_halves` | `_unfinished` covers both stops, and `RefusedAnswer` is not a `CutOffAnswer` (SF6) |
+| **A stopped summary is stored** | `TestAStoppedSummary` | `_summarize` returns the last whole one, or None (SF7) |
+| **17630 tests** | `test_the_documented_count_is_the_real_one` | +84: `test_stopped_replies.py` (new, 82), `test_sdk_conformance.py` (+1) and `test_study_judge.py` (+1) |
+
+## Four contributor PRs: Google schema type arrays, authority_key aliases, timer days, and write results (`docs/devlog/YahyaHammad/consolidate-463-466-509-511.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_reduce_for_google()` passes list-valued JSON Schema `"type"` through verbatim or leaves type-specific keys outside `anyOf` branches** | `test_tools_google_flattens_type_arrays`, `test_google_schema_reduction_accepts_json_schema_type_arrays` | Strip `"null"` into `nullable=True`, collapse single non-null types to scalar `"type"`, and route `array` (`items`/`minItems`/`maxItems`), `object` (`properties`/`required`), and `string` (`minLength`/`maxLength`/`pattern`) keys into their matching `anyOf` branches (#420, #463) |
+| **`config_edit.authority_key()` misses uppercase names, renamed aliases, or split authority aliases, or loads `catalogue()` per call** | `test_uppercase_key_names_work_in_authority_key_explain_and_propose`, `test_authority_key_handles_split_alias_allow_unisolated_host_commands` | Lowercase `name` and resolve via `config_moves.new_names()` directly without reading `config.yaml` (#409, #466) |
+| **Duration helpers stop at hours above 24h instead of writing days with two-digit hours** | `test_a_turn_reads_in_tenths_under_a_minute_and_whole_seconds_above`, `test_uptime_is_coarser_than_the_turn_clock`, `test_a_duration_is_whole_seconds_in_few_columns` | Format `>= 24h` as `<d>d<hh>h` / `up <d>d<hh>h` in `_duration`, `_uptime`, and `live_runs.duration`, keeping the three helpers separate (#504, #509) |
+| **`write` tool result says `Wrote N characters to <path>` for both new and overwritten files** | `test_write_creates_new_file`, `test_write_overwrites_existing`, `test_write_creates_parent_dirs` | Return `Created <path> (<n> characters)` when `created` is true and `Replaced the existing <path> (<n> characters)` when overwriting (#502, #511) |
+| **17546 tests** | `test_the_documented_count_is_the_real_one` | +13: `test_client_translation.py` (+1), `test_sdk_conformance.py` (+1), `test_config_edit.py` (+2), `test_meters.py` (+6), and `test_watching_a_pass.py` (+3) |
+
+## Plugin tests on a Linux that cannot confine the runner, and an unusable package version (`docs/devlog/YahyaHammad/consolidate-493-496.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new test starts a plugin tool or MCP server in process mode without `needs_process`** | It fails on Linux ARM64, or without Landlock, with `refused to run` or a `KeyError` | Mark it `needs_process` from `tests/test_plugin_tools.py`. `needs_walls` is for a test of the Linux walls themselves: it also skips macOS and Windows, where the runner starts |
+| **`package_version()` turns whatever `version` holds into text, or takes the root for an object** | `test_package_version_ignores_unusable_metadata`, `test_version_falls_back_to_unknown_for_unusable_metadata` | Return `""` unless the root is an object and `version` is text that isn't blank. `--version` then prints `unknown` |
+| **17533 tests** | `test_the_documented_count_is_the_real_one` | +8: `test_cli.py` (+2) and `test_config_update.py` (+6) |
+
+## A fence after a streamed table, and hidden MathML cells (`docs/devlog/YahyaHammad/consolidate-490-491.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`commit_span` reads a fence opener with a pipe in it as a table row** | `test_a_pipe_in_the_fence_info_string_does_not_extend_the_table`, `test_the_table_releases_while_the_next_fence_is_incomplete` | Ask `_is_fence_line` before `_is_row` while in a table, as `split_blocks` does. Otherwise the closing fence is taken for an opener, and the rest of the answer is held |
+| **A hidden cell or `<mphantom>` in a MathML table row leaves a separator** | `test_mathml_table_omits_hidden_children` | Drop it in `_page_text.py`, where hidden and blank can still be told apart. Do not drop every empty string: a visible blank cell keeps its column |
+| **A MathML table row with no text leaves `, ;`** | `test_mathml_table_skips_empty_rows_but_keeps_blank_cells` | Return `""` for a row with no text in any cell |
+| **17525 tests** | `test_the_documented_count_is_the_real_one` | +12: `test_markdown_render.py` (+3) and `test_page_equations.py` (+9) |
+
+## Four contributor PRs: arXiv date filters, launcher flags, discrete NaN PDF, and streamed endings (`docs/devlog/YahyaHammad/consolidate-474-476-485-487.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`arxiv_search` ignores or misformats `submitted_from`/`submitted_to` date filters or shares cache entries with undated queries** | `test_submitted_dates_format_query_and_separate_cache_keys`, `test_invalid_submitted_date_or_order_is_rejected` | Validate `YYYY-MM-DD` dates and ordering in `ArxivSearchParams`, parenthesize the base query with `submittedDate:[YYYYMMDD0000 TO YYYYMMDD2359]` in `_build_search_query()`, include both dates in `run()`'s cache key, and record the `wording/arxiv_search` ME4 owner exception in `docs/changes/arxiv-submitted-date-range.jsonl` (#379, #474) |
+| **`bin/venastine.mjs` silently strips unknown `--venastine-*` flags or filters arguments after `--`** | `test_an_unknown_launcher_flag_is_refused_before_anything_is_built`, `test_an_unknown_launcher_flag_after_double_dash_passes_through` | Split `argv` at bare `--`, reject unknown `--venastine-*` options before `findPython()`/`ensureRuntime()` with exit 1 listing valid flags, and pass everything from `--` onward verbatim to `main.py` (#413, #476) |
+| **Discrete `distribution_pdf` (`binomial`/`poisson`) silently returns `"0"` for `x = NaN`** | `test_discrete_pdf_does_not_return_zero_for_nan`, `test_binomial_pdf_returns_zero_for_negative_or_non_integer_x`, `test_binomial_pdf_preserves_integer_and_integer_float_values` | Guard the non-integer float short-circuit in `tools/builtin/probability_stats.py` with `not math.isnan(x_arg)` so `NaN` falls through instead of returning `0` (#481, #485) |
+| **Streamed answers ending in a table, pipe line, or unclosed fence with `\n` or `\n\n` diverge from `write_answer()` or drop trailing newlines from stored text** | `test_the_two_paths_agree` | Keep `_close_answer` routing held trailing chunks through `_write_stream_chunk` (dropping one structural `\n` on screen while preserving intentional `\n\n` blank rows and keeping `flush_stream()` / `last_answer()` byte-identical) (#411, #487) |
+| **17513 tests** | `test_the_documented_count_is_the_real_one` | +14 across `test_paging.py` (+2), `test_installers.py` (+2), `test_math_tools.py` (+5), and `test_live_output.py` (+5) |
+
+## Validate MCP env/headers/cwd values and redact connect-failure diagnostics (`docs/devlog/YahyaHammad/mcp-config-secret-redaction.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Non-string `env`/`headers` values, control-char `headers`, or non-string `cwd` in `mcp.json` reach transport startup** | `test_non_string_env_values_fail_without_leaking_value`, `test_non_string_header_values_fail_without_leaking_value`, `test_header_control_characters_fail_without_leaking_value`, `test_non_string_cwd_becomes_a_named_failure` | Reject non-string `env`/`headers` entries, control-char headers, and non-string `cwd` in `mcp_client/config.py:_parse_entry()` without echoing values |
+| **MCP connect/close failure diagnostics echo raw Pydantic `input_value`, `h11` header bytes, or configured credentials** | `test_connect_failure_never_echoes_pydantic_input_value_for_env`, `test_reason_redacts_h11_header_value_config_secrets_and_url_userinfo`, `test_plugin_client_reason_keeps_process_env_paths_while_scrubbing_validation` | Format `ValidationError` with `include_input=False`, scrub `h11` `Illegal header value`, and redact configured credentials and URL userinfo in `MCPClient._reason()` |
+| **17499 tests** | `test_the_documented_count_is_the_real_one` | +19 across `test_mcp_config.py` (+16) and `test_mcp_client.py` (+3) |
+
+## Twelve fixes and `--version` by Anand0295 (`docs/devlog/YahyaHammad/consolidate-460-473.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Discrete `distribution_pdf` evaluates SymPy's `gamma(k + 1)` at negative or non-integer `x`** | `test_poisson_pdf_returns_zero_for_negative_or_non_integer_x`, `test_poisson_pdf_preserves_integer_and_integer_float_values` | Return `sympy.Integer(0)` for negative or non-integer `x` in `binomial`/`poisson` PDF (#406, #460) |
+| **`logic` `equivalent` falls back to `simplify_logic` structural equality above 8 variables** | `test_equivalent_handles_more_than_eight_variables` | Decide equivalence via `not satisfiable(sympy.Not(sympy.Equivalent(expr, expr_b)))` (#405, #461) |
+| **`config_edit.explain()` hides `settings.json` overrides when a key also has an env var** | `test_default_model_reports_settings_json_alongside_env_var`, `test_default_model_mentions_settings_json_even_when_unset`, `test_research_unattended_reports_settings_override` | Check `if row.settings_key:` independently of `if row.environment_variable:` and format `settings.json {row.settings_key}` in `_settings_tier_lines()` (#410, #462) |
+| **Non-dict `env` or `headers` in `mcp.json` crashes `ServerConfig.describe()`** | `test_non_object_env_becomes_a_named_failure_and_keeps_siblings`, `test_non_object_headers_becomes_a_named_failure_and_keeps_siblings` | Validate `env`/`headers` as `dict` in `_parse_entry()`, keeping `{}` and recording a named `transport="unknown"` failure (#408, #464) |
+| **`split_marker_end()` misses `[L<n>]` when the page boundary lands right after `[`** | `test_a_page_boundary_never_splits_a_marker` | Pass `min(len(text), end + 1)` as `text.rfind("[L", ...)`'s upper bound (#404, #465) |
+| **`diffs.wrap_source()` breaks inside leading indentation when the first token exceeds `width`** | `test_leading_indentation_survives` | Require `rest[:space].strip()` before breaking at `space`, falling back to hard-cutting at `fit` (#407, #467) |
+| **Slash-command whitespace/case parsing diverges across `matching()`, `dispatch()`, and CLI waiting refusal** | `test_matching_and_dispatch_agree_on_whitespace_and_case`, `test_cli_refused_while_waiting_handles_uppercase_and_whitespace` | Route all callers through `core.commands.parse_slash_command()` and resolve aliases in `_refused_while_waiting()` (#421, #468) |
+| **`resume.legacy_stage()` refuses runs that completed the 6a/6b loop and reached `Pass 6c`/`Merge`** | `test_a_trace_that_exits_the_revision_loop_resumes_at_the_later_stage` | Track `in_loop` across `LEGACY_STAGE_LINES` and refuse only when the last matching line is inside 6a/6b (#414, #469) |
+| **`study.status()` still prints `not applicable` after a case receives a new pipeline run** | `test_it_is_asked_again_when_the_case_has_another_pipeline_run` | Pass `is_na=not_applicable(state, case.id, arm)` to `_cell_status()` so stale `not_applicable` cells show as `not run` (#418, #470) |
+| **`_math_text` emits stray separators for MathML alignment markers and hidden table rows** | `test_mathml_table_skips_alignment_markers_and_hidden_rows` | Skip empty rows in `mtable` and `maligngroup`/`malignmark` tags in `mtr`/`mlabeledtr`, keeping empty `<mtd></mtd>` cells (#389, #471) |
+| **Table delimiter parsing disagrees between `split_blocks` and `commit_span`** | `test_table_delimiter_parity_for_single_column_and_indented_delimiters` | Reject `verbatim()` lines in `_delimiter_aligns()` and `_delimiter_possible()`, and skip the validated delimiter row via `in_table_delimiter` in `commit_span()` (#426, #472) |
+| **`--version` flag is missing or breaks `_alone()` / CLI flag census** | `test_version_prints_package_version_and_creates_no_files`, `test_version_falls_back_to_unknown_without_package_json`, `test_every_flag_has_exactly_one_answer` | Keep `action="version"` using `config_update.package_version()`, `"version"` ignored beside `"help"` in `_alone()`, and `"--version"` in `_USED_BEFORE` (#374, #473) |
+| **17480 tests** | `test_the_documented_count_is_the_real_one` | +24 across `test_math_tools.py` (+6), `test_config_edit.py` (+3), `test_mcp_config.py` (+8), `test_command_catalog.py` (+2), `test_research_resume.py` (+1), `test_page_equations.py` (+1), `test_markdown_render.py` (+1), and `test_cli.py` (+2) |
+
+## A fold of pinned messages, and names wrongly called split (`docs/devlog/YahyaHammad/pinned-folds-and-split-names-456-457.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The forced-chain fallback in `compact()` goes on with an empty segment** | `test_a_forced_chain_fallback_with_nothing_unpinned_is_all_pinned` | Return `_all_pinned_outcome()` after the second `_build` too, or the compactor summarizes its own summary |
+| **`_rewritten_names` reads the result instead of the parsed source** | `test_an_underscore_or_greek_name_that_cancels_or_is_bound_is_silent`, `test_a_name_that_eq_consumes_is_silent_and_a_split_one_is_not` | Compare with the `Symbol('...')` names in `code`. A name can cancel or be bound without having been split |
+| **17456 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_math_tools.py` and one in `test_compaction.py` |
+
+## Later ellipsis fragments search forward only (`docs/devlog/vivekaashyap/fix-417-fragments-forward-only.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Later fragments in `_Draft._fragments` wrap back before the first fragment** | `test_a_later_fragment_only_earlier_in_the_draft_is_skipped`, `test_an_out_of_order_ellipsis_claim_still_places` | Only the first matched fragment (`first is None`) calls `_find`; later fragments search strictly forward with `self.norm.find(npiece, cursor)` so `place()` never returns `start > end` (#417) |
+| **17166 tests** | `test_the_documented_count_is_the_real_one` | The 122 of `test_plugin_network.py` (#452) and two more in `test_annotated_draft.py` (#451) |
+
+## Code and tables that touch, and a table that ends an answer (`docs/devlog/YahyaHammad/touching-blocks-448.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A newline alone between two code or table blocks draws a blank row** | `test_the_two_paths_agree`, the cases from #448 | Keep `_render_blocks` skipping it. A blank line between them is still one row |
+| **An answer that ends with a table gets a blank row under it while it streams** | `test_the_two_paths_agree[a table that ends an answer]` | Draw the rest of an answer through `_write_stream_chunk`, which drops one trailing newline |
+| **16990 tests** | `test_the_documented_count_is_the_real_one` | Five more cases in `test_live_output.py` |
+
+## The wiki's plugins page (`docs/devlog/YahyaHammad/wiki-plugins-page.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A `/plugin` subcommand is added, renamed or removed** | `test_the_plugins_page_names_every_plugin_subcommand` | Change the table under "Every command" in `docs/wiki/Plugins.md` |
+| **16985 tests** | `test_the_documented_count_is_the_real_one` | One more in `test_wiki_docs.py` |
+
+## Plugins, brought up to 0.3.84 (`docs/devlog/YahyaHammad/plugin-contacts.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A plugin's error or its printed output is cut before the output policy reads it** | `test_a_failed_calls_error`, `test_what_a_runner_that_died_had_printed`, `test_what_a_server_had_printed`, `test_a_dropped_line_is_quoted_to_the_end_of_a_word` | Clean the whole text, then cut it, as `security/sandbox.py`'s `_bounded` does for the shell |
+| **16984 tests** | `test_the_documented_count_is_the_real_one` | `main`'s 15630, the plugin branch's 1350, three more in `test_plugin_contacts.py` and one in `test_plugin_mcp.py` |
+
+## The wiki's source, and two contributor fixes (`docs/devlog/YahyaHammad/wiki-and-fixes-442-443.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`max_steps` or another ceiling in `config.yaml` changes** | `test_the_ceilings_the_pages_state_are_the_shipped_ones` | Change it in `docs/wiki/` too: the table in `Usage-and-Limits.md`, and for the step ceiling `How-It-Works.md` and `Writing-Agents-and-Skills.md` |
+| **A heading in README or a document in `docs/` that a wiki page links to is renamed** | `test_every_link_into_this_repository_resolves` | Point the wiki's link at where the text went |
+| **A wiki page is added or removed** | `test_the_sidebar_reaches_every_page`, `test_the_documented_doc_read_bound_is_not_understated` | Change `_Sidebar.md`, and the count in AGENTS.md's `read_project_doc` paragraph |
+| **`main()`'s `no_model_call` stops asking about `--summary`** | `test_a_summary_beside_one_of_them_still_opens_the_store` | Keep it: a summary runs before `--resume` and `--init` are reached, and it calls a model |
+| **`spawn_subagent` takes an agent name or a task that is not a string** | `test_non_string_arguments_are_refused_not_raised`, `test_a_non_string_name_does_not_crash_the_approval_helpers` | `refusal_reason` refuses it, and `approval_notice` and `request_payload` say nothing for such a name (#424) |
+| **The deploy gate counts `wiki.yml`'s run** | `test_the_wikis_run_on_the_tag_is_not_counted` | Keep it in `UNCOUNTED_WORKFLOWS`. It runs on the release tag, so it shows on `main`'s tip |
+| **15630 tests** | `test_the_documented_count_is_the_real_one` | The 24 of `test_wiki_docs.py`, eight from #442, three from #443, three more in `test_cli.py`, two in `test_deploy_gate.py` and one in `test_docs_consistency.py` |
+
+## Plugins: confinement, ID-keyed grants, CI state, junctions, and credential paths (batch 346, ROADMAP_v4 §166, PN47-PN51)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Plugin process-mode seccomp/Landlock restricts sockets, `clone`/`clone3`, IPC, signals, `prctl`, device ioctls, and ABI<3 `truncate`; runner confines before starting reader thread** | `test_an_internet_stream_or_dgram_socket_only_with_the_network`, `test_raw_and_other_non_stream_dgram_sockets_are_refused`, `test_socketpair_allows_only_unix_stream`, `test_network_endpoints_refused_without_network_grant`, `test_clone_blocks_namespace_flags_and_clone3_returns_enosys`, `test_truncate_refused_when_landlock_lacks_truncate`, `test_tracing_mounting_signaling_ipc_and_kernel_controls_are_refused`, `test_read_write_excludes_special_nodes_and_device_ioctls`, `test_scratch_dir_is_separate_from_serve_spec_and_stderr_log` | PN47. `plugin_seccomp_program()` accepts `deny_truncate=` and uses explicit Linux x86_64 errnos (`1`, `38`); MCP servers receive `tmp/scratch` as writable scratch while `serve.json` and `stderr.log` stay in `tmp/`. |
+| **Plugin approvals and per-project grants are keyed by full `plugin_id` and origin rather than short `name`** | `test_approval_and_grants_never_inherit_across_plugin_ids_or_origins`, `test_legacy_approval_without_id_fails_closed` | PN48. `grant()`, `set_grant()`, `auto_approved()`, and `set_auto_approved()` require matching `plugin_id` (and `origin` when provided); legacy `approval.json` files without `"id"` fail closed and `_commit()` moves stale mismatched files aside. |
+| **Plugin review bot comment state is strictly anchored to the trailing footer and PR text neutralizes HTML comment markers** | `test_forged_marker_in_core_filename_is_neutralized_and_ignored`, `test_state_reads_only_anchored_trailing_footer_line`, `test_other_bot_workflow_comment_is_not_treated_as_review_comment`, `test_absent_label_clears_remembered_reviewed_sha`, `test_truncated_comment_preserves_only_real_footer`, `test_workflow_does_not_cancel_in_progress_label_checks` | PN49. `_state()` rejects markers not on the final non-empty line, `_is_bot_review_comment()` requires `github-actions[bot]` and `### Plugin review` on multi-line comments, `review()` clears `reviewed` whenever `plugin:scan-reviewed` is absent, and `plugin-review.yml` sets `cancel-in-progress: false`. |
+| **`plugin_store.on_disk()` flags NTFS junctions/reparse surrogates, opens with `O_NOFOLLOW`, and verifies `fstat` inode parity** | `test_on_disk_flags_ntfs_junction_as_link`, `test_on_disk_flags_junction_root_as_link`, `test_on_disk_uses_o_nofollow_and_reports_eloop_as_link`, `test_on_disk_flags_inode_swap_between_lstat_and_open`, `test_on_disk_flags_reparse_surrogate_on_any_platform` | PN50. A fake `os.open` or `os.lstat` in a test that mocks `on_disk()`'s I/O must accept `O_NOFOLLOW` and preserve `(st_dev, st_ino)` across `lstat` and `fstat`. |
+| **`plugin_scan.py` flags `providers.db`, `secrets.json`, and `chatgpt_auth.json` as high-severity credential targets** | `test_code_reading_venastine_secret_files_is_high`, `test_skill_naming_or_exfiltrating_venastine_secret_files_is_high` | PN51. Added to `_CREDENTIAL_MARKERS` and `_INSTRUCTIONS` alongside `providers.json` and `.env`. |
+
+## What made the suite slow (`docs/devlog/YahyaHammad/faster-suite.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A test leaves a shell session that does not end when it is killed, or starts one on the process-wide manager** | `test_each_guard_fails_exactly_the_test_that_crossed_it` | The error names the test and the thread. End the fake process in the test: `process.exit()` |
+| **`core/shell_sessions.py` names its threads something else** | `test_each_guard_fails_exactly_the_test_that_crossed_it` | Change `_SESSION_THREADS` in `tests/conftest.py` with it, or the guard finds nothing |
+
+## A link gets its number when it closes (`docs/devlog/CyberKun/visible-link-numbers.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_Render._open` numbers a link before its text is read** | `test_an_image_link_with_no_text_gets_no_marker`, `test_empty_links_do_not_advance_the_next_number`, `test_image_links_do_not_exhaust_the_cap` | Call `_link` in `_close`, and only when the link held visible text (#415). A number given earlier is spent on a link nobody sees, and 200 of them leave the article with none |
+| **15493 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_page_text.py` |
+
+## `httpx2` is a declared dependency (`docs/devlog/YahyaHammad/declare-httpx2.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`httpx2` leaves `requirements.txt`, or its range moves without its row in the notices** | `test_the_same_packages_in_both`, `test_each_row_states_its_declared_version` | Change both together. The harness imports it itself, so it stays declared whatever the SDKs require |
+| **15489 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_dependency_notices.py`, which checks each declared package's version and license |
+
+## Two waits in the harness (`docs/devlog/YahyaHammad/two-waits.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_fence_line_count` stops matching `_is_fence_line`, or a line ending is missing from `_LINE_ENDS`** | `test_the_fence_count_is_the_line_by_line_one`, `test_every_line_ending_splitlines_knows_is_one_here` | Change the two together. They decide whether a streamed answer is inside a code block |
+| **The ChatGPT sign-in listener goes back to looking up every half second** | `test_closing_it_does_not_keep_the_person_waiting` | Keep the interval `serve_forever` is given |
+| **15496 tests** | `test_the_documented_count_is_the_real_one` | Two more in `test_markdown_render.py` and one in `test_chatgpt_auth.py` |
+
+## Contributed fixes: a severity note, the supplied-file cap and the `/init` receipt (`docs/devlog/YahyaHammad/contributor-fixes-402-428-429.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`score_claim` keeps the share of agreeing candidates under the name that holds the critic's severity** | `test_critic_warning_uses_severity_not_agreement` | Give the share a name of its own (#399). The out-of-range note compares the severity with what the critic sent |
+| **`load_supplied` counts a file the run already holds against `MAX_SUPPLIED_FILES`** | `test_known_files_at_the_cap_are_rescanned_not_skipped`, `test_an_edit_and_a_new_file_within_the_cap_are_both_read` | Count new names only (#416). A folder at the cap must still be read again |
+| **`generate` writes its `Wrote` line when it wrote nothing** | `test_only_directories_created_omits_the_wrote_line` | Leave the line out, so the receipt starts at `Created:` (#419) |
+| **15487 tests** | `test_the_documented_count_is_the_real_one` | Nine more in `test_confidence_scoring.py`, two in `test_wanted_sources.py` and one in `test_project_init.py`, after the three #430 added to `test_meters.py` |
+
+## Five test workers on GitHub (`docs/devlog/YahyaHammad/five-workers.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The classifier tests' server stops waiting for its request threads when it closes** | `test_no_answer_in_time_asks` | Keep `daemon_threads = False` and the `closing` event. A late answer fails after the test is over, and its traceback lands in another test's stderr |
+
+## Checks on pull requests and `main` only (`docs/devlog/YahyaHammad/checks-once.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A CI workflow's `push` trigger loses `branches: [main]`, or a new one lacks `pull_request`** | `test_the_repositorys_own_push_workflows` | Give it both. With a bare `push` every commit of a pull request runs the job twice |
+
+## The sandbox no longer receives the host's proxy settings (docs/devlog/YahyaHammad/sandbox-proxy-setting.md)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`_docker_argv` ends its options with `_proxy_flags`** | `test_the_golden_one_shot_argv` | A test comparing a whole argv adds the ten empty variables for a command without network access, and `--http-proxy=false` under Podman |
+| **`--http-proxy` is left out for Podman, or decided by the CLI's name** | `test_as_shipped_no_command_gets_the_proxy_settings`, `test_podman_installed_as_docker_is_told_too` | Say it every time, so Podman's own default decides nothing, and ask `_is_podman(runtime)`, since Podman can be installed as `docker` |
+| **`--http-proxy` reaches Docker** | `test_it_is_never_given_an_option_it_does_not_have` | Docker refuses the whole command for an unknown flag |
+| **Another key joins `config_edit.WARNED_KEYS`** | `test_the_keys_that_only_warn_are_the_ones_the_owner_named` | `/config` would stop asking about it. The owner chooses that key by key |
+| **15472 tests** | `test_the_documented_count_is_the_real_one` | The 35 of `test_sandbox_proxy.py`, two in `test_tui.py` and one in `test_posture.py` |
+
+## Every route is named, and any other is refused (`docs/devlog/YahyaHammad/harness-cleanup.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`run_sandboxed` or `start_sandboxed` stops refusing a route it has no branch for** | `test_a_route_without_a_branch_is_refused` | Keep the refusal at the end of both, and give a new route a branch of its own |
+| **15434 tests** | `test_the_documented_count_is_the_real_one` | One more in `test_session_backends.py` |
+
+## Reasoning and answer text in one OpenAI-compatible delta (#372)
+
+| Change | Test | Fix |
+|---|---|---|
+| Yield `content` before the reasoning in the same delta | `test_openai_compatible_reads_either_reasoning_field` | The live transcript splits one thought into two. Yield `thinking_delta` before `text_delta` for both field names. |
+
+## A devlog entry for every pull request (`docs/devlog/YahyaHammad/devlog-per-pr.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **The comment quotes a path, a title or a line of the pull request** | `test_nothing_the_pull_request_says_is_repeated` | Say it in the script's own words. The comment is posted by a token that can write, under the bot's name |
+| **`devlog.yml` checks out the pull request, names a secret, or gets another permission** | `test_the_token_writes_to_pull_requests_and_nothing_else`, `test_it_checks_out_one_file_of_main_and_never_the_pull_request` | Undo it. The event runs for anyone who opens a pull request. Loosening it is the owner's decision |
+| **An agent's app is added to `EXEMPT`** | `test_an_agents_app_is_not_exempt` | The person who asked for the change answers for it. Only a bot that decides nothing is exempt |
+| **The template changes in one place** | `test_contributing_shows_the_same_template` | `docs/CONTRIBUTING.md` and `scripts/devlog_comment.py` show the same one |
+| **The template's hints stop being HTML comments** | `test_the_template_handed_in_as_it_is_is_too_thin` | Copied unfilled, it would pass |
+| **`docs/devlog/` is counted among the readable documents** | `test_the_documented_doc_read_bound_is_not_understated` | Every pull request would then edit the number in `AGENTS.md`. Its bytes do count |
+| **15433 tests** | `test_the_documented_count_is_the_real_one` | The 50 of `test_devlog_comment.py`, and `devlog.yml` in `test_no_expression_is_pasted_into_a_shell_line` |
+
+## http for an https address asks, and a request goes to the address checked (batch number set at merge, ROADMAP_v3 §148)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`url_supply.composed` and `registry.composed_url`** | ~~`test_an_address_the_person_gave_is_not_composed`'s http line~~ → `test_it_is_asked_about` | UP7. `url_supply.question` and `registry.url_question` return a `Question` (notice and hint) or `None`. A fixture that stubs the registry's half stubs `url_question` |
+| **`_denial_reason(composed=)`** | `test_headless_it_is_refused_and_told_to_use_https` | `asked=`, the `Question` |
+| **`fetch_url` and `_robots` ask `permitted_addresses`** | `test_the_address_checked_is_the_address_used`, `test_robots_txt_goes_to_the_address_it_checked` | UP8. It returns `(refusal, addresses)`. A test that stubs the check stubs that name; `fetch_url.is_url_permitted` still guards a held page and the link filter |
+| **Real httpx stubbed at `httpx.stream`** | `test_real_httpx_reports_the_url_that_answered`, `test_real_httpx_a_503_robots_txt_refuses_and_a_404_allows` | A pinned request opens a client of its own. Replace `HTTPTransport.handle_request`, and read the site from the Host header: the URL there names the address |
+| **15382 tests** | `test_the_documented_count_is_the_real_one` | 44 more: `test_pinned_address.py`'s 27 and 17 in `test_url_supply.py` |
+
+## Ten findings from a review, checked and fixed (batch number set at merge)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A branch starts with an empty corpus** | `test_it_holds_the_pages_its_parent_read_before_the_boundary`, `test_a_page_read_after_the_boundary_is_not_carried` | ME6. A branch and a resume share one block in the orchestrator; what a branch reads back is what its parent read before the boundary |
+| **`_restore_supplied` looks in the run's own folder only** | `test_a_branch_reads_them_from_the_run_they_were_given_to` | ME6. `folder_of` names the parent for a branch |
+| **The trust prompt printed as it comes** | `test_the_trust_prompt_shows_every_character_a_file_holds`, `test_an_ordinary_project_gets_no_warning` | Through `_print_project_content`. Characters are shown as `<U+...>`, not removed |
+| **A project file read whole for that prompt** | `test_no_file_is_read_whole_to_show_its_first_lines`, `test_a_limit_reads_that_much_and_no_more` | `_prompt_lines` and `_parse_md_file(limit=)`. A test that stubs `read_regular_text` takes `limit` |
+| **`main._apply_preset`** | `test_nor_does_a_launch_a_folder_check_refuses`, `test_nor_does_a_mode_the_launch_refuses` | CP9. `_stage_preset` returns `(proposal, fields)` and writes nothing. Arguments a mode refuses are refused in `_check_mode_args`, before the log, the database and the trust prompt |
+| **A flag carried through a `/config` restart** | `test_what_the_first_launch_settled_is_not_asked_again` | `relaunch_argv` drops `--preset` and `--trust-project`, however they were spelled |
+| **The targets file at the umask's mode** | `test_only_its_owner_may_read_or_change_it` | 0600, as the stores beside it |
+| **A `/` or a port in an SSH target's host** | `test_a_host_is_a_host_and_nothing_else`, `test_what_ssh_takes_there_still_passes` | A saved target with one is reported as unreadable, with why |
+| **`save_form` and `delete_with_secrets` with the store locked** | `test_a_locked_store_refuses_a_save_it_would_be_part_of`, `test_a_locked_store_refuses_a_delete_it_would_be_part_of` | Both shells open it first; a caller that does not is refused |
+| **MCP servers registered by name alone** | `test_whatever_the_alphabet_says` | The user's own first, then by name |
+| **A severity outside 0 to 1** | `test_outside_0_to_1_is_refused`, `test_it_scores_as_the_nearest_end`, `test_a_severity_that_is_no_number_scores_as_the_harshest` | NF1. ~~`test_a_nan_severity_is_the_best_score_there_is`~~ and ~~`test_a_long_severity_raises_in_pass_5`~~ pinned what the scorer did without the boundary; it no longer does |
+| **`confidence.authority_full_credit: 0`** | `test_full_credit_is_never_zero` | Falls back to the default with a warning, as any value out of range does |
+| **One sign-off for a blocking and a background spawn** | `test_a_yes_to_one_kind_of_spawn_is_not_a_yes_to_the_other` | The payload's `subject` differs; `label` is what the reuse notice says |
+| **A name-level grant of a sign-off-only tool with nobody there** | `test_a_SIGNOFF_ONLY_tool_in_a_HEADLESS_grant_is_not_covered` | R13. Enforcement agrees with what is advertised |
+| **404 counts as private anywhere** | `test_not_found_is_private_only_at_the_platforms_own_address`, `test_the_answer_from_before_the_app_listens_is_not_kept` | HD7. A gate built in a test takes `not_found_is_private=True` for a Space's 404 |
+| **The hosted pages framed by any site** | `test_only_the_platforms_own_site_may_frame_it` | The landing page, the terminal's and the notices say `frame-ancestors` and `no-store`, as the sign-in page does |
+| **15338 tests** | `test_the_documented_count_is_the_real_one` | 79 more, in the files above and in `test_installers.py`, `test_scholar.py`, `test_config_update.py` and `test_mcp_client.py` |
+
+## An equation is read, and an empty cell keeps its place (batch number set at merge, ROADMAP_v3 §92)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`math` goes back in `_DROP_TAGS`** | `test_the_sentence_it_was_found_in`, `test_a_number_written_as_maths_is_in_its_column` | PT11. A page's numbers can be written as maths |
+| **An equation read from its annotation or an attribute** | `test_the_tex_beside_it_is_not_read`, `test_no_attribute_is_read` | PT11. What is displayed is what is read, on every site |
+| **Runs of empty cells joined** | `test_an_empty_cell_between_two`, `test_an_empty_corner_in_a_table_with_headings` | PT12. A test that expects a row with an empty cell sees `a \|  \| b` |
+| **The separator written as a `|` before the prose is tidied** | `test_a_page_s_own_bars_are_text`, `test_the_marks_are_never_left_in_a_page` | PT12. An absolute value's bars are text |
+| **15256 tests** | `test_the_documented_count_is_the_real_one` | The 102 of `test_page_equations.py` |
+
+## A paper's pages held apart (batch number set at merge, ROADMAP_v3 §106)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`copy_at` serves an arXiv paper by its key alone** | `test_another_page_is_not_held`, `test_the_pdf_is_fetched_after_the_abstract_page` | SO9. The key says which paper; `arxiv_page` says which text. A PDF asked for after the abstract page is fetched |
+| **A key for each page** | `test_every_page_is_one_entry_with_every_text`, `test_a_claim_citing_two_pages_waits_on_one_paper` | SO9. A paper is one source, whichever of its pages a claim cites |
+| **A fetched abstract page counts as the paper** | `test_the_abstract_page_alone_is_an_abstract`, `test_a_paper_is_a_seed_once_it_is_read_and_not_before` | SO9. A test that wants a paper read in full fetches its `/pdf/` or `/html/` address, not `/abs/` |
+| **`SourceCorpus.aliases` holds a key** | `test_a_redirect_to_the_abstract_page_is_found_by_what_was_asked` | SO9. It holds the address that answered, which names the page |
+| **15154 tests** | `test_the_documented_count_is_the_real_one` | The 74 of `test_paper_pages.py` |
+
+## A conclusion on a weak premise is checked again (batch 374, ROADMAP_v3 §111)
+
+| Change | Test | Fix |
+|---|---|---|
+| **More claims go back: a factual one, or one whose floor is weak only further down** | `test_not_a_factual_claim`, `test_only_the_premises_it_names_itself` | DG13. Each limit was measured: half the links on a factual claim were no premise, and each step down a chain multiplies the wrong ones. Widen one only with a new measurement |
+| **Conclusions are picked at gate D1** | `test_a_premise_the_loop_repaired_sends_nothing_back` | DG12. The loop repairs most weak factual claims |
+| **A weak premise lowers a tier** | `test_its_tier_is_not_lowered_for_the_premise` | DG11: route, never cap |
+| **The run looks again after the round** | `test_the_run_looks_once` | DG12. `run.rechecked` is what remembers, and without it the loop never ends |
+| **The words of `recheck_conclusions` are in Pass 6a from the start** | `test_up_to_that_round_the_run_is_what_it_was` | DG14. They wait for `run.rechecked`, in the orchestrator's `additions()` |
+| **`rechecked` becomes a field of `Claim`** | `test_up_to_that_round_the_run_is_what_it_was`, `test_off_sends_nothing_back_and_records_nothing` | Every claim field rides into every later pass through `vars(c)`, so it would change what a run with the setting off sends |
+| **A stage is added to or taken from `knockout.BRANCH_STAGES`** | `test_the_other_arms_start_where_they_did`, `test_a_run_keeps_a_point_at_every_branch_stage_it_reaches` | Pass 6b's point is kept when the loop ends and is `with-rechecked-conclusions`'s alone |
+| **210 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `recheck_conclusions` |
+| **14802 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_rechecked_conclusions.py`, and the sixth arm in `test_trial_arms.py` |
+
+## A turn without its reasoning (batch 373, ROADMAP_v3 §152)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A request that is accepted carries a blank** | `test_a_request_that_is_accepted_is_not_changed`, `test_it_is_off_unless_it_is_asked_for` | RP3. The owner's rule: only a request the model refused is changed. `echoes_reasoning` being on does not say that a provider needs it |
+| **The blank becomes an empty string** | `test_a_turn_with_nothing_this_model_may_be_sent`, and every test against `Provider`, whose `_no_reasoning` reads the field for truth | RP2 |
+| **Another model's reasoning goes in the gap** | `test_no_other_model_s_reasoning_is_sent` | RP1, and §44's WS4 |
+| **A request made with `client.chat.completions.create` beside the others** | `test_the_effort_as_well`, `test_the_output_ceiling_as_well` | RP3. Make it through `create` in `call_model_stream`, or a model that refuses that and the reasoning is stuck |
+| **The provider's wording changes and no longer names `reasoning_content`** | none | `provider_errors.wants_reasoning`. Widen it with care: a match costs one more request, and `refuses_effort` reads "reasoning" and "thinking" as the effort's |
+| **How `echoes_reasoning` is turned on** | `test_the_error_says_which_flag_and_where`, `test_in_the_store_it_names_the_command`, `test_the_echo_hint_names_the_store_and_the_command` | `credentials.turn_on`, the one wording for both messages |
+| **14744 tests** | `test_the_documented_count_is_the_real_one` | The 56 of `test_missing_reasoning.py` |
+
+## Asking for pages together as a setting (batch 372, ROADMAP_v3 §106)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url`'s page length, or the field that says how long a document is** | `test_the_words_page_a_document_as_the_tool_does` | SO8. `prompts/reading_pages_together.md` states both to the model, with an example's offsets, as `initial_generation_whole_sources.md` does. Change both with the tool |
+| **An arm with a setting that changes another pass done in batches or rounds** | `test_every_pass_an_arm_with_a_setting_changes_in_parts_is_known` | SO8. Add the pass to `study_run._IN_PARTS`, or a run given the setting for some of its parts is compared as one that never had it |
+| **`study_run._settings_for` returns a list** | `test_a_run_with_no_recorded_attempts_had_no_setting` | SO8. One entry for each attempt that may have run some of the pass. For a pass done in one call that is one attempt, as before |
+| **`prompts/trials/` is gone** | `test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm` | SO8. Every arm reads a setting's files now. An arm added without a setting makes the folder again, with one file in it |
+| **14688 tests** | `test_the_documented_count_is_the_real_one` | The 36 of `test_pages_together.py` |
+| **209 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `read_pages_together` |
+
+## The ask after a draft (batch 371, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **What a page result holds: `url`, `offset`, `content`, `chars_available`, `total_chars`** | `test_one_page_of_five_leaves_the_other_four`, `test_a_file_the_person_supplied_is_a_document_too` | QA6. `unread_pages.PAGED` names the length field of each paged tool. A renamed field makes every document look unopened and the ask is never sent, with nothing failing in a run |
+| **A new tool that pages a document** | none | Add it to `unread_pages.PAGED`, or what a pass left unread through it is not counted |
+| **How a pass's answer is read back from its thread** | `test_the_draft_the_run_went_on_with_is_read_back` | Through `unread_pages.standing`. The last reply can be "Nothing more to read." |
+| **The ask's row losing its harness record** | `test_it_goes_into_the_draft_s_own_thread_as_the_harness_s`, `test_one_stopped_while_it_read_on_is_not_asked_again` | `stream_deep_research_mode(follow_up_record=)`. Without it a resume asks again and takes the wrong draft |
+| **The phrase the ask offers when nothing needs reading** | `test_the_way_out_it_offers_leaves_the_draft_standing` | Any phrase does while it is far shorter than a draft |
+| **14652 tests** | `test_the_documented_count_is_the_real_one` | The 66 of `test_unread_pages.py` |
+
+## Reading whole sources as a setting (batch 370, ROADMAP_v3 §116)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`fetch_url`'s page length, or the field that says how long a document is** | `test_the_words_page_a_document_as_the_tool_does` | QA5. `prompts/initial_generation_whole_sources.md` states both to the model, with an example's offsets. Change the words with the tool |
+| **The setting and the `with-whole-sources` arm drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_an_arm_with_a_setting_has_the_setting_s_words` | QA3. One file, through `system_prompts.SETTING_FILES`, as for LG21 below |
+| **Two settings change Pass 1** | `test_it_follows_the_plan_s_searches_in_the_draft_s_prompt`, `test_every_setting_at_once` | QA3. A test that keys what settings add by pass keeps one text of two: key it by setting |
+| **`read_whole_sources` turned on in the shipped config** | `test_it_ships_off_and_config_offers_it`, `test_an_arm_with_a_setting_has_the_setting_s_words` | QA3. The default waits on a graded study (§115) |
+| **14586 tests** | `test_the_documented_count_is_the_real_one` | The 25 of `test_whole_sources.py` |
+| **208 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `read_whole_sources` |
+
+## 250 steps and pages of 10,000 characters (batch 369, ROADMAP_v3 §127)
+
+| Change | Test | Fix |
+|---|---|---|
+| **`max_steps` ships at 250** | `test_the_step_ceiling_ships_at_250`, `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC13. As for OC9 below: tests that copy the shipped `config.yaml` pin its figures |
+| **`MAX_ENTRIES` is 512** | `test_the_cap_is_above_what_one_pass_can_reach`, `test_the_fetch_cache_still_holds_one_pass`, `test_a_body_cache_of_capped_pages_stays_bounded` | OC13. Above twice the step ceiling. The last is held against `HELD_CHARS`, which is what bounds an entry since batch 240 |
+| **`fetch_url.MAX_CONTENT_CHARS` is 10,000** | `test_a_page_is_ten_thousand_characters`, `test_a_supplied_file_is_paged_by_the_same_length`, and every test that pages through `fetch_url` in `test_paging.py`, `test_redact_before_cut.py` and `test_source_read_once.py` | OC14. They take their sizes from the constant. Do not write the number into a test: one that puts something at the end of page 1 goes on passing inside it when the page grows |
+| **A page lists 60 links** | `test_a_page_lists_as_many_of_its_links_as_two_old_ones_did` | OC14. In step with the page's length |
+| **14561 tests** | `test_the_documented_count_is_the_real_one` | 3 more in `test_paging.py` |
+
+## The two halves of LG4 as settings (batch 368, ROADMAP_v3 §112)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A setting and its trial arm drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_an_arm_with_a_setting_has_the_setting_s_words` | LG21. `system_prompts.TRIAL_FILES` names the same object `SETTING_FILES` does, and `lineage.completeness_input` makes the block for both. A study of the arm is evidence about the setting only while they send the same bytes |
+| **`Trial.text` is gone** | `test_words_two_changes_give_one_pass_are_joined_in_order`, `test_the_digest_reads_every_pass_s_words_and_shared_ones_once` | LG22. An arm's passes can have words of their own now, so ask `trial.additions[pass_id]`. `passes` is read from them. An arm whose passes share one text keeps the digest its stored runs recorded |
+| **What a run adds to a pass is assigned, not joined** | `test_an_arm_that_changes_the_same_pass_keeps_its_words_after_them` | LG21. Pass 1 is changed by `plan_wider_queries` and by two arms, and `pass_additions` holds one text a pass |
+| **Pass 1 told of searches its plan does not hold** | `test_a_resume_tells_pass_1_of_searches_its_plan_holds_and_only_those`, `test_a_run_with_no_plan_is_told_of_no_searches` | LG22 |
+| **Which attempt's settings say what a pipeline run was given** | `test_one_whose_pass_ran_without_it_is_a_fair_comparison`, `test_a_pipeline_run_that_had_it_leaves_the_arm_nothing_to_change` | LG21. The last attempt to start before the pass was done, not the run's last: a resume after it records a setting the pass never saw |
+| **A gap that talks about the lineage** | `test_the_gaps_are_asked_for_without_a_word_of_the_lineage` | LG23. The report discloses gaps. Measure on a live model before rewording |
+| **Either setting turned on in the shipped config** | `test_each_ships_off_and_config_offers_it`, `test_an_arm_with_a_setting_has_the_setting_s_words` | LG21. The defaults wait on a graded study (§115) |
+| **14558 tests** | `test_the_documented_count_is_the_real_one` | 55 of `test_out_of_network.py`, 4 more in `test_trial_arms.py`, one fewer in `test_synthesis_outline.py` |
+| **207 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `plan_wider_queries` and `completeness_lineage` |
+
+## The draft's outline as a setting (batch 365, ROADMAP_v3 §110)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new place that starts final synthesis** | `test_the_re_synthesis_is_given_what_the_first_was` | AD4. The words reach every call of the pass through `RunAuthorization.pass_additions`, but the block is added where the input is built, through `_with_outline(run, text, outlined)`. A site without it tells the model to follow an outline it was not given |
+| **The `with-outline` arm and `synthesis_outline` drifting apart** | `test_it_sends_what_the_study_s_arm_sends`, `test_it_is_recorded_with_a_digest_of_its_words` | AD4. Both read `system_prompts.SETTING_FILES` (batch 368; `SYNTHESIS_OUTLINE_FILE` before it) and `annotated_draft.outline_input`. A change to either is a change to both, or a study measures something the setting does not send |
+| ~~**A second trial arm that changes final synthesis**~~ | ~~`test_only_the_outline_arm_adds_to_the_synthesis`~~ | Gone since batch 368, which joins what a setting and an arm add to one pass (`trial_arms.joined`); `test_an_arm_that_changes_the_same_pass_keeps_its_words_after_them` holds it |
+| **`with-outline`'s words are not in `prompts/trials/`** | `test_an_arm_with_no_setting_has_one_file_in_trials_and_every_file_an_arm` (~~`test_every_arm_has_one_prompt_file_and_every_file_an_arm`~~ until batch 368) | AD4. That folder holds what no ordinary run can be given |
+| **`synthesis_outline` turned on in the shipped config** | `test_it_ships_off`, `test_off_says_and_sends_nothing`, `test_what_is_not_refused` | AD4. The default waits on a graded study (§115) |
+| **14500 tests** | `test_the_documented_count_is_the_real_one` | The 27 of `test_synthesis_outline.py` |
+| **205 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | `synthesis_outline` |
+
+## A study's trial arms (batch 364, ROADMAP_v3 §115)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A pass's prompt built without the run's bundle** | `test_its_text_reaches_its_passes_and_nothing_else_changes`, `test_a_corrective_retry_is_given_it_too`, `test_every_batch_of_a_pass_is_given_it`, `test_every_ensemble_candidate_is_given_it` | ME11. A trial arm's words are on `RunAuthorization.pass_additions`, and `stream_deep_research_mode` hands them to `pass_prompt(addition=)`. A second place that builds a pass's prompt must pass them too, or a trial run loses its change there without a word |
+| **A new input to a pass, or one reworded** | `test_its_text_reaches_its_passes_and_nothing_else_changes`, `test_it_ends_as_a_fresh_run_of_the_arm_running_only_what_follows` | ME10. These compare whole inputs between two runs, so an input that differs from run to run (a time, a random id, an unsorted set) fails here first. That is a defect in the input, which also breaks a branch's claim to be the same run up to its boundary |
+| **A proposal shipped while its arm stays** | `test_no_arm_s_text_is_in_an_ordinary_prompt` | ME10. Move the words into the pass's own prompt file and take the arm out in the same change |
+| **`BRANCH_STAGES` gained Pass 0** | `test_a_run_keeps_a_point_at_every_branch_stage_it_reaches`, `test_where_it_branches_and_that_it_reruns_nothing_it_shares` | ME12. A pipeline cell keeps seven points, not six |
+| **The model table and the sweep count "one pass removed or one change added"** | `test_a_knock_out_run_is_in_no_row_and_is_counted`, `test_the_model_table_counts_it_out` | ME10. One count for both kinds of arm. Ask `trial_arms.study_arm`, which reads both |
+| **`study_run._knockout_cell` is now `_arm_cell`** | `test_it_waits_for_its_pipeline_run` | Batch 364. One runner for both kinds of arm |
+| **14473 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 90 of `test_trial_arms.py`, which has its own line in ARCHITECTURE.md's tree, 12 in `test_annotated_draft.py`, 12 in `test_lineage.py`, and the 27 of `test_zotero_config.py`, which main had first |
+
+## A study's knock-out arms (batch 353, ROADMAP_v3 §115)
+
+| Change | Test | Fix |
+|---|---|---|
+| **A new model pass, or a new site that hands a pass its input** | `test_a_pass_after_the_removed_one_is_told_and_none_before`, `test_it_makes_no_call_and_every_later_pass_is_told` | ME7. Every model pass after a removed one ends its input with the arm's line through `told(pass_id, text)` in the orchestrator. A pass or call site added without it tells a knock-out run nothing there. The tests' scripted model answers by the pass id their patched `pass_prompt` returns, so a pass it has no answer for fails loudly (`no scripted answer`) rather than passing |
+| **A save point handed on by reference** | `test_each_point_is_the_run_as_it_stood_at_its_boundary` | ME6. `snapshot` holds each claim's own `vars()`, the live dict, so a point kept by reference changes as later passes change the claims. `keep` hands `keep_points` a JSON copy taken at the boundary |
+| **A branch that carries its parent past the point** | `test_its_record_starts_with_the_parent_s_trace_and_says_so` | ME6. `resume.branch` cuts the parent's trace and its pass threads at the point. Batch 353's revert pass found the first form of this test blind to both cuts: the parent's prefix still matched, and the branch's own line still followed it |
+| **A stage inserted before a removable pass** | `test_every_branch_stage_is_a_stage_a_resume_point_names`, `test_every_arm_but_the_plan_has_a_boundary_right_before_its_pass` | ME6. `knockout.BRANCH_STAGES` names the last boundary before each removable pass. A stage that moves that boundary adds its own entry, or the arm branches from a point before the new stage and runs it again |
+| **A resume point the suite builds from a MagicMock** | `test_a_stand_in_s_attribute_names_no_arm`, and `TestResumingAScout` in `test_wanted_sources.py` | ME8. A stand-in point answers `knock_out` with a truthy MagicMock. The orchestrator reads only a string as an arm, as it reads only True as a scout; a check written as `point.knock_out is not None` refuses every such resume as an arm this build does not have, which failed 13 tests in batch 353's first full run |
+| **Replacing `write_text_atomic` under `file_ops`'s name** | `test_file_link_escape.py`, `test_tool_failure_lines.py` | Batch 352. `file_ops` calls `json_store.write_text_atomic` through the module (one import form per module), so a test replaces it on `json_store`; `file_ops` has no such name to patch |
+
+## Native host shell (§151)
+
+| Change | Test | Fix |
+|---|---|---|
+| Read classifications no longer select the host | `test_host_disabled_is_a_runner_boundary` | Set host permission explicitly when testing a native process. Keep omitted backends distinct from explicit container calls. |
+| Approval covers a particular route | `test_approval_cannot_change_between_fallback_and_selection` | Pass the original approval prompt through dispatch. Never synthesize a host approval from a generic yes. |
+| Host auto-approval can override always | `test_explicit_host_consent` | Set both host access and host auto-approval to exercise this case. WSL auto-approval has its own switch. |
+
+## Host fallback approval (PR #350)
+
+| Change | Test | Fix |
+|---|---|---|
+| The loop passes `approval_prompt` to `registry.dispatch` | `test_host_prompt_authorizes_only_this_call`, `test_container_prompt_cannot_authorize_fallback` | Expect `None` for an unprompted call. For a prompted call, the registry passes the original prompt to handlers declaring `approved_prompt` only after the approval callback accepts. Test the real registry and stub the process launch. |
+| The shell tools keep execution facts alongside the text shown to the user | `test_a_failed_notice_cannot_become_host_consent` | Use `registry.approval_notice` for display and `registry.approval_prompt` to retain the scope of a decision. An absent notice cannot authorize a host fallback. |
+
 ## NUL is not a terminal (batch 345, ROADMAP_v3 §150)
 
 | Change | Test | Fix |
@@ -56,7 +481,7 @@ other name.
 | Change | Test | Fix |
 |---|---|---|
 | **`max_tokens` ships at 32000, on line 55** | `test_a_one_line_change_is_one_line`, `test_a_write_is_visible_to_the_next_catalogue`, `test_the_second_edit_reports_the_first_as_its_before`, `test_changes_accumulate_across_keys`, `test_a_write_invalidates_it`, `test_an_edit_from_outside_is_picked_up`, `test_setting_a_value_to_what_it_already_is_changes_no_lines` and three more in `test_config_edit.py` | OC9. Tests that copy the shipped `config.yaml` pin its figures. Four comment lines above the key say what a model that refuses it is sent, so the key moved from line 51 to 55 |
-| **`max_iterations` ships at 100** | `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC9. The fixture asserts the shipped figures before it simulates a release that moves `max_iterations` to 55; those assertions read 32000 and 100 |
+| **`max_steps` ships at 100** (250 since batch 369) | `test_the_whole_document_is_validated_not_the_one_field`, `test_changes_accumulate_across_keys`, and the `box` fixture of `test_config_merge_and_confirm.py` | OC9. The fixture asserts the shipped figures before it simulates a release that moves `max_steps` to 55; those assertions read 32000 and 100 |
 | **The `/config` panel offers 32000 for `max_tokens`** | `test_a_free_form_value_is_offered_only_into_an_empty_slot`, `test_one_argument_explains_that_key`, `test_an_untouched_copy_still_answers`, `test_an_ordinary_key_is_written_without_a_modal`, `test_a_value_that_is_already_set_writes_nothing` | OC9. The half-typed probe is `3` now, which `32000` starts with; `1` would pass without testing anything |
 | **`core.client._output_ceilings` is a process memo** | `test_every_memo_in_production_is_reset_or_exempt` | OC8. `clear_client_cache` resets it with the effort cache, and `RESET_ELSEWHERE` names it |
 
@@ -94,7 +519,7 @@ other name.
 | **`_SHELL_METACHARACTERS` holds `\n` and `\r`, and `_is_inert` refuses every other whitespace but space and tab** | none changed | SB1. A command with a line break inside it, or a vertical tab, form feed or Unicode space anywhere, is not INERT. A line break at either end still is |
 | **`check_workspace` refuses a workspace that contains the user config directory** | none changed | SB2. A test whose workspace is a folder above its `~/.config/venastine` -- `HOME` redirected to a subfolder of the workspace's parent, say -- gets the refusal; point the workspace beside the directory |
 | **`check_input_policy` refuses a metadata service or a link-local address in an `mcp__` tool's arguments** | none changed | SB3. A test that hands an MCP tool `169.254.x.x`, `fe80::` or a metadata name expects the refusal; built-in tools are as they were |
-| **The shell routes' `nosec B603` comments name their shell** | `test_only_the_argv_route_says_there_is_no_shell`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
+| **The shell routes' `nosec B603` comments name their shell** | ~~`test_only_the_argv_route_says_there_is_no_shell`~~ superseded by `test_no_bare_host_argv_route_remains`, `test_each_shell_route_names_its_shell` | SB4. Both read the comments in `security/sandbox.py`. A new route that hands the command to a shell says so in the same words |
 
 ## The container's own flags (batch 307, ROADMAP_v3 §132)
 
@@ -143,10 +568,18 @@ other name.
 | **The npm doctor says a launch-folder file is not imported** | ~~`test_a_local_file_is_said_to_be_imported`~~ → `test_a_local_file_is_said_not_to_be_imported` | LI2 |
 | **13000 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 9 of `TestTheLaunchFoldersFileIsNamedNotImported` |
 
-## A program named without a folder is never found in the current folder (batch 334, ROADMAP_v3 §146)
+## A program named without a folder is never found in the current folder (batches 334, 358 and 359, ROADMAP_v3 §146)
 
 | Change | Test | Fix |
 |---|---|---|
+| **Importing `main.py`, and the installer's `main`, rewrite this process's PATH** | none changed | Batch 359 (BN10). Only entries that are not full paths go. A test that puts a relative one there to be found calls no `keep_current_folder_out()` after it, or uses a full path. One that pretends to be Windows on POSIX has no full path by that rule, so the installer writes nothing then |
+| **Three copies of one rule for PATH** | `test_the_rule`, `test_the_installer_holds_the_same_rule`, `test_the_npm_launcher_holds_path_to_the_same_rule` | Batch 359 (BN10). A change to one is a change to all three and to the tables they are read against |
+| **On Windows before Python 3.13 the suite's event loops read `time.perf_counter()`** | `test_a_pause_is_not_cut_short_on_a_busy_loop` | Batch 359. `conftest.py` replaces `BaseEventLoop.time` and the loop's clock resolution there, and nowhere else. A test that compares `loop.time()` with `time.monotonic()` reads two clocks on that platform |
+| **14332 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 15 batch 359 adds to `test_program_lookup.py`, 1 to `test_pilot_wait.py`, and the 2 of batch 360, which main had first |
+| **On Windows with Python 3.11, importing `main.py` replaces `shutil.which`** | none changed | Batch 358 (BN6). It answers as before while the variable is unset. A test that calls `keep_current_folder_out()` itself records `shutil.which` through monkeypatch first, as `_unset` in `test_program_lookup.py` does, or leaves the replacement for every later test |
+| **On Windows an MCP server's `env` is never empty** | none changed | Batch 358 (BN7). `StdioServerParameters` carries `NoDefaultCurrentDirectoryInExePath` beside the entry's own names. A test comparing the whole of it allows for that, and does not patch `os.name` for longer than the call |
+| **The installer looks programs up through `find_program`** | `test_windows_installer_disables_cwd_executable_search`, `test_main_hands_over_the_uv_on_path_unless_told_not_to` | Batch 358 (BN8). It passes `path=` to `shutil.which`, so a stand-in for that takes it |
+| **14314 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 29 batch 358 adds to `test_program_lookup.py` |
 | **Importing `main.py` sets `NoDefaultCurrentDirectoryInExePath` on Windows** | none changed | BN1. A test that imports `main.py` on Windows has the variable in its process afterwards; a test that needs the current folder searched unsets it, as `test_a_git_planted_in_the_current_folder_is_never_run` does |
 | **12991 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 6 of `test_program_lookup.py` |
 
@@ -521,7 +954,7 @@ other name.
 | Change | Test | Fix |
 |---|---|---|
 | **174 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 286: `wanted_sources_wait_s`, `research_unattended`, and `read_source`'s row in each tool table |
-| **32 tools in `tool_permissions`, 60 authority leaves** | `test_the_two_tool_tables_are_expanded_AND_listed`, `test_the_authority_rows_are_the_authority_keys`, `test_a_table_is_found_and_explained` | `read_source` (WT3) is in both tables |
+| **32 tools in `tool_permissions`, 60 authority leaves** | `test_the_tools_are_expanded_AND_listed`, `test_the_authority_rows_are_the_authority_keys`, `test_a_table_is_found_and_explained` | `read_source` (WT3) is in both tables |
 | **`registry.schemas`, `is_advertised` and `_advertised` take a keyword `supplied`** | `test_a_gated_tool_is_hidden_with_no_way_to_ask`, `test_a_provider_means_the_tools_are_advertised` | The loop passes `supplied=`; a stand-in for `schemas` takes it (default False) |
 | **`_authorization_kwargs` carries `supplied`**, and `RunAuthorization.supplied` / `RunInfo.supplied` exist | `test_the_loop_offers_it_from_the_runs_authorization` | The run's supplied files reach `read_source` through the bundle; `None` when it holds none |
 | **A new kind, `interaction.SOURCES`**, declining to `("proceed", "")` | `test_every_default_declines`, `test_the_payload_table_covers_every_kind` | Both shells render it; the default-declines test accepts "proceed" beside the review's "reject" |
@@ -561,6 +994,179 @@ other name.
 
 ---
 
+## Plugins, the security round: CI and releases (batch 275)
+
+| Change | Test | Fix |
+|---|---|---|
+| Accept `plugin:scan-reviewed` for whatever head is live, or call `plugin_ci.review` without the event's head | `TestTheHeadALabelWasAddedOn` | `review(event_head=)`, read by `cmd_review` from GITHUB_EVENT_PATH; the test helper passes the fake's head |
+| Leave the bot's own release:skip on a pull request that now changes the harness | `TestTheBotsOwnReleaseSkip` | the comment's state records `skip`; `Review.skip_added`, `skip_note` |
+| Validate a plugin's folder name and not its category folders, or put a folder in the comment raw | `TestACategoryFolder` | `plugin_format.parse_id`; `plugin_ci._span` |
+| Decide a plugin-only release skip on the merge's own files | `TestTheReleaseLooksSinceTheLastOne`, `test_the_plan_reads_the_file_list` | `release_after_merge.changed_since_release`; the test fakes git with `fake_git` |
+| Run plugin-review.yml for any branch, or install its PyYAML unhashed | `TestWhereTheReviewRuns` | `branches: [main]`; `scripts/plugin-review-requirements.txt` |
+
+## Plugins, the security round: MCP servers (batch 274)
+
+| Change | Test | Fix |
+|---|---|---|
+| Start a plugin's MCP server straight from the SDK's stdio transport | `TestTheRelay`, `test_lines_that_are_not_json_rpc_reach_no_log`, `test_a_flood_of_them_stops_it`, `test_a_line_that_never_ends_stops_it` | PN45: `plugin_mcp._PluginClient` starts `core/plugin_relay.py`, which starts the server |
+| Mark a server broken on -32000 or -32001 without asking it | `test_its_own_broken_code_leaves_it_running`, `test_a_ping_decides` | PN46: `MCPClient._answers`; a refused ping is an answer |
+| Return an MCP error's text unbounded | `test_its_error_is_bounded_as_a_result_is` | `mcp_client.client._bounded_error` |
+| Accept a standard-library module as a plugin's server, or leave a server's arguments unread | `TestWhatAServerMayRun` | `plugin_format._code_files`; `plugin_scan._server_args` |
+| Add a tool to the test server without listing it | `test_a_valid_plugin_of_servers_validates` | `SERVED` and `LISTED` name the four new hostile tools |
+
+## Plugins, the security round: the format, the folder and the modal (batch 273)
+
+| Change | Test | Fix |
+|---|---|---|
+| Follow an NTFS junction in a `--from` folder, or read a walked file by its path again | `test_a_junction_is_refused_like_a_link`, `test_a_file_swapped_after_the_walk_is_not_read`, `test_a_fifo_swapped_in_does_not_hang_the_read` | `plugin_source._linked`, `_read_walked`: identity and size checked on the open file |
+| Read a plugin's frontmatter with `yaml.safe_load` | `test_a_key_written_twice_refuses_the_install`, `test_the_other_tiers_read_as_they_always_have` | `_parse_frontmatter(strict=True)` for the plugin tier: PN2's loader |
+| Stage a plugin whose store path passes 259 characters on a Windows without long paths | `test_it_is_refused_before_anything_is_staged`, `test_long_paths_or_another_system_take_it` | `plugin_store.path_problem`, before `stage` |
+| Let a number JSON cannot hold exactly reach `math.isfinite` or `str()` | `TestANumberJSONCannotHold` | `plugin_format._whole`, `MAX_EXACT_INT` |
+| Treat only Cc, Cf, Cs, Zl and Zp as hidden | `TestCharactersThatDrawNothing` | `ansi.BLANK` and `ansi.selector_run`, read by the format, the modal's reveal and the scanner |
+| Leave a `tools/` helper module unnamed in the modal | `TestHelperCode` | PN20 amended; `_tool_lines` takes the files |
+| Pass `min_harness` when the version cannot be read | `TestAVersionThisInstallCannotRead` | PN18: it refuses |
+| Answer no for the TUI's `/plugin` on the UI thread | `TestTheOnlyCommandThatAsks` | `tui.app._plugin_confirm_on_the_ui_thread` raises by name |
+
+## Plugins, the security round: the scanner (batch 272)
+
+| Change | Test | Fix |
+|---|---|---|
+| Accept a plugin `.py` that declares an encoding other than UTF-8, or scan one as UTF-8 text | `test_python_reads_different_code_from_the_scanner`, `test_the_format_refuses_any_encoding_but_utf8`, `test_an_install_refuses_it_before_any_modal`, `test_the_scanner_says_so_on_its_own` | PN43: `plugin_format.python_encoding_problem`, by `tokenize.detect_encoding` |
+| Cut a modal's or a review comment's findings by position, so later rules or files drop off | `test_the_tools_exec_is_listed_however_many_skills_lead_it`, `test_every_high_rule_in_every_file_gets_a_line`, `test_the_list_grows_no_further_than_its_ceiling`, `test_the_modal_lists_it`, `test_the_review_comment_lists_it` | PN44: `plugin_scan.listed`, used by both |
+| Fold findings into "and N more like ..." without saying what differs | `test_a_count_row_names_what_it_folds` | `_Collector.close` names lines and the different details; `Finding.count` marks the row |
+| Resolve only imports when naming what code calls | `TestCodeThatSpellsWhatItReaches` | `_const` folds constant strings; `_qualified` follows importers, getattr, namespaces and simple assignments |
+| Match plugin.yaml and mcp.json as raw lines only, or a phrase line by line | `TestTheTextTheModelReads` | `plugin_format.yaml_strings`; `_WRAP` joins wrapped lines |
+| Judge a lock's age or wheels by every file of a release | `TestTheFilesTheLockPins` | the pinned files, by sha256; a hash PyPI does not list is `unknown-hash` |
+| Let a PyPI or OSV answer in the wrong shape raise, or read an unreadable upload time as old | `TestAnAnswerInTheWrongShape` | `_release_files`, `_Shape`: listed as unchecked |
+| Answer a test's PyPI lookup without the file's `digests` | every lock test | the fake answers in PyPI's shape; conftest's `plugin_scan_lookups` lists a wheel for each pinned hash |
+
+## Plugins, the review fixes (batch 255)
+
+| Change | Test | Fix |
+|---|---|---|
+| Delete a `.staging-*` folder without asking whether a live process holds its lock | `test_a_staging_folder_in_use_is_not_swept`, `test_another_processs_staging_survives_until_it_ends`, `test_an_interrupted_install_is_swept` | PN42: `sweep_leftovers()` and `_take_abandoned`. A test that wants a folder swept releases its lock first, as a dead process does |
+| Read, change and write `registry.json` or `projects.json` outside `plugin_store._locked()`, or let a read fail for want of it | `test_a_change_waits_for_another_process_holding_the_store` | PN42: a change raises `StoreBusy` after `LOCK_WAIT_S`; a read reads anyway |
+| Write the registry after a commit's old folders are deleted, or leave its failure out of the rollback | `test_a_replacement_whose_registry_cannot_be_written_keeps_the_old`, `test_a_first_install_whose_registry_cannot_be_written_leaves_nothing`, `test_install_over_a_registry_held_open_says_so_and_keeps_the_old` | PN42: the registry is the commit's last step |
+| Iterate a registry or project map without checking it is a mapping, or use a registry key as a path | `test_a_malformed_registry_reads_as_nothing_installed`, `test_malformed_project_choices_read_as_none` | `plugin_store._plain_name` |
+| Run a plugin tool or server tool another session turned off here | `test_a_plugin_turned_off_by_another_session_does_not_run`, `test_a_server_tool_turned_off_by_another_session_does_not_run` | PN9: `plugin_tools.disabled_here`, at every call |
+| Tell a plugin from Git or a folder to reinstall by its id | `test_a_stale_build_names_the_install_that_rebuilds_it`, `test_a_build_for_somewhere_else_is_refused` | `plugin_tools.reinstall_command` |
+| Offer plugin tools on a Docker that runs Windows containers | `test_docker_running_windows_containers_runs_no_plugin_tool`, `test_docker_running_windows_containers_is_known` | `RuntimeProbe.linux`, default True, so `RuntimeProbe("docker")` still runs Linux containers |
+| Compare a plugin's paths whole rather than folder by folder, case-folded, or accept a device name as a plugin name | `test_folders_a_case_folding_disk_cannot_hold_are_refused`, `test_one_folder_may_hold_many_files`, `test_a_windows_device_name_is_no_plugin_name` | PN1, PN3 |
+| Let a YAML error that is not a YAMLError leave the manifest or frontmatter parser | `test_yaml_the_loader_cannot_build_is_a_format_error`, `test_frontmatter_the_parser_cannot_build_is_a_problem` | `RecursionError` and `ValueError` are format problems |
+| Take the shared MCP loop apart from holding it | `test_a_held_loop_is_never_stopped_under_its_holder`, `test_connect_takes_the_loop_only_by_holding_it` | `mcp_client.client._hold` returns the loop it registered against |
+| Return from `plugin_ci.check_plugin` before the loader reads the plugin's skills and agents | `test_a_skill_every_install_refuses_fails_the_check` | the install's own `config_loader.preview_plugin` |
+| Skip `read_project_doc` inside a `.plugin` folder opened as the project itself | `test_a_plugin_opened_as_the_project_is_readable` | PN37, the owner's call: the rule guards a copy inside a project |
+
+## Plugins, slice 4: the marketplace's CI (batch 252)
+
+| Change | Test | Fix |
+|---|---|---|
+| Filter a core workflow's trigger by path | `test_no_trigger_filters_by_path`, `test_every_other_job_needs_the_decision` | PN32: a `changes` job decides; deploy_gate.py refuses a path-filtered push trigger |
+| Check out, import or run the pull request's code in plugin-review.yml | `test_nothing_refers_to_the_head`, `test_every_checkout_is_the_base_without_credentials`, `test_code_that_would_leave_a_mark_leaves_none` | PN34: files fetched as data, read with `ast` |
+| Put an event value inside a `run:` line of plugin-review.yml | `test_event_values_reach_the_script_through_env_only` | PN34: through `env:` |
+| Import `plugin_source`, or anything that reaches `config`, from the review | `test_the_review_needs_only_the_format_and_the_scanner` | `plugin_ci.blob_sha`; the workflow installs PyYAML alone |
+| Let `plugin:scan-reviewed` survive a new commit, count from someone without write access, or trust a record anyone else wrote | `test_a_new_commit_removes_it`, `test_one_without_write_access_is_removed`, `test_a_record_anyone_else_wrote_counts_for_nothing` | PN34 |
+| Mention or ask maintainers from the pull request's own manifest | `test_those_of_record_are_mentioned_and_writers_asked`, `test_a_new_plugin_has_none_of_record` | PN34: the base branch's manifest |
+| Put author-written text in the comment outside a code fence | `test_author_text_is_fenced_where_mentions_and_markdown_do_nothing` | PN34 |
+| Read a plugin's own tests as its review, or require them | `test_its_own_tests_wait_for_a_container`, `test_none_are_required` | PN35: the harness's checks count; the author's tests are optional |
+| Drop the runner's `check` message or the listing comparison | `test_each_tool_module_imports_and_defines_run`, `test_each_server_serves_what_its_listing_says`, `test_a_schema_the_listing_changed_fails` | PN35 |
+| Install into the store of whoever runs `plugin_ci.py test` | `test_the_command_installs_into_a_home_of_its_own` | PN35: a throwaway HOME |
+| Pass a lookup that did not answer | `test_a_lookup_that_fails_is_unchecked_not_passed`, `test_a_lookup_that_did_not_answer_fails`, `test_an_unanswered_lookup_is_said_to_say_nothing` | PN33, PN36 |
+| Let `/plugin install --from` reach PyPI or OSV from the suite | `test_a_folders_lock_is_looked_up_and_said_to_be`, and the offline guard on any `--from` test with a lock | Keep conftest's autouse `plugin_scan_lookups`; a test of the lookups passes its own `fetcher` |
+| Let `read_project_doc` read inside a `.plugin` folder | `test_a_plugins_files_are_not_readable`, `test_the_documented_doc_read_bound_is_not_understated` | PN37 |
+| Release or redeploy for a plugin-only merge | `test_no_label_is_skip`, `test_a_part_label_still_asks_for_one`, `test_against_the_live_build`, `test_nothing_is_sent` | PN38 |
+| Hold plugins/ to the harness's lint, bandit, CodeQL or docs gates | `test_ruff_bandit_and_codeql_leave_it_alone`, `test_the_docs_gates_walk_skips_plugins_but_not_the_template` | PN40 |
+| Give release.yml more than the file list | `test_the_key_lives_in_the_release_environment` | Its permissions are `contents: write` and `pull-requests: read` since batch 252 |
+
+## Plugins, slice 3: MCP servers (batch 251)
+
+| Change | Test | Fix |
+|---|---|---|
+| Read a plugin's mcp.json with `mcp_client.config` or a plain `json.loads` | `test_the_reader_is_strict`, `test_every_problem_is_reported` | PN27: `plugin_format.parse_mcp_json` |
+| Accept `url`, `headers`, another `type`, or a command but `python` | `test_a_remote_server_is_deferred_not_refused_for_good`, `test_a_server_is_python_and_other_commands_are_deferred` | PN29. Deferred by the owner, so the slice that adds them replaces the refusal; until then keep the sentence that says deferred |
+| Advertise what a server says about its tools, or a tool its listing leaves out | `test_tools_register_from_the_listing_and_nothing_starts` | PN28: the model reads the listing |
+| Let a server tool take a name another tool of the plugin has, case aside | `test_tool_names_are_one_namespace` | PN28 |
+| Leave a server running once its grant is taken back or its plugin turned off | `test_an_access_change_starts_it_again_with_the_new_grant`, `test_turning_the_plugin_off_unregisters_and_stops_its_servers` | PN30: `plugin_tools.stop` and `stop_all` stop servers too |
+| Stop the MCP loop while another client is connected | `test_one_client_leaving_keeps_the_loop_for_another` | PN30: `_hold` and `_release` around `_shutdown_loop` |
+| Restart a server over an error it sent | `test_broken_means_below_the_servers_own_answer`, `test_the_servers_own_errors_leave_it_running` | PN30: only `_BROKEN_CODES` and the transport mark it |
+| Let a server's descriptor 0 or 1 be the pipe | `test_descriptor_1_and_a_child_are_not_the_wire` | PN29: the launcher swaps both, as the tool runner does |
+| Read `1e6` in plugin.yaml as text, or keep half of a surrogate pair | `test_a_number_reads_as_json_reads_it`, `test_a_half_pair_in_any_field_is_refused` | PN31 |
+| Add a module-level table to `core/plugin_mcp.py` | `tests/test_process_memos.py` | Reset it in `plugin_mcp.reset()`, which `PROCESS_MEMOS` calls |
+
+## Plugins, slice 2: tools (batch 250)
+
+| Change | Test | Fix |
+|---|---|---|
+| Run a plugin's code to learn its tools | `test_a_tool_is_read_without_running_its_code` | PN20: the manifest declares every tool |
+| Name a plugin tool anything but `plugin__<plugin>__<tool>`, or past 64 characters | `test_the_whole_name_is_held_to_the_providers_64`, `test_the_prefix_comes_apart_one_way` | PN20 |
+| Accept a requirements line that is not an exact pin with a hash | `test_anything_but_a_hashed_pin_is_refused` | PN22: a full lock, installed with `--require-hashes --only-binary=:all:` |
+| Build dependencies before the yes, or commit after pip refused | `test_the_build_comes_after_the_yes`, `test_a_failed_build_installs_nothing` | PN22 |
+| Mount the workspace or open the network past the project's grant, or the grant past the manifest | `test_a_read_grant_mounts_it_read_only`, `test_a_stored_grant_is_capped_by_a_narrower_reinstall`, `test_access_cannot_pass_the_declaration` | PN21 |
+| Let a plugin tool run unasked without `/plugin approval auto` | `test_a_plugin_tool_is_allowed_and_asks_by_default`, `test_auto_approval_is_per_plugin_and_at_once` | PN23 |
+| Change the shell's container argv while adding a plugin path | `test_the_shells_argv_is_unchanged_by_default`, and the argv tests in `tests/test_shell.py` | PN24: each new `_docker_argv` keyword defaults to what the shell sent |
+| Let a child of the runner inherit the protocol's pipe | `test_a_tool_may_start_a_process` | PN24: the runner reads a private copy and points descriptor 0 at the null device; on Windows a child inheriting the pipe hangs |
+| Run `process` isolation on Linux without its walls, or let a UNIX socket through | `TestTheWallsHold`, `test_never_a_unix_netlink_or_packet_socket` | PN25: enforce, else refuse |
+| Keep a runner across a reinstall, an access change or an uninstall | `test_reinstalling_replaces_the_runner`, `test_access_changes_the_grant_and_restarts_the_runner`, `test_uninstall_and_disable_remove_the_tool` | PN26 |
+| Add a module-level table to `core/plugin_tools.py` | `tests/test_process_memos.py` | Reset it in `plugin_tools.reset()`, which `PROCESS_MEMOS` calls |
+| Add a key under the Plugins block of `config.yaml` | `test_the_key_is_an_authority_key_with_a_sentence`, `test_the_config_command_gates_every_posture_key` | As slice 1's row below; the counts are 24 authority keys and 171 settable scalars |
+
+## Plugins, slice 1 (batch 249)
+
+| Change | Test | Fix |
+|---|---|---|
+| Load a manifest with `yaml.safe_load`, or let an alias, a repeated key or an unknown field through | `test_aliases_are_refused`, `test_a_repeated_key_is_refused`, `test_an_unknown_key_is_refused_not_ignored` | The manifest parser is part of the boundary (PN2); keep `plugin_format.load_yaml` |
+| Load a plugin whose files changed since install | `test_a_changed_plugin_does_not_load` | `plugin_store.loadable` checks every recorded hash (PN8) |
+| Load a plugin's skill or agent under its bare name | `test_skills_and_agents_load_under_the_plugin_name`, `test_a_plugin_cannot_shadow_a_builtin` | Everything a plugin adds is prefixed (PN4); `_plugin_definition` renames |
+| ~~Install a plugin that ships MCP servers before slice 3~~ | ~~`test_a_plugin_with_mcp_servers_is_refused_before_the_modal`~~, ~~`test_mcp_servers_are_held_back_before_any_download`~~ | Gone with PN5's list in slice 3 (batch 251); `test_an_invalid_mcp_json_is_refused_before_the_modal` and `test_a_server_outside_the_format_is_refused_before_any_download` took their places. Slice 2 (batch 250) took tools and dependencies off the list |
+| Download a file before the tree is checked, or skip the blob hash | `test_a_link_in_the_tree_is_refused_before_any_download`, `test_a_byte_that_differs_from_the_commit_is_refused` | PN12 |
+| Build the modal from the files rather than the staged parse | `test_the_modal_lists_what_will_load`, `test_a_broken_skill_refuses_the_install` | PN15: `config_loader.preview_plugin` |
+| Write anything before the yes | `test_no_writes_nothing`, `test_an_interrupted_cli_question_is_a_no` | Stage, ask, then commit (PN15) |
+| Add or rename a `/plugin` subcommand | `test_it_offers_subcommands_then_ids_then_keys_then_values`, `test_what_waits_on_the_network_or_a_person_runs_in_a_worker` | `plugin_commands.SUBCOMMANDS`, and `_WORKER` for one that uses the network or asks something |
+| Add a key under the Plugins block of `config.yaml` | `test_both_are_authority_keys_with_a_sentence`, `test_the_config_command_gates_every_posture_key` | Mark it `AUTHORITY --`, add it to `HARNESS_AUTHORITY_KEYS` and `AUTHORITY_EFFECT`, and move the counts |
+
+## ROADMAP_v4's short entries (`docs/devlog/YahyaHammad/roadmap-v4-short-entries.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| Bring a draft branch up to date with `main` and leave its ROADMAP_v4 section as the short entry | `test_a_short_roadmap_v4_entry_is_replaced_when_its_work_arrives` | Put the full section from the branch in the short entry's place, under the number it has on `main`, with its index row. The message names the branch |
+| Cite a ROADMAP_v4 section in code, AGENTS.md or ARCHITECTURE.md before its work has merged | the same | Name the pull request instead |
+| Change how a short entry or its index row is written | the same, `test_the_short_entry_check_sees_what_a_merge_can_leave` | Keep both in the form the others have, or change `_SHORT_ENTRY` and `_SHORT_ROW` with them |
+| Mark a ROADMAP_v3 section DEFERRED without `docs/STATUS.md` | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Name it in the page's "deferred" sentence |
+
+## What a plugin contacts (ROADMAP_v4 §166, PN52-PN59)
+
+| Change | Test | Fix |
+|---|---|---|
+| Write `access.network` in a manifest | `test_the_old_field_says_what_replaced_it` | Declare `contacts` (PN53). `tests/test_plugins.py`'s `contacts()` writes a block |
+| Add a cloud metadata address to `safety/policy_enforcement.py` | `test_the_metadata_lists_are_the_policys` | `plugin_contacts.py` imports nothing of the harness and holds a copy; change both |
+| Show the host list without saying what holds it | `test_the_question_shows_each_contact_and_what_holds_it` | `plugin_tools.hosts_phrase()` goes with every list (PN61) |
+| Let `auto` cover a hazardous tool, or one whose level changed | `TestAutoApproval` | PN55 |
+| Put a key in a spec, an argv or a file | `test_nothing_of_the_key_is_in_the_plugins_store_or_argv`, `test_it_is_in_the_servers_environment_and_nowhere_else` | PN56: the runner's pipe and the server's stdin |
+| Index `plugin_tools._runners` by a plugin's name | `TestTheSplit` | The key is `(plugin, its tools' contact names)`; `()` is the tools that contact nothing (PN57) |
+| A `plugin_commands.Shell` without `ask_secret` | every `/plugin` test | It is the fourth callable; a shell that cannot ask returns None |
+| Two plugins in one pull request | `test_two_plugins_are_two_pull_requests` | PN59; a move is one |
+
+## How much of a plugin tool's result the model gets (ROADMAP_v4 §166, PN60)
+
+| Change | Test | Fix |
+|---|---|---|
+| Return a plugin's reply from `run_tool` without `plugin_result.bounded` | `tests/test_plugin_result.py::TestThroughTheRunner` | Every way out that carries the plugin's own words goes through it, a failed call's too |
+| Cut the result as text | `test_a_long_list_keeps_its_first_items_and_the_fields_after_it` | It keeps its shape (owner) |
+| Cut a text before `redact_output_text` has read it, or in the middle of a word | `test_no_piece_of_a_key_survives_a_cut` | `cut_text`, after the policy |
+
+## A plugin is held to the hosts it declares (ROADMAP_v4 §166, PN61-PN66)
+
+| Change | Test | Fix |
+|---|---|---|
+| Give a runner or a server the network with `network=True` | `tests/test_plugin_network.py::TestTheContainers` | It joins `open_network`'s container, with `network_of`. Both together are refused |
+| Run a plugin when its network did not start | `test_a_network_that_does_not_start_is_a_call_that_does_not_run`, `test_it_is_held_or_it_does_not_run` | Refuse the call (PN65). Never fall back to an open network |
+| Put a name or an address in a frame from the inside end | `TestTheInsideEndIsNotTrusted` | A door's number only: the plugin's side chooses nothing else |
+| Look a host up twice for one connection | `test_the_address_judged_is_the_one_connected_to` | Connect to the address that was judged |
+| Add a cloud metadata network to `core/plugin_contacts.py` | `test_what_a_manifest_may_not_name_is_never_connected_to` | `plugin_connector.py` imports nothing of the harness; add it to its `NEVER` list too |
+| A grant row without `private` | `tests/test_plugin_tools.py::TestTheStore` | `set_grant` writes it, and an older row reads as none |
+| A test that calls a plugin's tool with the network granted | `no_plugin_network` in `tests/conftest.py` | Ask for that fixture, unless the network is what is tested |
+| **17164 tests** | `test_the_documented_count_is_the_real_one` | The 122 of `test_plugin_network.py` |
+
 ## The `classified` shell approval mode (batch 248)
 
 | Change | Test | Fix |
@@ -591,15 +1197,16 @@ other name.
 
 ---
 
-## CITATION.cff and README's Status (batch 246)
+## CITATION.cff and the status page (batch 246)
 
 | Change | Test | Fix |
 |---|---|---|
 | Change README's title, package.json's description, license, repository or keywords, or pyproject's authors, and not CITATION.cff | `test_citation_cff_names_this_project_as_its_metadata_does` | Make CITATION.cff say the same: the package metadata is the source, the citation follows it |
 | Mistype a digit of the ORCID iD in CITATION.cff, write it without `https://orcid.org/`, or drop it | `test_citation_cff_orcids_carry_a_valid_check_digit` | Copy the iD from orcid.org as its full URL |
 | Add `version`, `date-released` or `commit` to CITATION.cff | `test_citation_cff_states_no_version` | Remove it (owner, batch 246), or make the release write it and change the test with the reason |
-| Build a ROADMAP_v3 section, add one, or mark one NOT BUILT in the index without updating README's Status | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Put the section in the Status section's built ranges or in its "still to build" sentence |
-| Open or close a TECHNICAL_DEBT item without updating README's Status | `test_readme_status_names_the_open_technical_debt_items` | Name exactly the items whose headings say open |
+| Build a ROADMAP_v3 section, add one, or mark one NOT BUILT in the index without updating `docs/STATUS.md` (README's Status until it moved there) | `test_readme_status_names_the_roadmap_v3_sections_still_to_build` | Put the section in `docs/STATUS.md`'s built ranges, or in its "still to build" or "deferred" sentence. The index's marker for the last is DEFERRED |
+| Open or close a TECHNICAL_DEBT item without updating `docs/STATUS.md` | `test_readme_status_names_the_open_technical_debt_items` | Name exactly the items whose headings say open |
+| Drop README's link to `docs/STATUS.md` from its Status section | `test_readme_status_points_at_the_status_page` | Keep the link: README's Status is a pointer to the record |
 
 ---
 
@@ -770,7 +1377,7 @@ registers a command of its own into a shell's registry declares it in
 | Change | Test | Fix |
 |---|---|---|
 | Hand an MCP result on without the bound, or bound only `structured_content` | `test_text_over_the_bound_is_cut_and_says_what_it_had`, `test_ten_megabytes_comes_back_inside_the_shipped_bound`, `test_a_real_server_through_the_real_registry_is_bounded` | Cut the whole result in `_normalize` at `max_read_chars` (A79, TECHNICAL_DEBT 48) |
-| Bound MCP results by a number other than `max_read_chars` | the same three, which shrink the setting | Read `config.MAX_READ_CHARS` at call time; the headroom check measures a read against it |
+| Bound MCP results by a number other than `max_tool_output_chars` | the same three, which shrink the setting | Read `config.MAX_TOOL_OUTPUT_CHARS` at call time; the headroom check measures a read against it |
 | Cut at the bound without dropping the word the cut splits | `test_a_word_the_cut_splits_goes_whole` | `_cut` backs off with `fragment_end`, A72's rule; the redactor cannot match half a credential |
 | Change `TOKEN_CHARS` or `fragment_end` for one of its two cuts | `test_a_word_the_cut_splits_goes_whole`, `test_a_model_facing_page_shows_neither_half`, `test_the_gap_grows_by_what_moved_and_the_total_does_not` | One definition in `safety/policy_enforcement.py`, read by the MCP cut and the shell buffer |
 | Cut a structured payload, or measure it against the whole bound instead of what the text left | `test_structured_past_the_room_is_dropped_never_cut` | Keep it whole or drop it with a note |
@@ -878,7 +1485,7 @@ registers a command of its own into a shell's registry declares it in
 
 | Change | Test | Fix |
 |---|---|---|
-| Spawn a one-shot without `stdin=` | `test_the_inert_route_is_given_no_console`, `test_the_container_one_shot_is_given_no_console` | `stdin=subprocess.DEVNULL` on every one-shot (#203). Do not test it with a real stdin-reading child under xdist: the inherited stdin there is the worker's own channel |
+| Spawn a one-shot without `stdin=` | ~~`test_the_inert_route_is_given_no_console`~~ superseded by `test_the_child_is_given_no_console`, `test_the_container_one_shot_is_given_no_console` | `stdin=subprocess.DEVNULL` on every one-shot (#203). Do not test it with a real stdin-reading child under xdist: the inherited stdin there is the worker's own channel |
 | Truncate a fold's input without recomputing its target | `test_a_truncated_fold_is_targeted_at_the_length_it_kept` | Recompute `target` with `original`, as the forced-chain branch does (#216) |
 | Let a second `connect_all()` rebind a live manager, or keep `_closed` across a disconnect | `test_a_second_connect_all_on_a_live_client_raises`, `test_each_cycle_names_its_own_stragglers` | Raise until `disconnect_all()`; clear the set in place, since `_TrackClose` holds it (#219) |
 | Let an `OSError` leave `generate()`'s walks, or narrow the CLI's handler back to `InitError` | `TestAnUnlistableProjectEndsInALine` | Convert the walks' errors to `InitError`, and catch `OSError` in `run_init_command` -- not `Exception` (#255) |
@@ -5462,7 +6069,7 @@ says, so a stale copy would size them from a string that no longer exists.
 | Put the override above the protected-segment check | `test_a_literal_protected_segment_still_asks` | Step 4 sits below step 2 |
 | Let the override cover an unmeasured call, or the host fallback | `test_an_unmeasured_call_is_not_argued_through`, `test_the_host_fallback_is_not_the_container` | `profile.measured` and `containment == CONTAINED` |
 | Restrict the fallback opt-in to one mode | `test_code_on_the_host_fallback[tiered-False]` | CE5: honoured under `tiered` and `contained` |
-| Report "host shell, no ask" under `always` | `test_under_always_the_fallback_pair_is_not_no_ask`, `test_the_badge_says_no_ask_exactly_when_the_gate_does_not_ask` | CE6: the badge follows the gate |
+| Report the host override under `always` | ~~`test_under_always_the_fallback_pair_is_not_no_ask`~~ superseded by `test_the_badge_discloses_the_host_override_in_every_mode`, `test_the_badge_says_no_ask_exactly_when_the_gate_does_not_ask` | CE6: the badge follows the gate |
 | Leave `contained` off the badge | `test_contained_is_reported_and_says_what_still_asks` | CE4 |
 | Drop `contained` from the vocabulary | `test_the_shipped_default_is_tiered`, `test_a_closed_vocabulary_lists_its_words` | All three spellings of the set move together |
 
@@ -6307,7 +6914,7 @@ the only reason it lands now is that the review happened now.
 | **Removing `PATHEXT` from `_SAFE_ENV_KEYS`** | `test_the_fallback_shell_is_given_pathext`, and `test_a_real_program_is_reported_with_its_own_exit_code` under `-m integration` | Batch 130. Without it `powershell -c "& 'prog' args"` starts an external program and returns immediately, so the fallback reports `return_code=0` and empty output 0.37s after launch while the work is only starting -- and the wall clock, the route's one bound on Windows, is gone before it. Measured: 1 of the 65 names `_scrubbed_env()` drops changes this, and PowerShell builtins never show it, so a probe using `Start-Sleep` reads the route as healthy |
 | **Making `_run_subprocess_fallback` pass anything but `_scrubbed_env()`** | `test_the_fallback_shell_is_given_pathext` | Batch 130. The guard asserts the `env=` kwarg handed to the real `subprocess.run`, not what `_scrubbed_env()` returns in isolation, so the wiring is what it measures -- scored KILLED on `env=None` |
 | **Dropping the `rewritten` out-parameter from `safe_parse`, or any tool's `symbols` schema field** | `TestASplitSymbolNameIsReportedRatherThanAnswered`, incl. `test_every_parsing_tool_can_declare_a_symbol` | Batch 131. `split_symbols` rewrites a multi-character name into a product of single letters BEFORE anything is computed, so `determinant([[mass,0],[0,mass]])` returned `a**2*m**2*s**4` as a successful result with no marker distinguishing it from a correct one. `symbols=` is the only defence and three of the four parsing tools could not reach it. The schema field is what makes the remedy reachable by the only caller there is |
-| **Deleting any one of `_rewritten_names`' three exclusions** | `test_a_name_that_was_not_split_stays_silent`, `test_a_name_that_cancels_out_of_the_result_is_judged_on_what_it_was`, `test_a_function_call_and_a_float_literal_are_not_names` | Batch 131. Each exclusion has exactly one reason: one character cannot be split, an `_ALLOWED_NAMES` entry is a binding the caller may have meant (`E` is Euler's number), and a declared name is already protected. All three scored KILLED -- but the declared-name row was EQUIVALENT until its test stopped asking `linear_algebra`, where `safe_parse` runs per CELL and a declared name always survives its own parse. Test it where the name CANCELS inside one parse (`symbolic_math.evaluate('mass*0')`) or the clause is undefended |
+| **Deleting any one of `_rewritten_names`' three exclusions** | `test_a_name_that_was_not_split_stays_silent`, `test_a_name_that_cancels_out_of_the_result_is_judged_on_what_it_was`, `test_a_function_call_and_a_float_literal_are_not_names` | Batch 131. Each exclusion has exactly one reason: one character cannot be split, an `_ALLOWED_NAMES` entry is a binding the caller may have meant (`E` is Euler's number), and a declared name is already protected. All three scored KILLED (since #457 the one-character one no longer does: the parsed source always has a Symbol of it) -- but the declared-name row was EQUIVALENT until its test stopped asking `linear_algebra`, where `safe_parse` runs per CELL and a declared name always survives its own parse. Test it where the name CANCELS inside one parse (`symbolic_math.evaluate('mass*0')`) or the clause is undefended |
 | **Citing a marathon finding id (`S06-01`, `S11-01`, ...) in a production comment** | `test_every_decision_id_cited_in_production_code_resolves` | Batch 131. `_CITATION`'s lookahead permits a following hyphen, so `S06-01` is read as the decision id `S06` and resolves nowhere -- and `S11`/`S12`/`S16` are already claimed by the record's "Rev. 1 open question" namespace, so three of the fix pass's six scopes collide with a REAL id. Cite the batch in code, per this project's existing idiom, and leave the finding ids in DEVLOG, this file and the triage index |
 | **Passing a raw `input_schema` dict to `FunctionDeclaration(parameters=...)` again** | `test_every_advertised_SCHEMA_constructs_against_the_REAL_pinned_types` | Batch 132. `types.Schema` is `extra="forbid"`, so a JSON Schema key it has no field for is a `ValidationError`, and the translation is one comprehension over every schema -- one refusal takes all 15 and NO model call on GOOGLE can be built. `probability_stats`' `Optional[dict[str, float]]` renders `additionalProperties` and is the entry that does it. The old coverage ran against the conftest's fake `genai`, which accepts anything, so the suite was green throughout |
 | **Narrowing `_reduce_for_google` until it returns less than it must** | `test_the_google_reduction_keeps_the_shape_it_is_allowed_to_keep` | Batch 132. A reduction that returned `{}` would make GOOGLE "work" by sending empty schemas, and the construct-it test alone would still pass -- scored KILLED as mutation A4. The shape test pins that an ordinary field is byte-identical, `Optional[X]` becomes X plus `nullable` with its description, and only the unrepresentable key is lost |
@@ -6372,7 +6979,7 @@ the only reason it lands now is that the review happened now.
 | **Stating the fallback's rlimits without naming the platform** | nothing -- `_unix_resource_limits()` returning None is not a number a gate can compare | Batch 142 (S02-06). It returns None on Windows, so there that route enforces NEITHER of the two numbers README named, and with S02-01 and S02-03 open it had three bounds and none of them held. The project knew -- the module docstring says Unix-only and DEVLOG 702 records the decision; the user-facing document was the one that did not. `test_every_documented_ceiling_matches_the_live_config` cannot see this class: both numbers were right, and whether a limit BINDS is outside what it asks |
 | **Removing an entry from `.github/bandit-baseline.json`** | `scripts/bandit-count-check.py`, now at full sensitivity for that file | Batch 142, ruled by the owner. Nine rows could no longer match anything (`sandbox.py` B603 7 -> 0 and B607 3 -> 1 after batch 141's annotations), which WAS the count check's blind spot: eight new subprocess findings before it fired, measured. Not a regeneration -- TECHNICAL_DEBT 22 is about re-running bandit, which rewrites every `filename` into the local path form; every kept object was carried across byte for byte, so the diff is 0 insertions and 220 deletions. ONE B607 row is kept deliberately: `Issue.__eq__` ignores the line number and the three messages are identical, so dropping all three would make the surviving live finding NEW |
 | **Adding a tracked `.py` file without checking bandit against it** | the bandit job, which was RED on this branch until batch 142 | `bandit.yml` scans `git ls-files '*.py'`, so a NEW FILE's findings are new by definition -- there is no baseline row for a file that did not exist. Batch 141 created `scripts/bandit-count-check.py`, reported "both bandit checks clean", and was wrong: the run that claim rested on cannot have included the file it had just written. Four findings, annotated per site. Rewriting the baseline's paths for a local run replaces the LEADING `./` with `.\` and nothing else -- bandit on Windows emits `.\x/y.py`, so replacing every separator makes all 127 entries miss and reports the whole baseline as new |
-| **Returning a math result larger than `config.MAX_READ_CHARS`** | `TestAMathResultIsBoundedAtTheProducer` | Batch 143 (S06-02), ruled by the owner. No math tool bounded its own output; the only ceiling was `tools/isolation.MAX_CHILD_OUTPUT_BYTES`, a 4 MB **transport** limit. Measured: a 14-symbol truth table from 27 characters of input returned 3,440,679 characters -- 860,169 proxy tokens, 49x `compaction_min_headroom_tokens` -- and `core/compaction.py` is explicit that nothing in this harness recovers from a prompt that overflows the window. The number is `config.MAX_READ_CHARS` rather than a new constant because `config.yaml` already calls it "the largest a single bounded read can return" and sizes the headroom from it; it is read at CALL time, and `test_the_ceiling_is_the_config_value_and_is_read_per_call` is what fails if it becomes a literal. REFUSE, not truncate: half a result is a wrong answer presented as an answer |
+| **Returning a math result larger than `config.MAX_TOOL_OUTPUT_CHARS`** | `TestAMathResultIsBoundedAtTheProducer` | Batch 143 (S06-02), ruled by the owner. No math tool bounded its own output; the only ceiling was `tools/isolation.MAX_CHILD_OUTPUT_BYTES`, a 4 MB **transport** limit. Measured: a 14-symbol truth table from 27 characters of input returned 3,440,679 characters -- 860,169 proxy tokens, 49x `compaction_min_headroom_tokens` -- and `core/compaction.py` is explicit that nothing in this harness recovers from a prompt that overflows the window. The number is `config.MAX_TOOL_OUTPUT_CHARS` rather than a new constant because `config.yaml` already calls it "the largest a single bounded read can return" and sizes the headroom from it; it is read at CALL time, and `test_the_ceiling_is_the_config_value_and_is_read_per_call` is what fails if it becomes a literal. REFUSE, not truncate: half a result is a wrong answer presented as an answer |
 | **Applying that cap per recursion level instead of to the finished result** | `test_the_size_is_measured_on_the_finished_structure` | Batch 143. `_rendered` exists as a separate function so `serialize` measures once, on the whole structure. 120 rows of 120 one-character cells is 57,600 characters of JSON while every inner list is 480, so a per-level check passes a result the transport would still have to carry |
 | **Enumerating a truth table before checking how many columns it has** | `test_the_rows_are_never_built` | Batch 143 (S06-02). H5's trade: refuse at the boundary rather than pay a full budget to learn the answer cannot be returned. `truth_table` materialises 2**n rows into a list where n comes from a model-supplied string, and the ceiling is on the COLUMN COUNT because that is the one math output whose size is predictable from the input. This does NOT reverse H4 -- a free-symbol count is derived from the expression and is not a parameter anyone can cap. The test patches `logic.truth_table` with a double that records and raises, because a check placed after the enumeration satisfies every other assertion in the class while still paying 1.36s and 3.4 MB for rows it throws away |
 | **Changing `_MAX_TRUTH_TABLE_SYMBOLS` without the document that states it** | `test_architecture_states_the_real_truth_table_ceiling` | Batch 143. The number lives in `logic.py` and in ARCHITECTURE's tool contracts -- shape 1, a value derived in two places, which this same surface carried twice already (S06-10's four ungated copies of a test count, S06-11's 231 against a gated 230). The gate reads both, DERIVES the row count rather than letting the prose restate it, and asserts the input bound and the output bound still agree about where the edge is |
@@ -6624,7 +7231,7 @@ the only reason it lands now is that the review happened now.
 | **Accepting an audit finding by anything but its ID, or after its version moves** | `test_an_accepted_id_is_passed_only_where_its_version_is_pinned`, `test_an_entry_no_lock_pins_any_more_is_stale_and_says_so`, `test_a_pin_is_matched_exactly` | Batch 169, the owner's call on pillow 12.3.0 under Gradio 6.30.0's `pillow<13`. A new ID for the same version still refuses. **Since batch 262 the real list is empty** (Gradio 6.32.0 allows pillow 13), so these tests drive the mechanism with entries of their own, and `test_the_accepted_list_is_triaged_not_waved_through`, `test_no_id_is_accepted_twice` and `test_no_accepted_version_is_one_the_harness_can_install` check nothing until an entry returns |
 | **A deploy that overwrites the Space's single-user switch, forces a ModelScope push, or prints a token** | `test_a_single_user_value_already_there_is_never_touched`, `test_the_push_is_never_forced`, `test_the_token_is_in_neither_a_url_nor_an_argument`, `test_a_refusal_exits_non_zero_with_the_token_redacted` | Batch 169 (HD7, HD9). The switch is declared empty for duplicates and never changed; ModelScope forbids a forced push; the git token rides in a header set through GIT_CONFIG_* |
 | **A schedule sharing a cancelling concurrency group with a push run** | `test_a_schedule_cannot_cancel_a_push_run_the_gate_waits_for` | Batch 169. Keyed on the ref alone, codeql's and pip-audit's Monday runs could cancel a push run on main, and a cancelled push run is a failed check to the gate |
-| **Moving one copyright line without the other, a year backwards, or a CR into the holder** | `TestTheRewrite`, `test_license_and_notice_carry_the_same_copyright`, `test_only_the_copyright_and_release_jobs_write` (renamed in batch 237) | Batch 169 (section 80, LY1-LY3). Both files or neither; LICENSE is CRLF in a Windows worktree and NOTICE LF, and the first run against the real files read the CR into LICENSE's holder |
+| **Moving one copyright line without the other, a year backwards, or a CR into the holder** | `TestTheRewrite`, `test_license_and_notice_carry_the_same_copyright`, `test_only_the_release_and_wiki_jobs_write_and_the_copyright_job_uses_its_key` (renamed when the yearly push moved to the deploy key, and again when wiki.yml joined it) | Batch 169 (section 80, LY1-LY3). Both files or neither; LICENSE is CRLF in a Windows worktree and NOTICE LF, and the first run against the real files read the CR into LICENSE's holder |
 | **A bridge that does not log which build it serves** | `test_main_takes_them_first_and_hands_them_to_the_bridge` | Batch 169. A private Studio answers an anonymous request with 403, so `serving build <sha>` in its log is how deploy_demo.py confirms a ModelScope deploy |
 | **Deploying while a high or critical code scanning alert is open on main, or reading an unreadable alert list as empty** | `test_an_open_high_or_critical_code_scanning_alert_refuses`, `test_alerts_that_cannot_be_read_stop_the_deploy`, `test_only_the_deploy_job_holds_a_secret_and_only_after_the_gate` | Batch 170 (HD9), the owner's choice. CodeQL on a push uploads its alerts and fails nothing, so this is the only check that sees them; both jobs that run the gate need `security-events: read`, and medium, low and quality alerts are triaged rather than gated |
 | **Writing the MCP consent store with the umask's mode** | `test_a_consent_is_writable_by_this_user_alone` | Batch 170. It decides whether a server starts without asking, like the trust store beside it, and a group-writable umask let someone else write a consent; it is 0o600 now |
@@ -6689,6 +7296,7 @@ the only reason it lands now is that the review happened now.
 | **A conversation-memory spy omitting the public thread kind** | `test_run_agent_conversation_passes_thread_id_to_memory`, `test_run_agent_conversation_without_thread_id_starts_fresh` | Batch 205, PR #268: both spies expose `kind` like real `ConversationMemory`; the chat-only mention guard remains strict |
 | **Inspecting successful askpass bookkeeping immediately after receiving a reply** | `TestTheTransport::test_it_serves_the_secret_the_prompt_asks_for` | Batch 205, PR #268: sending a reply precedes recording its logical name; inspect `served` after context exit joins the listener, without a sleep or a production ordering change |
 | **Releasing a merge from the pull request's head, or pushing it without the deploy key** | `test_it_checks_out_main_and_never_the_pull_requests_head`, `test_the_key_lives_in_the_release_environment`, `test_nothing_is_pushed_or_published_unless_armed` | Batch 237 (ROADMAP_v3 §91, A88). `pull_request_target` holds the secrets, so the head is never checked out. A `GITHUB_TOKEN` push starts no CI, so the deploy gate would wait on the release commit forever, and the tag would never start publish.yml. Without the key a run only plans |
+| **Pushing the copyright year with `GITHUB_TOKEN`, or dropping its test push** | `test_only_the_release_and_wiki_jobs_write_and_the_copyright_job_uses_its_key` | A rule on `main` that requires a check refuses that push, and can let a deploy key past but not `GITHUB_TOKEN`. The test push runs every time, because a missing key would otherwise show once a year |
 | **A merge's version that is not one part above main's base and the newest tag, or a label read as something it does not say** | `TestTheVersionAMergeGets`, `test_skip_wins_over_a_part`, `test_an_unclear_label_refuses_rather_than_guesses`, `test_a_tip_already_released_is_not_released_again` | Batch 237 (A86, A87), the owner's choices: every merged pull request, and labels per pull request. An unknown `release:*` label or two parts refuse rather than fall back to the patch |
 | **A release commit that carries more than the two version fields, or a tag that leaves before main or before the prepublish check** | `test_it_commits_the_two_fields_and_tags_that_commit`, `test_a_dirty_checkout_is_refused_before_anything_is_written`, `test_version_py_keeps_its_own_refusals`, `test_the_prepublish_check_runs_before_any_push` | Batch 237 (A86, A88). A tag on a commit main never received would release something no branch holds |
 | **An npm token back in publish.yml, an arming that is not the variable, or a runner below npm's floor** | `test_no_token_reaches_the_publish`, `test_it_is_armed_by_the_repository_variable`, `test_the_runner_meets_npms_floor` | Batch 237 (A89). npm retired token publishing for OIDC: npm 11.5.1 and Node 22.14.0 at the least, and until `NPM_TRUSTED_PUBLISHING` is `on` every run rehearses |
@@ -6810,6 +7418,65 @@ the only reason it lands now is that the review happened now.
 | **`PipelineRun.confidence_weights`** | `test_the_run_keeps_the_weights_it_was_scored_with` | Batch 285 (AD1). Set where the pipeline resolves `effective_confidence`; a test patching that function sees its return value kept on the run |
 | ~~`test_critic_routing_sends_3a_3b_6c_to_critic_model`~~ | `test_critic_routing_sends_3a_3b_6b_to_critic_model` | Batch 285. Renamed for the passes it asserts: the critic runs 3a, 3b and 6b, and 6c makes no model call |
 | **The fake `models` endpoint records its options** | `test_a_window_retrieve`, `test_an_anthropic_effort_retrieve` | Batch 284 (MW2). `retrieve` and `list` take `**options` and `get` takes `config`; each call appends `(method, options)` to `.options` |
+| **`SHIPPED_TOOL_PERMISSIONS` or `SHIPPED_TOOL_APPROVALS` drifting from `config.yaml`** | `test_shipped_tool_permissions_match_config_yaml`, `test_shipped_tool_approvals_match_config_yaml` | Batch 348 (ROADMAP_v3 §109, LC1). `core/doctor.py` compares live tool permissions and approvals against shipped defaults; update `_SHIPPED_DISABLED_TOOLS` / `_SHIPPED_APPROVED_TOOLS` in `config_schema.py` whenever `config.yaml`'s shipped tool tables change |
+| **`/doctor` added to `core/commands.py` (sorts before `/effort`)** | `TestTheWindowSlidesOverTheMatches` in `tests/test_tui.py` | Batch 348 (ROADMAP_v3 §109, LC1). Bare-slash panel tests walk by ordinal, so inserting `/doctor` before `/effort` shifted the window step count by one (`10 -> 11` downs, `9 -> 10` ups) |
+| **`--doctor` added to `main.build_parser()`** | `test_every_flag_has_exactly_one_answer` and `test_the_tui_path_leaves_the_provider_check_to_the_app` in `tests/test_cli.py`, `TestDoctorCli` in `tests/test_doctor.py` | Batch 348 (ROADMAP_v3 §109, LC1/LC6). Placed in `_DATA_COMMANDS` (refused under `--tui` naming `/doctor`); `test_cli.py`'s `startup` fixture stubs `run_doctor_command`. Both `main.run_chat` and `tui.app.run` / `VenastineApp.__init__` gain optional `provider_origin`, `model_origin` and `effort_origin` kwargs (`""` / `None` defaults) so launch provenance travels from `main()` |
+| **195 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 350 (ROADMAP_v3 §104, OC2): `research_claims_per_call` |
+| **A JSON pass over more claims than `research_claims_per_call` makes one call per batch** | `tests/test_claim_batches.py` | Batch 350 (OC2). Passes 3a, 3b, 4, 6a and 6b, at 20 shipped. A test that scripts ONE answer for a pass over more than 20 claims sets `config.RESEARCH_CLAIMS_PER_CALL` to 0, or answers for the claims each call names (`asked()` in that file reads them from the input) |
+| **A stand-in resume point answers `answered` and `pending_batch`** | `TestResumingAScout`, `TestOncePerPoint` and `TestTheWiring` in `test_wanted_sources.py` | Batch 350 (OC11). A `MagicMock` point returns a truthy mock for both, which unpacks to nothing; set `answered.return_value = ([], 0)` and `pending_batch.return_value = None` beside `take_thread.return_value = None` |
+| **The resume point is version 2 and carries `in_progress`** | `TestTheResumePoint` in `test_claim_batches.py` | Batch 350 (OC11). A test comparing a whole `snapshot()` sees the new key, `None` outside a batched pass; a point built by hand with version 1 is still read, and the refusal names "versions 1 and 2" |
+| **A reply that spent the ceiling with no text raises `CutOffAnswer`** | `test_the_cut_with_no_text_is_a_cut_off_answer` | Batch 350 (OC2). Still a `ValueError` with the same words; only a test asserting the exact class sees the subclass |
+| **A batched pass's thread entries carry `claims`, and a half's `halved`** | `test_a_batch_s_thread_names_its_claims`, `test_the_halves_answer_and_the_run_ends_as_an_uncut_one` | Batch 350 (OC11). Only when the pass was batched or halved; within the limit an entry is `{pass, thread_id}` as before, which `TestWithinTheLimitNothingChanges` holds |
+| **`_run_pass_with_json_retry(..., cut_is_handled=False)`** | the cut tests in `test_claim_batches.py` | Batch 350 (OC2). True only from `batched` for a batch it will halve: the `CutOffAnswer` still propagates, with no `pass_failed` event and a pass line saying it `was cut off` |
+| **201 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 351 (ROADMAP_v3 §112, LG1, LG9): the four `lineage_*` keys, and `citations` in each tool table |
+| **33 registered tools: `citations` is in both tool tables** | `test_the_tools_are_expanded_AND_listed`, `test_the_authority_rows_are_the_authority_keys` (62 leaves), `test_a_table_is_found_and_explained` ("33 tools"), `test_architecture_states_the_real_registry_counts` (16 of 33 advertised, 14 headless), `test_shipped_tool_permissions_match_config_yaml` | Batch 351 (LG1). Shipped on and ungated, like `arxiv_search`. A test document built by hand needs `citations` in both tables, or validation names the missing key |
+| **`resume.STAGES_BEFORE_LOOP` has `Lineage` between Pass 1 and Pass 2, and `snapshot()` carries `lineage`** | `test_lineage_is_between_pass_1_and_pass_2`, `test_the_record_is_saved_and_restored`, `test_a_point_an_older_build_saved_has_none` | Batch 351 (LG5, LG7). A test that indexes the stage list sees every later stage one further on; a test comparing a whole `snapshot()` sees the new key, `{}` unless the stage ran. A point without it is read as `{}`, so the stage is not run again on resume |
+| **With `scholar_lookup` on, a run asks OpenAlex for lists after Pass 1** | `test_after_pass_1_while_the_lookup_is_on`, `test_nothing_while_the_lookup_is_off`, `test_a_resume_past_it_asks_openalex_nothing` | Batch 351 (LG6). The stage goes through the run's own `ScholarLookup`, so a stand-in `fetch` that counts requests, or refuses a path it does not know, sees `works/{id}` and `works?filter=cites:...` too. It emits a `Lineage` stage event and may end the report with `lineage.HEADING` |
+| **203 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 355 (ROADMAP_v3 §112, LG14): `lineage_group_min_share` and `lineage_group_min_works` |
+| **`lineage.build` takes `group_min_share` and `group_min_works`, and its record is version 2 with `literatures`** | `_build` in `test_lineage.py`, `test_the_caps_come_from_config` | Batch 355 (LG11, LG14). Both are required keywords. A test comparing `record["caps"]` whole sees three more entries, `group_min_surroundings` among them; `literatures` is `None` for a run with no seed |
+| **`literatures` has `bridges`, and the caps have `group_min_side`** | `test_the_caps_come_from_config`, `test_the_stage_records_it_and_asks_nothing_for_it` | Batch 356 (ROADMAP_v3 §112, LG15). A test comparing `record["caps"]` or `record["literatures"]` whole sees them. One group that hangs on a work no longer reads `one connected literature**` in the report, and its trace line does not end at `literature.` |
+| **`lineage.section` is two sections, and is written whenever a run had a seed** | `test_the_section`, `test_it_comes_before_what_the_field_cites`, `test_one_says_what_it_cannot_show` | Batch 355 (LG13). It opens with `LITERATURE_HEADING`; `field_section` is what `section` used to be. A run with `scholar_lookup` on and one known paper now has a section where an empty field list had none |
+| **204 settable scalars** | `test_setting_every_leaf_to_its_own_value_changes_nothing`, `test_the_documented_settable_scalar_count_is_the_one_the_test_walks` | Batch 357 (ROADMAP_v3 §112, LG18): `lineage_nearby_groups` |
+| **`lineage.build` takes `nearby_groups`, and its record is version 3 with `nearby`** | `_build` in `test_lineage.py`, `test_the_caps_come_from_config`, `test_the_run_settings_record_the_caps` | Batch 357 (LG16, LG18, LG20). A required keyword. A test comparing `record["caps"]` whole sees five more entries, all named `nearby_*`; `nearby` is `None` for a run with no seed or with the key at 0 |
+| **The Lineage stage asks for the references with `SEED_SELECT`, and `SEED_SELECT` and `REFS_SELECT` name `primary_topic`** | `_World` in `test_lineage.py`, `test_it_takes_no_request_of_its_own` | Batch 357 (LG16, LG17). The requests are the same in number and order. A stand-in OpenAlex should answer only the fields `select` names, as `_World` now does, or it hides a field the code forgot to ask for. The `citations` tool asks for its paper with `SEED_SELECT` too |
+| **`lineage.section` is three sections, and `lineage.HEADINGS` names them** | `TestTheLinesInTheReport`, `test_it_sits_between_the_other_two`, `test_no_lineage_section_can_be_missed` | Batch 357 (LG18). `Lines of work around these sources` comes between the other two. `study_grading.APPENDED_HEADINGS` includes all three, so `blind()` cuts a report at the first of them |
+| **A small PDF that unpacks to a large one is refused, or read in proportion** | `TestAPdfTakesMemoryInProportion` | Batch 360 (ROADMAP_v3 §92, PT4): pypdf 7.4.2. Both tests fail on 6.21.4 and one on 7.3.1, so a pin moved back shows there. They bound the peak `tracemalloc` sees at 8 times the unpacked size; 7.4.2 takes 3.4 and 6.21.4 took 24 |
+| **14287 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 2 batch 360 adds to `test_page_text.py` |
+| **What a default research run sends, or how it scores** | `test_a_default_run_is_what_was_recorded` | Batch 375 (ROADMAP_v3 §115, ME4). The failure names the parts that moved. Meant: a `docs/changes/` entry and `scripts/change_ledger.py ship`, with evidence or the owner's exception. Not meant: a side effect to undo. Never edit the recorded value |
+| **A new key in `run_settings.capture`'s limits or source policy** | `test_a_default_run_is_what_was_recorded`, `test_every_setting_a_run_records_is_a_part_or_is_said_not_to_be` | Batch 375 (ME16). It is a part unless `NOT_A_PART` in `test_shipped_run.py` names it, with why at the top of that set |
+| **A file in `docs/changes/` that is not a `<slug>.jsonl` entry** | `test_the_repository_ledger_is_valid` | Batch 375 (ME15). Every file there is read as one, so a note about the folder goes in `docs/CONTRIBUTING.md` |
+| **14914 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 112 batch 375 adds, in `test_change_ledger.py` and `test_shipped_run.py` |
+| **A `measured` line of kind `study` says `graded_by`, and no other kind may** | `test_a_study_says_who_graded_it`, `test_nothing_but_a_study_says_who_graded_it`, `test_the_repository_ledger_is_valid` | Batch 376 (ROADMAP_v3 §115, ME22). `person`, `model` or `both`. A `shipped` line behind a study needs one above it that a person graded some of |
+| **`study.ACTIONS` has `judge`, and `study.SENDS` names the two that make model calls** | `test_what_it_cannot_be_given_with`, `test_what_makes_model_calls_is_not_done_as_the_records_reading` | Batch 376 (ME18). A shell that asks `== "run"` sends `judge` to `study.act`, which refuses it |
+| **`_study_arguments` returns three things, and `_start_study` takes an action and `held_out`** | `TestTheTui` in `test_study.py` | Batch 376 (ME21). The third is `--sample`: `None` when it is not given, and 0, which is refused, when it is not a whole number |
+| **A study's record has `judged`** | `test_a_record_from_before_there_was_a_judge_is_read` | Batch 376 (ME20). A record without it is read as having none, and `STATE_VERSION` is still 1, because an older harness keeps a key it does not know |
+| **`study.save_part` for an action that takes long, `save_state` for one that does not** | `test_a_packet_made_meanwhile_is_kept`, `test_a_packet_made_while_it_grades_is_kept` | Batch 376 (ME20). `run` saves its `cells` and `judge` its `judged` over the record as it is then. Saving all of the record they began with drops a packet made in the meantime, and its key is nowhere else |
+| **`pass_prompt` takes `context`** | `test_it_has_no_tools_and_is_told_of_none` | Batch 376 (ME19). `stream_deep_research_mode` passes one on only when it was given one, so a stand-in for `pass_prompt` sees the arguments it always did |
+| **15080 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 166 batch 376 adds, in `test_study_judge.py`, `test_study.py`, `test_change_ledger.py` and `test_cli.py` |
+| **`start_subagent`'s `run` may return a `SubagentAnswer`** | `TestAChildThatDidNotFinishSaysSo` in `test_background_subagents.py` | The audit before 0.4.0. A plain string is still a finished answer. A stand-in response with a `stop_reason` other than `complete` puts `stopped_early` in the spawn's result, so a test comparing the whole result sees one more key |
+| **A summary is asked for at no more than half of `max_tokens`** | `TestASummaryTheOutputCeilingEnded` in `test_compaction.py` | The same. A test that sets a small `MAX_TOKENS` sees a smaller target. A stand-in compactor whose `stop_reason` is `max_tokens` is asked again, or its text is stored with `CUT_SUMMARY_NOTICE` |
+| **An Anthropic refusal that says a block is "bound to a different conversation" is sent once more** | `tests/test_edited_history.py` | The same. A mocked client that raises those words sees a second request, with `block_binding` and an `anthropic-beta` header |
+| **Pass 6b's prompt shows `support`** | `test_the_recheck_shows_every_source_field_the_first_grounding_does`, `test_the_pass_prompt_is_byte_identical` | The same, on the owner's exception (`docs/changes/recheck-support-example.jsonl`). A field added to Pass 3a's example source goes in 6b's too |
+| **15561 tests** | the documented-count checks, `test_the_tree_states_a_correct_count_for_every_collected_test_file` | The 65 these five fixes add |
+| **The four `_run_*` routes in `security/sandbox.py` return a one-shot's output whole; `run_sandboxed` cleans and cuts it** | `TestOutputPastTheBoundSaysSo`, `TestTheCutItself` in `test_shell.py` | `docs/devlog/YahyaHammad/say-when-output-is-cut.md`. A new route goes through `_bounded`, and into `RUNNERS` in that class. A test comparing long output whole sees the start, a line saying what was cut, and the end |
+| **Settings have new names, and a tool has one word in `tools`** | `test_settings_moves.py`, `test_config_presets.py`, `test_config_edit.py` | ROADMAP_v4 §177. `config.NAME` is the old constant still: `config_schema.constant_names` maps a key to the ones it sets. A test that writes `config.yaml` uses the new names. A posture test still sets `allow_host_backend` and `auto_approve_host_commands`, which `host_commands` answers for |
+| **A new `config.yaml` key** | `test_the_catalog_and_the_schema_and_the_file_are_one_list` in `test_settings_list.py` | The same (CV1). It needs a group, a level and a summary in `config_catalog.py`, in the file's order, beside its field and its entry in `CONFIG_ARCHITECTURE.md` |
+| **A key that changes its name** | `test_no_new_name_is_an_old_one_and_every_target_exists` | The same (CV22). A row in `config_moves.py`, or every edited install loses the value at the update |
+| **An everyday or security key that is new, or whose default moves** | `TestWhatAnUpdateBrought` in `test_setup.py` | ROADMAP_v4 §178 (GI3). It opens a menu for every user at their next launch. An advanced one is a line in the launch report |
+| **An unhandled exception while the setup is open closes the setup, not the app** | `test_a_failure_inside_gives_the_app_back` | The same (GI5). `VenastineApp._setup_failed`, from the one `_handle_exception`. With no setup open nothing changed |
+| **`run_tui` can be given `setup=`** | `TestEveryFlagReachesTheTuiOrIsRefused` | The same (GI2). Passed only when there is something to open, so a stand-in with today's arguments still works |
+| **A figure about a model or a website moves** | `test_context_window.py`, `test_scholar.py` | The same (CV7). It is in `facts.yaml` |
+| **`config_edit.clear_retired` and `config_schema.RETIRED_KEYS` are gone** | `TestTheRetiredKeysInConfig` in `test_ssh_targets.py` | The same. `drop_retired` takes the lines out, and `config_moves.RETIRED_SSH` names them |
+
+---
+
+## README's pipeline diagram
+
+| Change | Test | Fix |
+|---|---|---|
+| Edit `docs/assets/research-mode-birds-eye.mermaid` without README's copy, or the other way round | `test_readme_pipeline_diagram_is_the_asset_file` | Make README's `mermaid` block the file's text exactly: the file is the source |
+
+---
 
 ## The benchmark runner (ROADMAP_v4 §167, batch set at merge)
 

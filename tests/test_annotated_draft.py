@@ -22,6 +22,7 @@ from core.reasoning.annotated_draft import (
     FILENAME,
     LINK_LINE,
     SYNTHESIS_FILENAME,
+    outline,
     render,
     shown_report,
 )
@@ -119,6 +120,32 @@ class TestPlacement:
         out = _body(render(_run(draft, [_claim("c001", span)])))
         assert out == ("Step two runs fast. Step one runs first, then step "
                        "two runs fast. `c001 HIGH` End.")
+
+    def test_a_later_fragment_only_earlier_in_the_draft_is_skipped(self):
+        draft = ("# Section 1\n\nStep two runs fast.\n\n# Section 2\n\n"
+                 "Step one runs first, then it stops.")
+        span = "Step one runs first ... step two runs fast"
+        out = _body(render(_run(draft, [_claim("c001", span)])))
+        assert out.index("# Section 2") < out.index("`c001 HIGH`")
+        assert out.index("Step one runs first") < out.index("`c001 HIGH`")
+
+    def test_an_out_of_order_ellipsis_claim_still_places(self):
+        draft = ("Step one runs first, then step two runs fast. "
+                 "Later, the closing claim is made here.")
+        span = "Step one runs first ... step two runs fast"
+        claims = [_claim("c001", "the closing claim is made here"),
+                  _claim("c002", span)]
+        out = _body(render(_run(draft, claims)))
+        assert out == ("Step one runs first, then step two runs fast. "
+                       "`c002 HIGH` Later, the closing claim is made "
+                       "here. `c001 HIGH`")
+        placed = annotated_draft._Draft(draft).place(
+            span, draft.index("the closing claim is made here"))
+        assert placed is not None
+        start, end = placed
+        assert start <= end
+        assert draft[start:end] == ("Step one runs first, then step two "
+                                    "runs fast")
 
     def test_one_fragment_that_places_is_enough(self):
         draft = "The museum keeps the original wooden frame inside it."
@@ -431,6 +458,77 @@ class TestEnsemble:
         text = render(run)
         assert "## Candidate" not in text
         assert "asserted by candidates" not in text
+
+
+# ===========================================================================
+# ---- The outline final synthesis can be given (AD3; §115, ME10) -------------
+# ===========================================================================
+
+class TestTheOutline:
+
+    DRAFT = ("An opening line.\n\n# The setup\n\nWater boils at 100 C.\n\n"
+             "**What follows from it**\n\nSo altitude matters. Pressure drops "
+             "as you climb.\n\n## An empty part\n")
+
+    def _outline(self, draft, *spans):
+        claims = [_claim(f"c{n}", span) for n, span in enumerate(spans, 1)]
+        return outline(_run(draft, claims))
+
+    def test_each_heading_holds_the_claims_made_under_it_in_draft_order(self):
+        text, headings, placed = self._outline(
+            self.DRAFT, "Pressure drops as you climb.", "Water boils at 100 C.",
+            "So altitude matters.")
+        assert text == ("# The setup\nClaims: c2\n\n"
+                        "**What follows from it**\nClaims: c3, c1\n\n"
+                        "## An empty part\nClaims: none")
+        assert (headings, placed) == (3, 3)
+
+    def test_a_claim_before_the_first_heading_and_one_not_placed(self):
+        text, _, placed = self._outline(
+            self.DRAFT, "An opening line.", "Nothing here says this at all.")
+        assert text.startswith("Before the first heading: c1\n\n# The setup")
+        assert text.endswith("Not placed in the draft: c2")
+        assert placed == 1
+
+    def test_a_draft_with_no_heading_gives_the_order_of_its_claims(self):
+        text, headings, placed = self._outline("One. Two is here. Three.",
+                                               "Three.", "Two is here.")
+        assert text == ("The draft has no headings. Its claims, in the order "
+                        "it makes them: c2, c1")
+        assert (headings, placed) == (0, 2)
+
+    @pytest.mark.parametrize("line", [
+        "**bold** then prose", "#no space", "    # indented code",
+        "* **a list item**", "**two** and **more**"])
+    def test_a_line_that_is_not_a_heading(self, line):
+        assert self._outline(f"First.\n\n{line}\n\nLast.", "Last.")[1] == 0
+
+    def test_a_heading_inside_a_code_block_is_not_one(self):
+        draft = "# Real\n\n```sh\n# a comment\nls\n```\n\nLast."
+        text, headings, _ = self._outline(draft, "Last.")
+        assert headings == 1 and "a comment" not in text
+
+    def test_every_candidate_has_its_own(self):
+        run = _run("", [_claim("c1", "Shared.", asserted_by_candidates=[1, 2]),
+                        _claim("c2", "Only two.", asserted_by_candidates=[2])])
+        run.candidates = [
+            {"candidate": 1, "provider_name": "P1", "model": "m1",
+             "text": "# First\n\nShared. Only two."},
+            {"candidate": 2, "provider_name": "P2", "model": "m2",
+             "text": "Shared.\n\n# Second\n\nOnly two."}]
+        text, headings, placed = outline(run)
+        assert text == ("Candidate 1:\n\n# First\nClaims: c1\n\n"
+                        "Candidate 2:\n\nBefore the first heading: c1\n\n"
+                        "# Second\nClaims: c2")
+        assert (headings, placed) == (2, 2)
+        assert "P1" not in text and "m2" not in text
+
+    def test_a_run_with_no_draft_and_no_claims(self):
+        assert outline(_run("", []))[1:] == (0, 0)
+
+    def test_a_long_heading_is_cut(self):
+        text, _, _ = self._outline("# " + "word " * 100 + "\n\nLast.", "Last.")
+        assert len(text.splitlines()[0]) <= 200
 
 
 # ===========================================================================

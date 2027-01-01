@@ -18,8 +18,10 @@ path). One more test created the real `mcp.json`. What is pinned here:
   * `no_name_lookups` refuses and names a lookup, and lets through what
     needs no DNS server; `public_dns` answers names and still parses
     numbers;
-  * both guards FAIL the test that crosses them, end to end, in a child
-    pytest over `tests/_suite_guard_probe.py`.
+  * every guard FAILS the test that crosses it, end to end, in a child
+    pytest over `tests/_suite_guard_probe.py`. The third is
+    `sessions_end_with_their_test`, which ends the shell sessions a test
+    left running and names one that will not end.
 """
 
 import os
@@ -161,7 +163,7 @@ class TestTheNameGuard:
 
 
 # ---------------------------------------------------------------------------
-# ---- Both guards fail the test that crosses them -------------------------
+# ---- Every guard fails the test that crosses it --------------------------
 # ---------------------------------------------------------------------------
 
 def test_each_guard_fails_exactly_the_test_that_crossed_it():
@@ -177,7 +179,7 @@ def test_each_guard_fails_exactly_the_test_that_crossed_it():
     out = proc.stdout + proc.stderr
     assert proc.returncode == 1, out
     # A test whose body passed and whose teardown failed counts in both.
-    assert re.search(r"\b3 passed\b.*\b3 errors\b", out), out
+    assert re.search(r"\b5 passed\b.*\b4 errors\b", out), out
 
     assert "ERROR at teardown of test_looks_up_a_name" in out, out
     assert ("tests/_suite_guard_probe.py::test_looks_up_a_name looked up "
@@ -195,3 +197,10 @@ def test_each_guard_fails_exactly_the_test_that_crossed_it():
     assert "ERROR at setup of TestAWiderFixture.test_after_the_wider_fixture" in out, out
     assert "between tests, before tests/_suite_guard_probe.py::" \
            "TestAWiderFixture::test_after_the_wider_fixture ran" in out, out
+
+    assert ("PASSED tests/_suite_guard_probe.py::"
+            "test_leaves_a_session_that_ends_when_killed") in out, out
+    assert "ERROR at teardown of test_leaves_a_session_that_ends" not in out, out
+    assert "ERROR at teardown of test_leaves_a_session_that_does_not" in out, out
+    assert ("tests/_suite_guard_probe.py::test_leaves_a_session_that_does_not "
+            "left ['shell-session-s1'") in out, out

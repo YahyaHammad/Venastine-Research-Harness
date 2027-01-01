@@ -38,30 +38,40 @@ from pathlib import Path
 #: The keys the posture sets, in the address space `/config` uses, and
 #: their values. The permissive preset's tools, plus what lets them run
 #: with nobody to ask: `never`, and the host fallback, which IS the task
-#: container (there is no Docker inside it to sandbox further).
+#: container (there is no Docker inside it to sandbox further). The
+#: fallback runs a command only where host_commands lets it, and under
+#: `never` only `allowed` does, since nothing can ask. The host's own
+#: environment and limits (host_inherit_environment, host_no_limits) are
+#: left as shipped: a command there gets neither.
 POSTURE = {
     "shell_approval_mode": "never",
-    "allow_insecure_sandbox_fallback": True,
-    "auto_approve_sandbox_fallback": True,
+    "host_fallback": True,
+    "host_commands": "allowed",
     "allow_git_writes": True,
     # Both answers are `ask` or `refuse`; with nobody to ask, refuse.
     "file_link_escape": "refuse",
     "file_hook_write": "refuse",
-    "tool_permissions.read": True,
-    "tool_permissions.view_image": True,
-    "tool_permissions.write": True,
-    "tool_permissions.edit": True,
-    "tool_permissions.shell": True,
-    "tool_permissions.shell_background": True,
-    "tool_permissions.shell_monitor": True,
-    "tool_permissions.shell_interactive": True,
-    "tool_permissions.shell_input": True,
+    "tools.read": "allowed",
+    "tools.view_image": "allowed",
+    "tools.write": "allowed",
+    "tools.edit": "allowed",
+    "tools.shell": "allowed",
+    "tools.shell_background": "allowed",
+    "tools.shell_monitor": "allowed",
+    "tools.shell_interactive": "allowed",
+    "tools.shell_input": "allowed",
 }
 
-#: Every tool approval is turned off as well: a tool that asks, in a run
-#: with no terminal, is refused, and a refusal nobody chose would be
-#: scored as the harness's failure.
-ALL_APPROVALS_OFF = "tool_approvals"
+#: Every tool left at `ask` is allowed as well: a tool set to ask is not
+#: offered where nothing can ask, and a tool nobody chose to withhold would
+#: be scored as the harness's failure. A tool the file ships `disabled`
+#: that the posture does not name stays disabled.
+TOOLS = "tools"
+ASK, ALLOWED = "ask", "allowed"
+
+#: The config keys the two run options write.
+SHELL_TIMEOUT_KEY = "shell_timeout_s"
+STEP_CAP_KEY = "max_steps"
 
 #: Where, under the home folder, the adapter unpacks the copy and keeps
 #: the run's state (agent.py's SRC_DIR and STATE_DIR). The script acts on
@@ -109,12 +119,13 @@ def apply_posture(text: str, *, shell_timeout: int | None = None,
     doc = yaml.load(text)
     for dotted, value in POSTURE.items():
         _set(doc, dotted, value)
-    for name in list(doc[ALL_APPROVALS_OFF]):
-        doc[ALL_APPROVALS_OFF][name] = False
+    for name, value in list(doc[TOOLS].items()):
+        if value == ASK:
+            doc[TOOLS][name] = ALLOWED
     if shell_timeout is not None:
-        _set(doc, "sandbox_timeout_seconds", int(shell_timeout))
+        _set(doc, SHELL_TIMEOUT_KEY, int(shell_timeout))
     if max_iterations is not None:
-        _set(doc, "max_iterations", int(max_iterations))
+        _set(doc, STEP_CAP_KEY, int(max_iterations))
     out = io.StringIO()
     yaml.dump(doc, out)
     return out.getvalue()
@@ -130,9 +141,9 @@ def check_posture(text: str) -> list:
             node = node.get(part) if hasattr(node, "get") else None
         if node != value:
             wrong.append(dotted)
-    for name, value in doc[ALL_APPROVALS_OFF].items():
-        if value is not False:
-            wrong.append(f"{ALL_APPROVALS_OFF}.{name}")
+    for name, value in doc[TOOLS].items():
+        if value == ASK:
+            wrong.append(f"{TOOLS}.{name}")
     return wrong
 
 

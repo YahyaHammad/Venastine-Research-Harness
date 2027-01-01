@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Optional
 
 import config_schema
-from security import posture
+from security import posture, sandbox
 
 
 def _hardened_says() -> str:
@@ -35,13 +35,14 @@ def _hardened_says() -> str:
     preset, never a copy of them."""
     values = config_schema.PRESETS["hardened"]
     return (
-        "every shell command asks first, and so does every write and edit; "
+        "every shell command asks first; write and edit stay off until you "
+        "set them, and `ask` keeps a question before each one; "
         "container commands run as you rather than root, with no "
         "capabilities and the image read-only, so chown, changing a file an "
         "earlier root command made, and installing into the image fail (a "
         "venv in the workspace or /tmp works); a command is stopped once it "
-        f"has used {values['sandbox_max_disk_growth_mb']:,} MB of disk, and "
-        f"no file it writes may pass {values['sandbox_max_file_mb']:,} MB; "
+        f"has used {values['shell_max_disk_growth_mb']:,} MB of disk, and "
+        f"no file it writes may pass {values['shell_max_file_mb']:,} MB; "
         "a file path a link leads out of the workspace is refused, and every "
         "file prompt about a path outside it carries a warning; and a write "
         "or an edit to a file git runs at a commit is refused")
@@ -111,10 +112,10 @@ _SIGNATURES = (
      ("container",),
      "root in the container has no capabilities, so chown fails, and on a "
      "Linux host so does changing a file you own"),
-    ("sandbox_max_file_mb", ("file size limit exceeded",),
+    ("shell_max_file_mb", ("file size limit exceeded",),
      ("container", "host"),
      "no file a command writes may grow past {value:,} MB"),
-    ("sandbox_max_disk_growth_mb", ("sandbox_max_disk_growth_mb",),
+    ("shell_max_disk_growth_mb", ("shell_max_disk_growth_mb",),
      ("container", "host", "wsl"),
      "a command is stopped once it has used {value:,} MB of disk"),
 )
@@ -124,8 +125,8 @@ _RELAXED = {
     "sandbox_read_only_root": "false",
     "sandbox_run_as_user": "false",
     "sandbox_drop_capabilities": "false",
-    "sandbox_max_file_mb": "0",
-    "sandbox_max_disk_growth_mb": "0",
+    "shell_max_file_mb": "0",
+    "shell_max_disk_growth_mb": "0",
 }
 
 
@@ -138,8 +139,8 @@ def _value(key: str):
         "sandbox_read_only_root": hardening.read_only_root,
         "sandbox_run_as_user": hardening.run_as_user,
         "sandbox_drop_capabilities": hardening.drop_capabilities,
-        "sandbox_max_file_mb": bounds.max_file_mb,
-        "sandbox_max_disk_growth_mb": bounds.max_growth_mb,
+        "shell_max_file_mb": bounds.max_file_mb,
+        "shell_max_disk_growth_mb": bounds.max_growth_mb,
     }[key]
 
 
@@ -164,6 +165,9 @@ def failure_hints(output: str, ran_on: str) -> list:
     hints = []
     for key, phrases, where, does in _SIGNATURES:
         if ran_on not in where:
+            continue
+        if (key == "shell_max_file_mb" and ran_on == "host"
+                and sandbox.fallback_limits_disabled_reason() is not None):
             continue
         if not any(phrase in text for phrase in phrases):
             continue

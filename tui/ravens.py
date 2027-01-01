@@ -99,6 +99,7 @@ WORKING = RavenState(
 TOOL_STATES = {
     "web_search": SEARCHING,
     "arxiv_search": SEARCHING,
+    "citations": SEARCHING,
     "fetch_url": SEARCHING,
     "read": READING,
     "load_skill": READING,

@@ -586,8 +586,10 @@ class TestThinkingIsCapturedAndKeptOutOfTheAnswer:
 
         tokens = list(call_model_stream(client, "DEEPSEEK", "m", [], "sys", []))
 
-        assert [t.thinking_delta for t in tokens
-                if t.thinking_delta is not None] == ["why"]
+        # When one delta carries both, the answer must follow the last
+        # reasoning fragment or the transcript opens a second span (#372).
+        assert [(t.thinking_delta, t.text_delta) for t in tokens[:-1]] == [
+            ("why", None), (None, "A")]
         assert tokens[-1].final_response.text == "A"
 
     def test_openai_reasoning_never_joins_the_answer_text(self, monkeypatch):

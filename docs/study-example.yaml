@@ -8,7 +8,9 @@ name: example-study
 
 # The arms each case runs under. Leave this out for pipeline and agent;
 # agent-pushed is the baseline that is asked to check and improve its
-# answer until its budget is spent.
+# answer until its budget is spent, each without-... arm is the pipeline
+# with one pass removed, and each with-... arm is the pipeline with one
+# proposed change added (docs/STUDIES.md lists them).
 arms: [pipeline, agent]
 
 # The grader's questions. Leave this out for the four in docs/STUDIES.md.
@@ -21,6 +23,15 @@ arms: [pipeline, agent]
 #   - id: overreach
 #     question: Does it claim more than its evidence supports?
 #     scale: ["no", "yes"]
+
+# A model to grade the answers too, beside a person: --study judge. It may
+# not have written any answer it grades, so name one that is none of your
+# runs' models.
+#
+# judge:
+#   provider: PROVIDER
+#   model: MODEL
+#   effort: high
 
 cases:
   - id: roofs-vs-trees

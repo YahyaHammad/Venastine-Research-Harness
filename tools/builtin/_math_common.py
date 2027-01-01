@@ -108,7 +108,7 @@ class MathResultTooLarge(MathParseError):
 
     Two causes, one message family, because the model's remedy is the same
     for both: CPython caps `int -> str` at 4,300 digits, and a math result
-    is bounded at `config.MAX_READ_CHARS`. See `serialize`.
+    is bounded at `config.MAX_TOOL_OUTPUT_CHARS`. See `serialize`.
     """
 
 
@@ -460,7 +460,10 @@ def _reject_escaped_value(value: Any, _depth: int = 0) -> None:
 _NAME_TOKEN = re.compile(r"(?<![\w.])[A-Za-z_][A-Za-z0-9_]*")
 
 
-def _rewritten_names(expr_str: str, result: Any, local_dict: dict) -> set:
+_EMITTED_SYMBOL = re.compile(r"Symbol\s*\(\s*['\"]([^'\"]+)['\"]")
+
+
+def _rewritten_names(expr_str: str, code: str, local_dict: dict) -> set:
     """The multi-character names the caller wrote that did NOT survive the
     parse as themselves.
 
@@ -470,13 +473,13 @@ def _rewritten_names(expr_str: str, result: Any, local_dict: dict) -> set:
     `determinant([[mass,0],[0,mass]])` then answers `a**2*m**2*s**4` as a
     successful result naming a quantity nobody asked about (batch 131).
 
-    Decided by comparing what was written against what came back rather than
-    by reimplementing SymPy's `_token_splittable`: whatever that predicate
-    does with a given spelling, a name is reported here exactly when it is
-    not among the result's free symbols. Three exclusions, each for its own
-    reason:
+    Decided by comparing what was written against `code`, the source SymPy
+    wrote for it, rather than by reimplementing SymPy's `_token_splittable`:
+    whatever that predicate does with a given spelling, a name is reported
+    here exactly when `code` makes no Symbol of it. Three exclusions, each
+    for its own reason:
 
-      * a ONE-character name cannot be split, so it is never interesting;
+      * a ONE-character name cannot be split, so it is not looked up;
       * a name in `_ALLOWED_NAMES` is a SymPy binding the caller may well
         have meant -- `E` is Euler's number and `sin` is a function, and
         deciding that those were mistakes is not this function's business
@@ -484,17 +487,16 @@ def _rewritten_names(expr_str: str, result: Any, local_dict: dict) -> set:
       * a DECLARED name is in `local_dict` and therefore already protected,
         which is the whole point of declaring it.
     """
-    try:
-        survived = {str(s) for s in result.free_symbols}
-    except AttributeError:
-        # A plain bool/int/str result has no free symbols; nothing survived,
-        # which is the right answer for a name that should have.
-        survived = set()
+    # Judged on the source SymPy was given, not on the result: a name that
+    # was kept whole is emitted as Symbol('name') before evaluation, and it
+    # stays emitted whether it cancels, is bound by Sum/integrate, or is
+    # consumed by Eq (issue #422). A split name emits only its letters.
+    emitted = set(_EMITTED_SYMBOL.findall(code))
     found = set()
     for token in _NAME_TOKEN.findall(expr_str):
         if len(token) < 2 or token in _ALLOWED_NAMES or token in local_dict:
             continue
-        if token not in survived:
+        if token not in emitted:
             found.add(token)
     return found
 
@@ -610,7 +612,7 @@ def safe_parse(expr_str: str, symbols: Optional[list[str]] = None,
         result = eval_expr(code, local_dict, _SAFE_GLOBALS)
         _reject_escaped_value(result)
         if rewritten is not None:
-            rewritten.update(_rewritten_names(expr_str, result, local_dict))
+            rewritten.update(_rewritten_names(expr_str, code, local_dict))
         return result
     except MathParseError:
         # A refusal from _validate_ast already says which name or node was
@@ -657,7 +659,7 @@ def serialize(value: Any, what: str = "") -> Any:
     this harness recovers from a prompt that overflows the window. A
     result 49x `compaction_min_headroom_tokens` cannot be contained by it.
 
-    `config.MAX_READ_CHARS` rather than a new constant, because that is
+    `config.MAX_TOOL_OUTPUT_CHARS` rather than a new constant, because that is
     the number the arithmetic already names, and it is read at CALL time
     so a config change needs no reimport. Measured blast radius at 50,000:
     nothing in the legitimacy battery is refused -- `series order=200` is
@@ -688,7 +690,7 @@ def serialize(value: Any, what: str = "") -> Any:
     # is what the child actually writes, escaping included, so the number
     # in the message is the number that would have been sent.
     size = len(json.dumps(rendered))
-    ceiling = int(config.MAX_READ_CHARS)
+    ceiling = int(config.MAX_TOOL_OUTPUT_CHARS)
     if size > ceiling:
         raise MathResultTooLarge(
             "%s was computed but is too large to return (%d characters, "

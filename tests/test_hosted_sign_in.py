@@ -301,7 +301,6 @@ class TestWhatADeploymentOffers:
         assert flow.redirect_uri == \
             "https://x.hf.space/oauth/modelscope/callback"
         assert flow.callback_path == "/oauth/modelscope/callback"
-        assert flow.studio_app is False
         # Unless a fork names its own, it is the project's registered app.
         default = ModelScopeSignIn.from_env(MODELSCOPE, self.ENV, SECRET,
                                             get=Documents())
@@ -564,7 +563,7 @@ class TestTheStudiosOwnApp:
         # Read over https although the provider was injected as http.
         assert documents.asked == [
             "https://www.modelscope.ai/.well-known/openid-configuration"]
-        assert flow.site is MODELSCOPE and flow.studio_app is True
+        assert flow.site is MODELSCOPE
         assert flow.client_id == "studio-app"
         assert flow.redirect_uri == "https://owner-demo.ms.fun/auth/callback"
         assert flow.callback_path == sign_in.STUDIO_CALLBACK_PATH
@@ -636,9 +635,9 @@ class TestTheStudiosOwnApp:
             sign_in.STUDIO_SECRET_ENV: self.STUDIO_SECRET,
             MODELSCOPE.secret_env: SECRET,
             MODELSCOPE_CN.secret_env: CN_SECRET}, get=Documents())
-        assert offered["modelscope"].studio_app is True
+        assert offered["modelscope"].callback_path == sign_in.STUDIO_CALLBACK_PATH
         assert offered["modelscope"].client_id == "studio-app"
-        assert offered["modelscope-cn"].studio_app is False
+        assert offered["modelscope-cn"].callback_path == MODELSCOPE_CN.callback_path
         assert offered["modelscope-cn"].redirect_uri == \
             "https://owner-demo.ms.fun/oauth/modelscope-cn/callback"
         assert f"{MODELSCOPE.secret_env} is set and unused" in caplog.text
@@ -651,5 +650,5 @@ class TestTheStudiosOwnApp:
         offered = sign_in.offered({"SPACE_HOST": "x.hf.space"},
                                   {MODELSCOPE.secret_env: SECRET},
                                   get=Documents())
-        assert offered["modelscope"].studio_app is False
+        assert offered["modelscope"].callback_path == MODELSCOPE.callback_path
         assert offered["modelscope"].client_id == MODELSCOPE.client_id

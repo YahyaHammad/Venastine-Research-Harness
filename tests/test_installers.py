@@ -350,6 +350,19 @@ def test_install_puts_the_command_on_path_only_where_it_is_missing(tmp_path, off
     assert capsys.readouterr().out.endswith("\n  venastine --tui\n")
 
 
+def test_a_version_with_the_setup_says_that_the_first_launch_opens_it(tmp_path, offline, monkeypatch, capsys):
+    """ROADMAP_v4 §178. An older ref has none, and its closing lines say nothing of one."""
+    says = "the first launch opens a short setup"
+    install.install("main", tmp_path / "old", tmp_path / "commands")
+    assert says not in capsys.readouterr().out
+    archive = io.BytesIO(source_zip())
+    with zipfile.ZipFile(archive, "a") as opened:
+        opened.writestr(opened.namelist()[0].split("/")[0] + "/core/setup.py", "")
+    monkeypatch.setattr(install, "request", lambda url: io.BytesIO(archive.getvalue()))
+    install.install("main", tmp_path / "new", tmp_path / "other commands")
+    assert says in capsys.readouterr().out
+
+
 def test_another_venastine_earlier_on_path_is_named_and_not_assumed(tmp_path, offline, path_writes, monkeypatch, capsys):
     root, commands, other = tmp_path / "install", tmp_path / "commands", tmp_path / "npm"
     other.mkdir()
@@ -495,7 +508,7 @@ class TestUvBuildsTheRuntime:
     def test_main_hands_over_the_uv_on_path_unless_told_not_to(self, monkeypatch):
         seen = []
         monkeypatch.setattr(install, "install", lambda ref, root, bin_dir, modify_path, uv, bench: seen.append(uv))
-        monkeypatch.setattr(install.shutil, "which", lambda name: f"/found/{name}")
+        monkeypatch.setattr(install.shutil, "which", lambda name, path=None: f"/found/{name}")
         monkeypatch.delenv(install.NO_UV, raising=False)
         install.main([])
         install.main(["--no-uv"])
@@ -657,7 +670,7 @@ class TestTheBenchPythonSearch:
     def test_then_versioned_names_newest_first_then_uv(self, monkeypatch):
         asked, ran = [], []
         monkeypatch.setattr(install.os, "name", "posix")
-        monkeypatch.setattr(install.shutil, "which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr(install.shutil, "which", lambda name, path=None: f"/usr/bin/{name}")
         monkeypatch.setattr(install, "probe_python",
                             lambda argv: asked.append(argv) or ("/uv/py" if argv == ["/uv/py"] else None))
         def fake_run(argv, **kwargs):
@@ -671,7 +684,7 @@ class TestTheBenchPythonSearch:
 
     def test_none_found_is_none(self, monkeypatch):
         monkeypatch.setattr(install, "probe_python", lambda argv: None)
-        monkeypatch.setattr(install.shutil, "which", lambda name: None)
+        monkeypatch.setattr(install.shutil, "which", lambda name, path=None: None)
         assert install.bench_python(uv=None) is None
 
     def test_the_real_probe_answers_for_this_interpreter(self, tmp_path):
@@ -918,6 +931,29 @@ class TestTheNpmLauncherBuildsItsVenvWithUv:
         result, _ = _run_launcher(tmp_path, package, path, "--venastine-doctor", FAKE_UV_CALLS=calls,
                                   VENASTINE_NO_UV="1")
         assert "  installed by  : pip (on the first run)\n" in result.stdout
+
+    def test_an_unknown_launcher_flag_is_refused_before_anything_is_built(self, tmp_path):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        result, stamps = _run_launcher(tmp_path, package, str(_fake_bin(tmp_path)), "--venastine-doctr",
+                                       FAKE_UV_CALLS=str(tmp_path / "uv-calls"))
+        output = result.stdout + result.stderr
+        assert "unknown option --venastine-doctr" in output, output
+        assert "--venastine-doctor" in output and "--venastine-yes" in output, output
+        assert result.returncode == 1, output
+        assert "HARNESS RAN" not in output and stamps == []
+
+    def test_an_unknown_launcher_flag_after_double_dash_passes_through(self, tmp_path):
+        package = _launcher_tree(tmp_path, offline_requirements(tmp_path))
+        (package / "main.py").write_text(
+            "import sys\nprint('ARGS:', sys.argv[1:])\n", encoding="utf-8")
+        result, [stamp] = _run_launcher(
+            tmp_path, package, str(_fake_bin(tmp_path)),
+            "--venastine-yes", "--", "--venastine-doctr",
+            FAKE_UV_CALLS=str(tmp_path / "uv-calls"))
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+        assert "ARGS: ['--', '--venastine-doctr']" in result.stdout, output
+        assert stamp.exists()
 
 
 
@@ -1260,7 +1296,7 @@ class TestInstallerHardening:
         monkeypatch.setattr(install, "_is_windows", lambda: True)
         monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
 
-        def fake_which(name):
+        def fake_which(name, path=None):
             observed_before_which.append(
                 os.environ.get("NoDefaultCurrentDirectoryInExePath")
             )
@@ -1290,7 +1326,7 @@ class TestBenchInstallerHardening:
 
         observed_before_which = []
 
-        def fake_which(name):
+        def fake_which(name, path=None):
             observed_before_which.append(
                 (name, os.environ.get("NoDefaultCurrentDirectoryInExePath")))
             return None
@@ -1310,7 +1346,7 @@ class TestBenchInstallerHardening:
         monkeypatch.setattr(install.subprocess, "run", fake_subprocess_run)
         monkeypatch.setattr(
             install.shutil, "which",
-            lambda name: "C:/Windows/py.exe" if name == "py" else None)
+            lambda name, path=None: "C:/Windows/py.exe" if name == "py" else None)
         install.bench_python(uv="C:/tools/uv.exe")
         assert calls
         assert all(env and env.get("NoDefaultCurrentDirectoryInExePath") == "1"
@@ -1331,3 +1367,15 @@ class TestBenchInstallerHardening:
             app, tmp_path / "bin", previous={"requirements_sha256": digest, "python": 123})
         assert notes and notes[0][0] is True
         assert "none was found" in notes[0][1]
+
+
+def test_the_npm_launcher_looks_for_every_python_the_installer_does():
+    """Two lists of the same versions, one in shell and one in JavaScript:
+    a version one of them learns is a machine the other says has no Python."""
+    root = Path(install.__file__).resolve().parent.parent
+    shell = (root / "install.sh").read_text(encoding="utf-8")
+    launcher = (root / "bin" / "venastine.mjs").read_text(encoding="utf-8")
+    wanted = set(re.findall(r"python(3\.\d+)", shell))
+    assert "3.14" in wanted
+    assert set(re.findall(r"cmd: 'python(3\.\d+)'", launcher)) == wanted
+    assert set(re.findall(r"args: \['-(3\.\d+)'\]", launcher)) == wanted

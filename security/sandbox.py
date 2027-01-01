@@ -1,19 +1,19 @@
 """
 security/sandbox.py
 
-Cross-platform command sandboxing with two backends:
+Cross-platform command execution with four backends:
 
 1. **A container** (default) — strong isolation via container namespaces,
    run by Docker, or by Podman when Docker cannot run one (ROADMAP_v3
    §49, SS22). The workspace is mounted as a volume so output files
-   appear on the host seamlessly. Network is disabled unless the command
-   matches config.NETWORK_ALLOWED_COMMANDS.
+   appear on the host seamlessly. Network access requires a declaration
+   or a command recognised by the network detector.
 
-2. **Subprocess + hardening** (fallback) — weak isolation. Requires
-   explicit opt-in via config.ALLOW_INSECURE_SANDBOX_FALLBACK.
-   Filesystem isolation is NOT enforced (absolute paths can escape the
-   workspace). Network cannot be restricted. CPU/memory limits are
-   Unix-only (rlimit); Windows relies on wall-clock timeout only.
+2. **Host shell** — requires host_commands for every tier. Explicit
+   requests run the native shell. Only an omitted backend can fall back
+   when no container answers, with separate permission. Host commands
+   have the user's file and network access. The normal environment filter
+   and Unix resource limits can be relaxed separately.
 
 3. **WSL** (ROADMAP_v3 §49, slice 3) — a real Linux userland, and NO
    isolation at all. Requires explicit opt-in via
@@ -38,11 +38,7 @@ Cross-platform command sandboxing with two backends:
    the target (slice 5a; SS47 held until then); the target's host key is
    pinned and a changed one is refused (SS49).
 
-Inert commands (read-only inspection from config.INERT_COMMANDS with
-no shell metacharacters and no path-qualified binary) run in the
-container as an argv with no shell, and on the host only when no
-container runtime is available (ROADMAP_v2 §46, EP5). This docstring said
-they bypassed both backends, which stopped being true at EP5.
+Read-only tiers describe the command. They cannot select a machine.
 
 THE WORD "docker" IN THIS MODULE'S NAMES MEANS THE CONTAINER ROUTE,
 whichever runtime serves it: `is_docker_available`, `_run_docker`, the
@@ -108,14 +104,15 @@ class SandboxUnavailable(Exception):
 
 #: ROADMAP_v3 §116 (QA4). What the host fallback does, said BEFORE the
 #: setting that turns it on, in every message that names that setting. Two
-#: of the three said only "or set allow_insecure_sandbox_fallback: true in
+#: of the three said only "or set host_fallback: true in
 #: config.yaml", which reads as the easy fix to a missing Docker; a new user
 #: should hear that commands would then run as them, unisolated, before
 #: they hear how to allow it. One sentence, so the three cannot drift.
 HOST_FALLBACK_ADVICE = (
-    "Without one, commands can only run directly on this machine, as you, "
-    "with no filesystem or network isolation; setting "
-    "allow_insecure_sandbox_fallback: true in config.yaml allows that.")
+    "Host fallback runs commands directly on this machine, as you, "
+    "with no filesystem or network isolation. Setting host_commands to ask "
+    "and host_fallback to true in config.yaml allows that "
+    "only when the backend is omitted and no container runtime answers.")
 
 #: The advice that comes first, in the same three messages.
 CONTAINER_ADVICE = "Install Docker or Podman to run commands in a container."
@@ -167,6 +164,10 @@ _LIMIT_CONTROLLERS = frozenset({"cpu", "memory", "pids"})
 # that SS24's check cannot be skipped by the name alone.
 _PODMAN_INFO_MARKER = "buildahVersion"
 
+# The line Docker's `info` prints under Server for a daemon that runs
+# Windows containers; Linux is the other value it prints there.
+_WINDOWS_DAEMON = re.compile(r"^\s*OSType:\s*windows\s*$", re.MULTILINE | re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class RuntimeProbe:
@@ -176,11 +177,21 @@ class RuntimeProbe:
     is None, for the unavailable message. `refused` marks the case worth a
     WARNING: a runtime WAS there and was turned away because it cannot
     enforce the limits, which a user can fix and would not otherwise learn.
+    `linux` is False only for a Docker whose `info` says it runs Windows
+    containers (ROADMAP_v4 §166): Docker Desktop on Windows can be switched
+    to them and still answers. The shell's sandbox does not read it yet;
+    plugin tools, whose image is a Linux one, do.
     """
 
     name: Optional[str]
     reason: str = ""
     refused: bool = False
+    # Whether that CLI is Podman. Not the same question as the name: the
+    # podman-docker package installs Podman as `docker`, and Docker's own CLI
+    # refuses an option only Podman has.
+    podman: bool = False
+    # False when a Docker daemon runs Windows containers.
+    linux: bool = True
 
 
 _runtime_probe: Optional[RuntimeProbe] = None
@@ -252,6 +263,10 @@ def _probe_container_runtime() -> RuntimeProbe:
             if why:
                 return RuntimeProbe(None, f"`docker` is Podman here, and "
                                           f"{why}", refused=True)
+            return RuntimeProbe(DOCKER, podman=True)
+        if (isinstance(docker.stdout, str)
+                and _WINDOWS_DAEMON.search(docker.stdout)):
+            return RuntimeProbe(DOCKER, linux=False)
         return RuntimeProbe(DOCKER)
 
     docker_why = ("Docker is not installed or did not answer"
@@ -266,7 +281,7 @@ def _probe_container_runtime() -> RuntimeProbe:
     why = _why_podman_cannot_limit(PODMAN)
     if why:
         return RuntimeProbe(None, f"{docker_why}, and {why}", refused=True)
-    return RuntimeProbe(PODMAN)
+    return RuntimeProbe(PODMAN, podman=True)
 
 
 def _probe() -> RuntimeProbe:
@@ -306,6 +321,20 @@ def container_runtime() -> Optional[str]:
     return _probe().name
 
 
+def runtime_status(probe: bool = True) -> tuple[Optional[str], str, bool]:
+    """`(runtime_name, unavailable_reason, refused)` for diagnostics
+    (ROADMAP_v3 §109, LC1/LC5).
+
+    When `probe` is True, runs the process-cached container runtime probe
+    (Docker then Podman). When False, reads the cached result without
+    spawning a subprocess.
+    """
+    result = _probe() if probe else _runtime_probe
+    if result is None:
+        return None, "not probed yet", False
+    return result.name, result.reason, result.refused
+
+
 def known_runtime() -> str:
     """The CLI a container route invokes, read WITHOUT probing.
 
@@ -320,6 +349,14 @@ def known_runtime() -> str:
     """
     probe = _runtime_probe
     return probe.name if probe is not None and probe.name else DOCKER
+
+
+def _is_podman(runtime: str) -> bool:
+    """Whether the CLI called *runtime* is Podman, whatever its name; never
+    probes, for `known_runtime()`'s reason."""
+    probe = _runtime_probe
+    return runtime == PODMAN or (probe is not None and probe.podman
+                                 and probe.name == runtime)
 
 
 def _known_unavailable_reason() -> str:
@@ -355,6 +392,13 @@ def is_docker_available() -> bool:
     return container_runtime() is not None
 
 
+def runs_linux_containers() -> bool:
+    """Whether the runtime runs Linux containers: Podman always does, and
+    Docker unless its `info` says Windows. From the same one probe."""
+    probe = _probe()
+    return probe.name is not None and probe.linux
+
+
 # ---------------------------------------------------------------------------
 # ---- The WSL backend (ROADMAP_v3 §49, slice 3, SS35-SS45) ------------------
 # ---------------------------------------------------------------------------
@@ -362,7 +406,7 @@ def is_docker_available() -> bool:
 BACKEND_CONTAINER = "container"
 BACKEND_WSL = "wsl"
 BACKEND_SSH = "ssh"
-BACKENDS = (BACKEND_CONTAINER, BACKEND_WSL, BACKEND_SSH)
+BACKEND_HOST = "host"
 
 WSL = "wsl.exe"
 
@@ -500,6 +544,12 @@ def wsl_available() -> bool:
     return wsl_enabled() and _wsl().distro is not None
 
 
+def wsl_installed() -> str:
+    """The distro a WSL command would run in, whether or not the backend is
+    on, or "". For the guided installer, which says what is there."""
+    return _wsl().distro or ""
+
+
 def wsl_distro() -> str:
     """The distro a WSL argv names, read WITHOUT probing.
 
@@ -522,8 +572,8 @@ def wsl_unavailable_reason() -> str:
     """
     if not wsl_enabled():
         return ("The WSL backend is turned off. A command can only run in "
-                "WSL when allow_wsl_backend is true in config.yaml, which "
-                "ships false because WSL is not an isolation boundary: a "
+                "WSL when wsl_commands is ask or allowed in config.yaml. It "
+                "ships disabled because WSL is not an isolation boundary: a "
                 "command there reaches this harness's own files and can "
                 "start Windows programs with the user's full authority.")
     reason = _wsl().reason
@@ -750,7 +800,6 @@ class SshProbe:
 
     target: Optional[str]
     binary: str = ""
-    version: str = ""
     remote: str = ""
     known_hosts: str = ""
     reason: str = ""
@@ -1131,16 +1180,6 @@ def _probe_ssh() -> SshProbe:
                         reason=f"the pinned host key could not be written "
                                f"to a temporary file ({exc})")
 
-    version = ""
-    try:
-        shown = subprocess.run([binary, "-V"], capture_output=True,  # nosec B603 - `ssh -V`; the binary was resolved by this probe
-                               timeout=_SSH_PROBE_TIMEOUT_S)
-        version = (shown.stderr or shown.stdout).decode(
-            "utf-8", "replace").strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return SshProbe(None, binary=binary,
-                        reason=f"`{binary}` could not be run")
-
     identity = "uname -s; command -v bash; command -v timeout"
     argv = _ssh_connection_argv(binary, target, known) + [identity]
     # THE PROBE SERVES THE STORED SECRETS AS A COMMAND DOES (batch 340). It
@@ -1167,13 +1206,11 @@ def _probe_ssh() -> SshProbe:
                                     timeout=_SSH_PROBE_TIMEOUT_S,
                                     env=env)
         except subprocess.TimeoutExpired:
-            return SshProbe(None, binary=binary, version=version,
-                            known_hosts=known,
+            return SshProbe(None, binary=binary, known_hosts=known,
                             reason=f"{target} did not answer within "
                                    f"{_SSH_PROBE_TIMEOUT_S}s")
         except OSError as exc:
-            return SshProbe(None, binary=binary, version=version,
-                            known_hosts=known,
+            return SshProbe(None, binary=binary, known_hosts=known,
                             reason=f"`{binary}` could not be run ({exc})")
 
     if result.returncode != 0:
@@ -1181,7 +1218,7 @@ def _probe_ssh() -> SshProbe:
         detail = " ".join(detail.split())[:300]
         _note_ssh_auth_failure(detail, bool(stored))
         return SshProbe(
-            None, binary=binary, version=version, known_hosts=known,
+            None, binary=binary, known_hosts=known,
             reason=_ssh_connect_failure_reason(target, detail))
 
     answered = [ln.strip() for ln
@@ -1190,7 +1227,7 @@ def _probe_ssh() -> SshProbe:
     system = answered[0].lower() if answered else ""
     if not any(system.startswith(name) for name in _SSH_POSIX_SYSTEMS):
         return SshProbe(
-            None, binary=binary, version=version, known_hosts=known,
+            None, binary=binary, known_hosts=known,
             reason=f"{target} answered `uname -s` with "
                    f"{answered[0] if answered else '(nothing)'!r}, which "
                    f"this backend does not support. Every command it sends "
@@ -1203,15 +1240,15 @@ def _probe_ssh() -> SshProbe:
                if not any(need in line for line in answered[1:])]
     if missing:
         return SshProbe(
-            None, binary=binary, version=version, known_hosts=known,
+            None, binary=binary, known_hosts=known,
             reason=f"{target} is missing {' and '.join(missing)}, which "
                    f"this backend needs on the remote: `bash` runs the "
                    f"command without the remote user's dotfiles, and "
                    f"`timeout` is the only thing that bounds a session "
                    f"after this harness has stopped watching it")
 
-    return SshProbe(target, binary=binary, version=version,
-                    known_hosts=known, remote=" ".join(answered))
+    return SshProbe(target, binary=binary, known_hosts=known,
+                    remote=" ".join(answered))
 
 
 def _ssh_connect_failure_reason(target: str, detail: str) -> str:
@@ -1225,9 +1262,7 @@ def _ssh_connect_failure_reason(target: str, detail: str) -> str:
     rather than instead of it.
     """
     lowered = detail.lower()
-    record, _ = _ssh_active()
-    which = (f"the SSH target `{record.name}`" if record is not None
-             else "the active SSH target")
+    which = _ssh_target_label()
     if "permission denied" in lowered:
         # ROADMAP_v3 §149 (ST11). This said the harness never asks for a
         # passphrase and never holds one, which stopped being true when
@@ -1402,8 +1437,8 @@ def ssh_unavailable_reason() -> str:
     """
     if not ssh_enabled():
         return ("The SSH backend is turned off. A command can only run on "
-                "a remote host when allow_ssh_backend is true in "
-                "config.yaml, which ships false because a remote host is "
+                "a remote host when ssh_commands is ask in config.yaml. "
+                "It ships disabled because a remote host is "
                 "not a sandbox: it is a machine this harness cannot "
                 "inspect, with no isolation, no resource limits, and "
                 "credentials it did not issue.")
@@ -1575,7 +1610,7 @@ def ssh_unlock_for(as_root: bool, ask) -> Optional[str]:
                     f"nothing was sent to {record.address}. `/secrets status` "
                     f"says what state it is in.")
         finally:
-            answer = None
+            del answer  # the passphrase is not held past the unlock
         logger.info("ssh: the secrets store was opened for target %s",
                     record.name)
         return None
@@ -2048,7 +2083,7 @@ def _sudo_secret(backend: str):
         return None
 
 
-def sudo_refusal(backend: str):
+def sudo_refusal(backend: str | None):
     """Why a root command cannot run on *backend*, or None (SS66/SS68).
 
     ONE copy, for the same reason `uncontained_refusal` is one: the gate
@@ -2061,7 +2096,7 @@ def sudo_refusal(backend: str):
     would be a control that does nothing and a prompt about a privilege
     the command already has.
 
-    THE HOST FALLBACK IS REFUSED AND RECORDED rather than assumed: on
+    NATIVE HOST ELEVATION IS REFUSED AND RECORDED rather than assumed: on
     Windows the host shell is PowerShell and `sudo.exe` elevates through a
     UAC consent dialog that cannot take a password on stdin at all. That is
     a different mechanism and a separate measurement, and guessing at it is
@@ -2108,7 +2143,7 @@ def sudo_refusal(backend: str):
                 f"command again. The store must also be unlocked -- "
                 f"`/secrets status` says whether it is.")
         return None
-    if backend == BACKEND_CONTAINER:
+    if backend in (None, BACKEND_CONTAINER):
         return (
             "This command asked to run as root, and the container is "
             "refused for that -- not because it is dangerous there but "
@@ -2238,7 +2273,7 @@ def _feed_sudo_password(proc, secret) -> None:
 # The two quotes and the backslash are here for a reason that is NOT
 # "they are shell syntax": this module tokenises a command twice, in two
 # different ways, and they have to agree. This classifier reads raw
-# `.split()` tokens; `_run_inert` execs `shlex.split()` tokens, and shlex
+# `.split()` tokens; `_inert_argv` produces `shlex.split()` tokens, and shlex
 # CONSUMES all three. So `cat "/etc/passwd"` was ONE token that joined
 # onto the workspace root and read as inside it -- classified INERT,
 # silently auto-approved -- and was then executed as
@@ -2423,12 +2458,11 @@ def _names_dangerous_flag(token: str, dangerous: frozenset) -> bool:
 def _is_inert(command: str) -> bool:
     """True if the command is a read-only inspection command with no
     shell metacharacters, no quoting, no escaping, no path-qualified
-    binary, and no dangerous flags — safe to run without full sandbox
-    isolation.
+    binary, and no dangerous flags. The tier never grants host access.
 
     "No quoting and no escaping" is load-bearing rather than tidy, and
     _SHELL_METACHARACTERS carries the whole reason. A quoted OR escaped
-    argument means this function and `_run_inert` disagree about where one
+    argument means this function and `_inert_argv` disagree about where one
     token ends, and a disagreement between the classifier and the executor
     is a command approved as one thing and run as another.
 
@@ -2454,8 +2488,8 @@ def _is_inert(command: str) -> bool:
     # ROADMAP_v3 §131 (SB1). `str.split()` and `str.strip()` treat a
     # vertical tab, a form feed, the four ASCII separators and the Unicode
     # spaces as whitespace, and shlex none of them, so the closure held only
-    # for space and tab: the classifier read two tokens where `_run_inert`
-    # ran one, or stripped a trailing one that `_run_inert` ran as a token
+    # for space and tab: the classifier read two tokens where `_inert_argv`
+    # ran one, or stripped a trailing one that `_inert_argv` ran as a token
     # of its own. Checked on the WHOLE command, which is what the executor
     # tokenises; a line break at either end is whitespace to both (inside,
     # the class above refuses it). A command never needs one.
@@ -2733,32 +2767,16 @@ def declared_network(params) -> bool:
     return isinstance(params, dict) and params.get("requires_network") is True
 
 
-def declared_backend(params) -> str:
-    """Which backend a tool call ASKED for (ROADMAP_v3 §49, SS35).
-
-    `declared_network`'s sibling, and a function for the same reason: the
-    gate reads the model's tool-call input BEFORE Pydantic has seen it, so
-    this value can be any JSON at all, and a gate and a runner that coerced
-    it differently would ask about a contained command and run an
-    uncontained one -- #157's shape, in the module written to close it.
-
-    ONLY an exact string selects a backend other than the container --
-    `"wsl"` or `"ssh"`. Everything else -- a misspelling, a list, `True`,
-    absent -- is the container, which is the safe direction: the failure
-    mode of a lenient reading is a command running outside the sandbox
-    because the model typed `"WSL "`, and the failure mode of a strict one
-    is a refusal the model can see and fix.
-    `Literal["container", "wsl", "ssh"]` on the param model then refuses
-    anything else at run time, so nothing executes on a disagreement.
-
-    Membership in a tuple would read better and is deliberately NOT used:
-    the container has to remain the answer for every unrecognised value,
-    and `value if value in BACKENDS else BACKEND_CONTAINER` says that in a
-    way that a later edit widening BACKENDS would silently change.
-    """
+def declared_backend(params) -> str | None:
+    """Only omission can request fallback. Invalid values fail closed at
+    the gate and are rejected by the tool's Literal before execution."""
     if not isinstance(params, dict):
         return BACKEND_CONTAINER
-    asked = params.get("backend")
+    if "backend" not in params:
+        return None
+    asked = params["backend"]
+    if asked == BACKEND_HOST:
+        return BACKEND_HOST
     if asked == BACKEND_WSL:
         return BACKEND_WSL
     if asked == BACKEND_SSH:
@@ -2869,8 +2887,7 @@ def classify_command(command: str, workspace_dir: str,
                 writes=False, runs_code=False,
                 network=network,
                 reason=(f"reads {stripped.split()[0]!r} with an argument "
-                        f"outside the workspace, which no container "
-                        f"can see" + asked_for))
+                        f"outside the workspace" + asked_for))
         return CommandProfile(
             tier=INERT, measured=True, escapes_workspace=False,
             writes=False, runs_code=False,
@@ -2895,69 +2912,18 @@ def classify_command(command: str, workspace_dir: str,
         # only answer this classifier can give without parsing (G2).
         runs_code=True,
         network=network,
-        reason=("can run code, and needs network and a sandbox" if detected
-                else "not a read-only command -- it can run code, so it "
-                     "runs in a sandbox" + asked_for))
+        reason=("can run code and needs network" if detected
+                else "can run code" + asked_for))
 
 
 def containment_for(
-    profile: CommandProfile, docker_available: bool,
-    backend: str = BACKEND_CONTAINER,
+    profile: CommandProfile, docker_available: bool, backend: str | None = None,
 ) -> str:
-    """Which containment the backend that will actually run *profile*
-    provides -- the second half of what the gate needs.
-
-    This mirrors run_sandboxed()'s routing exactly and must keep doing so
-    (§46, EP6). The two functions are one decision written twice, and
-    #157 is what it costs when they drift: a command auto-approved as
-    harmless by one and executed on the host by the other.
-
-    HOST_READ IS UNCONTAINED AND ALWAYS WILL BE. Its whole definition is
-    an argument that resolves outside the workspace, which is exactly
-    what a container cannot see -- so there is nothing to route it to.
-    `auto_approved` never covers it either (`escapes_workspace` is True),
-    so it is the tier that always asks.
-
-    INERT IS DIFFERENT SINCE §46 (EP5), and the difference is a fact
-    about its definition rather than a preference: every argument is
-    inside the workspace, and the workspace is the thing the container
-    mounts. So the tier the gate AUTO-APPROVES can be the tier that runs
-    in a pinned image, instead of running on the host against whatever
-    `ls` or `cat` happens to be first on PATH -- which on Windows, where
-    none of those binaries exists natively, is a third party's.
-
-    It falls back to the host when Docker is down, and that is not a
-    hole: the approval answer is identical either way. Under CONTAINED
-    `auto_approved` returns `not network`, under UNCONTAINED it returns
-    `not (escapes_workspace or writes or network)`, and an INERT profile
-    has the first two False by construction while
-    `INERT_COMMANDS` and `NETWORK_ALLOWED_COMMANDS` do not intersect.
-    Pinned by test_shell.py so a word added to either list cannot make
-    that quietly untrue.
-
-    *docker_available* is required rather than probed here. Probing would
-    put subprocess IO inside a predicate, and it would move the probe out
-    from under the callers that pre-compute it for the TOCTOU thread --
-    the same reason run_sandboxed takes it instead of asking.
-
-    *backend* is what the CALL asked for (SS35). WSL is UNCONTAINED for
-    every tier (SS1) and is answered FIRST, above HOST_READ and above the
-    runtime: a call that asked for WSL is never described by the
-    containment of a backend it did not ask for. When it cannot have WSL
-    the answer is UNAVAILABLE, never another backend's containment -- SS37,
-    and the same shape `_route` uses one function down.
-    """
-    if backend == BACKEND_WSL:
-        return UNCONTAINED if wsl_available() else UNAVAILABLE
-    if backend == BACKEND_SSH:
-        return UNCONTAINED if ssh_available() else UNAVAILABLE
-    if profile.tier == HOST_READ:
-        return UNCONTAINED
-    if docker_available:
+    """Derive the gate's answer from the same route the two runners use."""
+    route = _route(profile, docker_available, backend)
+    if route == ROUTE_CONTAINER:
         return CONTAINED
-    if profile.tier == INERT:
-        return UNCONTAINED
-    if posture.current().allow_insecure_fallback:
+    if route in (ROUTE_HOST, ROUTE_FALLBACK, ROUTE_SSH, ROUTE_WSL):
         return UNCONTAINED
     return UNAVAILABLE
 
@@ -2997,8 +2963,9 @@ def _scrubbed_env() -> dict:
     """Return a minimal environment with no API keys or secrets."""
     env = {}
     for key in _SAFE_ENV_KEYS:
-        if key in os.environ:
-            env[key] = os.environ[key]
+        value = os.environ.get(key)
+        if value is not None:
+            env[key] = value
     if platform.system() != "Windows":
         env["PATH"] = "/usr/bin:/bin"
     else:
@@ -3008,81 +2975,62 @@ def _scrubbed_env() -> dict:
     return env
 
 
+# Harness-internal environment prefixes and exact names stripped even when
+# `host_inherit_environment` is active, so host-fallback children
+# never inherit harness control variables or askpass coordinates.
+_FALLBACK_STRIPPED_ENV_PREFIXES = ("VENASTINE_", "AGENT_", "VEN_ASKPASS_")
+_FALLBACK_STRIPPED_ENV_KEYS = frozenset({"APP_DB_PATH"})
+
+
+def _unisolated_fallback_env() -> dict:
+    """Host environment for ROUTE_FALLBACK when both
+    `host_commands` and `host_inherit_environment`
+    are on: a snapshot of `os.environ` minus harness-internal control
+    variables, always preserving `NoDefaultCurrentDirectoryInExePath=1` on
+    Windows (ROADMAP_v3 §146).
+    """
+    env = {}
+    is_windows = platform.system() == "Windows"
+    # os.environ.copy() enumerates keys and then indexes each one. A
+    # concurrent unset between those steps raises KeyError. Take the keys
+    # first and skip vanished values, preserving deliberately empty strings.
+    source = os.environ
+    for key in tuple(source):
+        upper = key.upper()
+        if upper.startswith(_FALLBACK_STRIPPED_ENV_PREFIXES):
+            continue
+        if upper in _FALLBACK_STRIPPED_ENV_KEYS:
+            continue
+        if is_windows and upper == "NODEFAULTCURRENTDIRECTORYINEXEPATH":
+            # Drop any case-variant before writing the canonical key below so
+            # Windows CreateProcess never sees duplicate or empty entries.
+            continue
+        value = source.get(key)
+        if value is not None:
+            env[key] = value
+    if is_windows:
+        env["NoDefaultCurrentDirectoryInExePath"] = "1"
+    return env
+
+
+def _fallback_env() -> dict:
+    """Environment for explicit and fallback host commands, including sessions."""
+    if posture.current().host_environment_active:
+        return _unisolated_fallback_env()
+    return _scrubbed_env()
+
+
 # ---------------------------------------------------------------------------
 # ---- Inert path -----------------------------------------------------------
 # ---------------------------------------------------------------------------
 
 
 def _inert_argv(command: str) -> list[str]:
-    """The argv a host-side inert command executes -- one copy, for the
-    one-shot light path and for a background session on the host
-    (ROADMAP_v3 §49).
-
-    ONE copy because this tokenisation is load-bearing: `_is_inert` rejects
-    every character shlex consumes, which is what makes `command.split()`
-    and this list provably the same (Q1/Q5). Two copies of the rule would be
-    two tokenisers free to drift, and the gap between two of them is where
-    #157 arrived, twice.
-    """
+    """Preserve the classifier's tokens on the shell-free container route."""
     try:
         return shlex.split(command, posix=(platform.system() != "Windows"))
     except ValueError:
         return command.split()
-
-
-def _run_inert(
-    command: str,
-    workspace_dir: str,
-    _shell_binary: str = "",
-) -> dict:
-    """Run an inert command via subprocess with shell=False (pre-split
-    args), scrubbed env, and timeout. No Docker, no fallback needed.
-
-    _shell_binary is accepted for signature compatibility with the
-    other backends but is not used (inert commands don't need a shell).
-    """
-    args = _inert_argv(command)
-
-    try:
-        result = subprocess.run(
-            args,
-            cwd=workspace_dir,
-            env=_scrubbed_env(),
-            capture_output=True,
-            # DEVNULL rather than INHERITED (#203, batch 213), as the
-            # fallback has had since batch 142: a bare `cat` is INERT and
-            # auto-approved, and with the console as its stdin it read
-            # the user's type-ahead -- a second reader beside the shell's
-            # own (N1) -- or sat until the timeout waiting for an EOF.
-            stdin=subprocess.DEVNULL,
-            text=True,
-            timeout=config.SANDBOX_TIMEOUT_SECONDS,
-            shell=False,  # nosec B603 - EXECUTION ROUTE: carries the model's command by design. List form and no shell, so there is nothing to inject into; the bound is upstream -- mode gate G3, the INERT allowlist, the dangerous-flag check and the approval prompt -- not this call (ROUTE_INERT_HOST)
-        )
-    except subprocess.TimeoutExpired:
-        return {
-            "stdout": "",
-            "stderr": f"Command timed out after {config.SANDBOX_TIMEOUT_SECONDS}s",
-            "return_code": -1,
-        }
-    except FileNotFoundError as e:
-        return {"stdout": "", "stderr": f"Command not found: {e}", "return_code": -1}
-    except OSError as e:
-        # Audit #50's other half. A bad CWD is FileNotFoundError on POSIX
-        # but NotADirectoryError (WinError 267) on Windows, which is an
-        # OSError and NOT a FileNotFoundError -- so on Windows it escaped
-        # this handler entirely and left the module as an unhandled
-        # exception. makedirs above removes the usual cause; this stops
-        # the next one (a permission error, a path that is a file) being
-        # reported as a crash instead of a result.
-        return {"stdout": "", "stderr": f"Could not run command: {e}",
-                "return_code": -1}
-
-    return {
-        "stdout": result.stdout[:config.MAX_READ_CHARS],
-        "stderr": result.stderr[:config.MAX_READ_CHARS],
-        "return_code": result.returncode,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -3140,6 +3088,71 @@ def _log_image_identity(runtime: str = DOCKER) -> None:
 _log_image_identity._said = False
 
 
+# How far a cut looks for a space, so it does not end inside a word or a
+# number. Longer runs than this are not words, and are cut where they fall.
+_CUT_WORD_CHARS = 200
+# How much of each end of a very long stream the output policy reads: 0.24 s
+# for a million characters. What lies between never reaches a result, and
+# reading it would hold the turn up for minutes on a dumped database.
+_POLICY_SPAN_CHARS = 1_000_000
+
+
+def _cut_middle(text: str,
+                clean_output: Callable[[str], str] | None = None) -> str:
+    """*text* through the tool's output policy and THEN within
+    `max_tool_output_chars`: its start and its end, with a line between them saying
+    how much was left out. Text that fits comes back whole.
+
+    Both ends, because a build or a test run says what failed last and what
+    it was doing first. The line, because a model that is not told of a cut
+    answers from what is left as though it were the whole. The bound counts
+    the output kept, and the line is on top of it, as an MCP result's is.
+    """
+    clean = clean_output or (lambda value: value)
+    bound = int(config.MAX_TOOL_OUTPUT_CHARS)
+    span = max(_POLICY_SPAN_CHARS, bound)
+    unread = len(text) - 2 * span
+    if unread > 0:
+        head, tail = clean(text[:span]), clean(text[-span:])
+    else:
+        head = tail = clean(text)
+        if len(head) <= bound:
+            return head
+    head_end = min(bound // 2, len(head))
+    tail_start = max(0, len(tail) - (bound - bound // 2))
+    left_out = (len(head) - head_end + unread + tail_start if unread > 0
+                else tail_start - head_end)
+    if not head[head_end:head_end + 1].isspace():
+        for at in range(head_end, max(0, head_end - _CUT_WORD_CHARS), -1):
+            if head[at - 1].isspace():
+                left_out += head_end - at
+                head_end = at
+                break
+    if not tail[max(0, tail_start - 1):tail_start].isspace():
+        for at in range(tail_start, min(len(tail), tail_start + _CUT_WORD_CHARS)):
+            if tail[at].isspace():
+                left_out += at - tail_start
+                tail_start = at
+                break
+    total = head_end + left_out + len(tail) - tail_start
+    return (f"{head[:head_end]}\n[Output cut here: {left_out:,} of {total:,} "
+            f"characters left out. To read them, save the output to a file or "
+            f"ask for less of it, if the command is safe to run again.]\n"
+            f"{tail[tail_start:]}")
+
+
+def _bounded(result: dict,
+             clean_output: Callable[[str], str] | None) -> dict:
+    """What a one-shot route returned, each stream cleaned and cut. One place
+    for every route, and in that order: the policy matches text it can see
+    whole (ROADMAP_v3 §52)."""
+    if isinstance(result, dict):
+        for key in ("stdout", "stderr"):
+            if isinstance(result.get(key), str):
+                result[key] = _cut_middle(result[key], clean_output)
+    return result
+
+
 def _annotate(result: dict, profile: CommandProfile, ran_on: str,
               as_root: bool = False) -> dict:
     """Record WHERE a command ran, in the result the model reads (§46, EP4).
@@ -3163,9 +3176,8 @@ def _annotate(result: dict, profile: CommandProfile, ran_on: str,
     Every alarming sentence in that report was false, and nothing it
     had been given could have told it so.
 
-    `tier` travels beside `ran_on` because "host" alone under-explains:
-    HOST_READ on the host is the design working, while INERT on the
-    host means Docker was down. Two facts, so two fields.
+    Since §151 either read tier can run in the container or, with host
+    access, in the native shell. Only `ran_on` identifies the destination.
 
     An `{"error": ...}` from `shell.run()` is deliberately NOT annotated
     -- those paths never executed anything, and a `ran_on` on one would
@@ -3296,6 +3308,39 @@ def _hardening_flags(runtime: str) -> list[str]:
     return flags
 
 
+#: The variables a container runtime can set to name a proxy: Docker's five
+#: (`proxies` in its config.json), which include Podman's four, each in both
+#: spellings because programs read either.
+_PROXY_VARIABLES = tuple(
+    name for upper in ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY",
+                       "NO_PROXY")
+    for name in (upper, upper.lower()))
+
+
+def _proxy_flags(runtime: str, network: bool) -> list[str]:
+    """What the container is told about a proxy
+    (docs/devlog/YahyaHammad/sandbox-proxy-setting.md).
+
+    `sandbox_pass_proxy` decides whether a command with network access gets
+    this computer's proxy settings, and one without never does. Podman is
+    told either way, so its own default decides nothing. Docker passes none
+    and has no such option.
+
+    Either runtime's OWN settings can also name a proxy for its containers.
+    That one the user wrote for containers, so a networked command keeps it.
+    A command without network access cannot use it, and gets each variable
+    empty, which programs read as no proxy.
+    """
+    flags: list[str] = []
+    if _is_podman(runtime):
+        passed = network and posture.current().sandbox_pass_proxy
+        flags.append(f"--http-proxy={'true' if passed else 'false'}")
+    if not network:
+        for name in _PROXY_VARIABLES:
+            flags += ["-e", f"{name}="]
+    return flags
+
+
 # The command an interactive session's container runs (ROADMAP_v3 §49, slice
 # 2). Every part of it was measured through this builder before it was
 # written (batch 100), and each clause is here for a reason that was OBSERVED:
@@ -3374,8 +3419,49 @@ def _docker_argv(
     *,
     session_timeout_s: Optional[int] = None,
     prompt_token: str = "",
+    workspace_access: str = "rw",
+    mounts: tuple = (),
+    keep_stdin: bool = False,
+    program: Optional[list] = None,
+    labels: tuple = (),
+    env: tuple = (),
+    user: Optional[str] = None,
+    network_of: str = "",
+    network_rights: Optional[tuple] = None,
+    ipv6: bool = False,
 ) -> list[str]:
     """The container command line, for a one-shot run and for a session.
+
+    ROADMAP_v4 §166 (PN24) adds a plugin's tool runner and its dependency
+    build as callers, through the keyword arguments after *prompt_token*,
+    whose defaults are exactly what every shell path sent before them --
+    so a plugin's container is this function's container, with the
+    workspace mount narrowed and nothing widened:
+
+      workspace_access   "rw" (the shell's), "ro" for a read grant, or
+                         "none": no workspace mount at all, and so none of
+                         the read-only binds that protect paths inside it.
+      mounts             (host, container, "ro"|"rw") binds: the runner,
+                         the plugin's files and its dependencies, all
+                         read-only; only the build writes, into a fresh
+                         folder the store then moves into place.
+      keep_stdin         `-i`, the runner's JSON-lines pipe.
+      program            the argv after the image, in place of `bash -c`.
+      labels, env, user  which plugin a container is, its environment,
+                         and the build's `--user` on a rootful Docker.
+      network_of         (PN61) the container whose network this one joins,
+                         in place of `none`: one of `network_rights`, which
+                         has no way out itself. With `network` it is refused.
+      network_rights     the capabilities of a plugin's NETWORK container,
+                         and no others: root in it, to listen on a low port
+                         and to add an address to its own loopback. It runs
+                         the harness's own program and nothing of a plugin's,
+                         and `network` stays False. The one place this
+                         builder adds a right, so nothing else passes it.
+      ipv6               that container's loopback speaks IPv6 too.
+
+    The limits, the process label, `--network none` unless asked, the
+    image and PATH are not parameters, because no caller may change them.
 
     ONE builder (ROADMAP_v3 §49), so a background session cannot come to
     run in a laxer container than a one-shot command: a `--network none`
@@ -3383,15 +3469,16 @@ def _docker_argv(
     drift EP6 names for routing, one layer down.
 
     *runtime* is the CLI -- "docker" or "podman" (SS22) -- and nothing else
-    in the argv changes with it but one opt-in flag: every flag here was
+    in the argv changes with it but two flags: every other flag here was
     measured to mean the same thing under rootless Podman 5.7, the nested
-    `:ro` bind and `--network none` included. The exception is
+    `:ro` bind and `--network none` included. The exceptions are
     `sandbox_run_as_user` (ROADMAP_v3 §132, CH3), which is `--user` to
-    Docker and `--userns=keep-id` to Podman; `_hardening_flags` says why.
+    Docker and `--userns=keep-id` to Podman (`_hardening_flags` says why),
+    and `--http-proxy`, which only Podman has (`_proxy_flags`).
 
     *argv* runs the command as a pre-split argument vector instead of
-    through ``bash -c`` (§46, EP5). Only INERT commands set it, and
-    only they may: `_is_inert` rejects every shell metacharacter, so
+    through ``bash -c`` (§46, EP5). INERT and HOST_READ both use it since §151.
+    Both pass the same test: `_is_inert` rejects every shell metacharacter, so
     `command.split()` and `shlex.split(command)` are provably the same
     list (Q1/Q5) and there is no shell syntax left to interpret.
     Handing those to bash anyway would insert a third tokeniser between
@@ -3427,7 +3514,19 @@ def _docker_argv(
                          always the one measured here rather than whatever
                          the text happened to start.
     """
+    if workspace_access not in ("rw", "ro", "none"):
+        raise ValueError(f"workspace_access is rw, ro or none, not "
+                         f"{workspace_access!r}")
+    if network and (network_of or network_rights is not None):
+        raise ValueError("a plugin's network has no way out of its own")
     workspace_real = os.path.realpath(workspace_dir)
+    if workspace_access == "none":
+        workspace_mount = ["-w", "/tmp"]  # nosec B108 - the container's own /tmp, inside the container
+    else:
+        workspace_mount = [
+            "-v", f"{workspace_real}:{CONTAINER_WORKSPACE}"
+            + (":ro" if workspace_access == "ro" else ""),
+            "-w", CONTAINER_WORKSPACE]
 
     docker_args = [
         runtime, "run", "--rm",
@@ -3441,8 +3540,7 @@ def _docker_argv(
         # may run at once, so cleaning up "our" containers by the label
         # above would kill the other's sessions; this one scopes it.
         "--label", f"venastine.process={PROCESS_TOKEN}",
-        "-v", f"{workspace_real}:{CONTAINER_WORKSPACE}",
-        "-w", CONTAINER_WORKSPACE,
+        *workspace_mount,
         "--memory", f"{config.SANDBOX_MEMORY_MB}m",
         "--cpus", "1",
         "--pids-limit", str(config.SANDBOX_MAX_PIDS),
@@ -3453,44 +3551,69 @@ def _docker_argv(
     file_bytes = disk_guard.file_limit_bytes()
     if file_bytes:
         docker_args.extend(["--ulimit", f"fsize={file_bytes}"])
-    if session_timeout_s is not None:
+    for label in labels:
+        docker_args.extend(["--label", label])
+    if user:
+        docker_args.extend(["--user", user])
+    if session_timeout_s is not None or keep_stdin:
         docker_args.append("--sig-proxy=false")
-    if prompt_token:
+    if prompt_token or keep_stdin:
         docker_args.append("-i")
 
     if not network:
         docker_args.append("--network")
-        docker_args.append("none")
+        docker_args.append(f"container:{network_of}" if network_of else "none")
 
     # ROADMAP_v3 §132 (CH1-CH5). The container's own flags, read through the
     # frozen posture like the .git mount below.
     docker_args.extend(_hardening_flags(runtime))
-    docker_args.extend(_venastine_hidden_mount(workspace_real))
-    # Kept separate from the line above because the two answer different
-    # questions: that one protects a PROJECT's `.venastine/`, this one
-    # protects the HARNESS -- its source, and the user-tier state that
-    # decides what it trusts and what it spawns. See
-    # security/protected_paths.py for the geometry and its limits.
-    docker_args.extend(protected_paths.readonly_mounts(workspace_real))
-    # ROADMAP_v3 §123 (WD3). The workspace's .git, which git runs hooks
-    # from on the HOST. Off only by `allow_git_writes`, read through the
-    # frozen posture like the backends are.
-    if not posture.current().allow_git_writes:
-        docker_args.extend(protected_paths.git_readonly_mounts(workspace_real))
-        # ROADMAP_v3 §140 (CD2). And every nested repository's, under the
-        # same switch, within the search's bounds.
-        nested = protected_paths.nested_git_dirs(workspace_real)
-        docker_args.extend(
-            protected_paths.nested_git_readonly_mounts(workspace_real, nested))
-        # ROADMAP_v3 §143 (HK4). And the files in those repositories' trees
-        # that git runs on the host -- the hooks path, `.husky`, pre-commit's
-        # and lefthook's configuration -- where they already exist, under
-        # the same switch and from the same search.
-        docker_args.extend(
-            git_hooks.hook_readonly_mounts(workspace_real, nested))
+    if network_rights is not None:
+        docker_args.extend(["--user", "0:0", "--cap-drop", "ALL"])
+        for right in network_rights:
+            docker_args.extend(["--cap-add", right])
+        if ipv6:
+            docker_args.extend(["--sysctl", "net.ipv6.conf.lo.disable_ipv6=0"])
+    if workspace_access != "none":
+        docker_args.extend(_venastine_hidden_mount(workspace_real))
+        # Kept separate from the line above because the two answer different
+        # questions: that one protects a PROJECT's `.venastine/`, this one
+        # protects the HARNESS -- its source, and the user-tier state that
+        # decides what it trusts and what it spawns. See
+        # security/protected_paths.py for the geometry and its limits.
+        docker_args.extend(protected_paths.readonly_mounts(workspace_real))
+        # ROADMAP_v3 §123 (WD3). The workspace's .git, which git runs hooks
+        # from on the HOST. Off only by `allow_git_writes`, read through the
+        # frozen posture like the backends are.
+        if not posture.current().allow_git_writes:
+            docker_args.extend(
+                protected_paths.git_readonly_mounts(workspace_real))
+            # ROADMAP_v3 §140 (CD2). And every nested repository's, under the
+            # same switch, within the search's bounds.
+            nested = protected_paths.nested_git_dirs(workspace_real)
+            docker_args.extend(
+                protected_paths.nested_git_readonly_mounts(
+                    workspace_real, nested))
+            # ROADMAP_v3 §143 (HK4). And the files in those repositories' trees
+            # that git runs on the host -- the hooks path, `.husky`,
+            # pre-commit's and lefthook's configuration -- where they already
+            # exist, under the same switch and from the same search.
+            docker_args.extend(
+                git_hooks.hook_readonly_mounts(workspace_real, nested))
+    for host, inside, mode in mounts:
+        if mode not in ("ro", "rw"):
+            raise ValueError(f"a mount is ro or rw, not {mode!r}")
+        docker_args.extend(["-v", f"{os.path.realpath(host)}:{inside}"
+                            + (":ro" if mode == "ro" else "")])
 
+    docker_args.extend(_proxy_flags(runtime, network))
     docker_args.extend(["-e", "PATH=/usr/bin:/bin:/usr/local/bin"])
+    for pair in env:
+        docker_args.extend(["-e", pair])
     docker_args.append(config.SANDBOX_DOCKER_IMAGE)
+    if program is not None:
+        # §166 (PN24). A plugin's argv is the harness's own runner or pip,
+        # never text a model wrote, so it takes no shell and no wrapper.
+        return docker_args + list(program)
     if session_timeout_s is not None:
         docker_args.extend(["timeout", "-k", "10", str(session_timeout_s)])
     if prompt_token:
@@ -3566,26 +3689,22 @@ def _run_docker(
             timeout=config.SANDBOX_TIMEOUT_SECONDS,
         )
         return disk_guard.note_stop({
-            "stdout": stdout[:config.MAX_READ_CHARS],
-            "stderr": stderr[:config.MAX_READ_CHARS],
+            "stdout": stdout,
+            "stderr": stderr,
             "return_code": proc.returncode,
         }, watch.close())
     except subprocess.TimeoutExpired:
         # Kill the container explicitly — killing the CLI client
         # (proc.kill()) does NOT stop the container under the daemon.
         _kill_container(runtime, container_name)
-        if proc is not None:
-            proc.kill()
-            proc.wait()
+        proc.kill()
+        proc.wait()
         return {
             "stdout": "",
             "stderr": f"Command timed out after {config.SANDBOX_TIMEOUT_SECONDS}s",
             "return_code": -1,
         }
     except FileNotFoundError:
-        if proc is not None:
-            proc.kill()
-            proc.wait()
         raise SandboxUnavailable(
             f"The {runtime} CLI was not found. {CONTAINER_ADVICE} "
             f"{HOST_FALLBACK_ADVICE}"
@@ -3596,14 +3715,15 @@ def _run_docker(
 
 
 def _kill_container(runtime: str, name: str) -> None:
-    """`<runtime> kill <name>`, best effort: the one-shot's timeout and its
-    disk bound (§140) stop a container the same way."""
+    """`<runtime> kill <name>`, best effort: the one-shot's timeout, its
+    disk bound (§140) and a session's termination stop a container the same
+    way."""
     try:
         subprocess.run(  # nosec B603 - kills this module's own container; runtime and container name are this module's
             [runtime, "kill", name],
             capture_output=True, timeout=10,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):
         pass  # the runtime is gone or hung; the caller's process kill still runs
 
 
@@ -3691,8 +3811,8 @@ def _run_wsl_process(args: list, secret,
         )
         _note_sudo_auth_failure(stderr, BACKEND_WSL, secret is not None)
         return disk_guard.note_stop({
-            "stdout": stdout[:config.MAX_READ_CHARS],
-            "stderr": stderr[:config.MAX_READ_CHARS],
+            "stdout": stdout,
+            "stderr": stderr,
             "return_code": proc.returncode,
         }, watch.close())
     except subprocess.TimeoutExpired:
@@ -3705,9 +3825,6 @@ def _run_wsl_process(args: list, secret,
             "return_code": -1,
         }
     except FileNotFoundError:
-        if proc is not None:
-            proc.kill()
-            proc.wait()
         raise SandboxUnavailable(
             "wsl.exe was not found, so the WSL backend cannot run "
             "anything.") from None
@@ -3841,8 +3958,8 @@ def _run_ssh_process(args: list, env: dict, used_secrets: bool,
         if proc.returncode == 255 and not stdout:
             raise SandboxUnavailable(_ssh_failed_to_start(stderr))
         return {
-            "stdout": stdout[:config.MAX_READ_CHARS],
-            "stderr": stderr[:config.MAX_READ_CHARS],
+            "stdout": stdout,
+            "stderr": stderr,
             "return_code": proc.returncode,
         }
     except subprocess.TimeoutExpired:
@@ -3857,9 +3974,6 @@ def _run_ssh_process(args: list, env: dict, used_secrets: bool,
             "return_code": -1,
         }
     except FileNotFoundError:
-        if proc is not None:
-            proc.kill()
-            proc.wait()
         raise SandboxUnavailable(
             f"{_ssh_binary()!r} was not found, so the SSH backend cannot "
             f"run anything.") from None
@@ -3901,18 +4015,39 @@ def _unix_resource_limits(
     return _set_limits
 
 
+def fallback_limits_disabled_reason() -> str | None:
+    """Why a native command gets no rlimits, shared by execution and diagnostics."""
+    if posture.current().host_no_limits_active:
+        return "host_no_limits"
+    if platform.system() == "Windows":
+        return "Windows"
+    return None
+
+
+def _fallback_preexec(
+    cpu_seconds: Optional[int] = None,
+) -> Optional[Callable[[], None]]:
+    """Limits for both host routes unless host_no_limits or running on Windows."""
+    if fallback_limits_disabled_reason() is not None:
+        return None
+    if cpu_seconds is None:
+        return _unix_resource_limits()
+    return _unix_resource_limits(cpu_seconds=cpu_seconds)
+
+
 def _run_subprocess_fallback(
     command: str,
     workspace_dir: str,
     shell_binary: str,
 ) -> dict:
-    """Run a command via subprocess with shell interpretation, scrubbed
-    env, timeout, and platform-specific resource limits.
+    """Run a command via subprocess with shell interpretation, timeout,
+    disk_guard, and (unless `host_inherit_environment` and `host_no_limits`) scrubbed env and
+    Unix resource limits.
 
     WARNING: no filesystem isolation — absolute paths can escape the
-    workspace. No network restriction. This is the insecure fallback.
+    workspace. Both the explicit and fallback host routes have network access.
     """
-    preexec = _unix_resource_limits()
+    preexec = _fallback_preexec()
 
     # ITS OWN PROCESS GROUP ON POSIX, so the timeout path below can
     # signal the GROUP. Without it the shell was killed and its
@@ -3935,7 +4070,7 @@ def _run_subprocess_fallback(
         proc = subprocess.Popen(
             [shell_binary, "-c", command],
             cwd=workspace_dir,
-            env=_scrubbed_env(),
+            env=_fallback_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             # DEVNULL rather than INHERITED, which is what
@@ -3959,7 +4094,7 @@ def _run_subprocess_fallback(
             "return_code": -1,
         }
     except OSError as e:
-        # See _run_inert: on Windows a bad CWD is NotADirectoryError, not
+        # On Windows a bad CWD is NotADirectoryError, not
         # FileNotFoundError, and escaped as an unhandled exception.
         return {
             "stdout": "",
@@ -3989,9 +4124,9 @@ def _run_subprocess_fallback(
             "with your own authority, since this route has no "
             "isolation.")
         return {
-            "stdout": (stdout or "")[:config.MAX_READ_CHARS],
+            "stdout": (stdout or ""),
             "stderr": ((stderr or "") + ("\n" if stderr else "")
-                       + note)[:config.MAX_READ_CHARS],
+                       + note),
             "return_code": -1,
         }
     except BaseException:
@@ -4005,8 +4140,8 @@ def _run_subprocess_fallback(
         raise
 
     return disk_guard.note_stop({
-        "stdout": (stdout or "")[:config.MAX_READ_CHARS],
-        "stderr": (stderr or "")[:config.MAX_READ_CHARS],
+        "stdout": (stdout or ""),
+        "stderr": (stderr or ""),
         "return_code": proc.returncode,
     }, watch.close())
 
@@ -4022,17 +4157,14 @@ def run_sandboxed(
     shell_binary: Optional[str] = None,
     docker_available: Optional[bool] = None,
     profile: Optional[CommandProfile] = None,
-    backend: str = BACKEND_CONTAINER,
+    backend: str | None = None,
     needs_root: bool = False,
+    clean_output: Callable[[str], str] | None = None,
 ) -> dict:
     """Execute *command* through the appropriate sandbox backend.
 
-    Routing:
-      0. The call asked for WSL or SSH → that backend, or a refusal (SS37)
-      1. Inert command → lightweight subprocess (no Docker/fallback needed)
-      2. Docker available → container with volume mount
-      3. Fallback enabled → subprocess with shell interpretation
-      4. Otherwise → SandboxUnavailable
+    Only an omitted backend may fall back. Supplying a backend pins the
+    destination even if the requested backend cannot run the command.
 
     *docker_available* can be pre-computed by the caller (e.g. the
     approval check) to avoid a TOCTOU gap where Docker status changes
@@ -4045,14 +4177,14 @@ def run_sandboxed(
     says what the host can give, and merging them would make one of those
     two questions unaskable.
 
-    Returns ``{"stdout": str, "stderr": str, "return_code": int}``.
+    Returns ``{"stdout": str, "stderr": str, "return_code": int}``, each
+    stream through *clean_output* and then within `max_tool_output_chars`, with a
+    line where its middle was cut (`_bounded`).
     """
     # BEFORE makedirs, and before any backend is chosen. A workspace
     # overlapping the harness's own tree is a configuration error, and
     # CREATING such a directory is already the wrong move. One check here
-    # rather than one inside _run_docker, so the inert path and the
-    # subprocess fallback -- which mount nothing and would otherwise be
-    # exempt by accident -- refuse it too.
+    # ensures the native shell and remote backends also respect this boundary.
     refusal = protected_paths.check_workspace(workspace_dir)
     if refusal:
         raise SandboxUnavailable(refusal)
@@ -4066,44 +4198,21 @@ def run_sandboxed(
         if refusal:
             raise SandboxUnavailable(refusal)
 
-    # Not on the WSL route, which runs `bash` IN THE DISTRO and never reads
-    # this. `detect_shell()` probes pwsh and then powershell with a 5s
-    # timeout each, so a WSL call was paying for a Windows shell it does
-    # not use -- and asking the host what shell it has, in order to run a
-    # command somewhere else, is the wrong question as well as a slow one.
-    if shell_binary is None and backend != BACKEND_WSL:
-        shell_binary = detect_shell()
-
-    # Audit #50: nothing else in the codebase ever created WORKSPACE_DIR,
-    # so on a fresh clone it does not exist -- and subprocess raises
-    # FileNotFoundError for a missing CWD exactly as it does for a missing
-    # executable, so both backends reported "Command not found" / "Shell
-    # binary not found" while naming the directory in the same breath.
-    # Every other state path in the project is created by whoever needs
-    # it; this is the one that had three consumers and no creator.
-    os.makedirs(workspace_dir, exist_ok=True)
-
     if profile is None:
         profile = classify_command(command, workspace_dir)
-
-    # Use pre-computed Docker status if provided (fixes TOCTOU), otherwise
-    # probe now. HOST_READ never needs the answer, so it does not pay for
-    # the probe, which is how this function always behaved.
-    if docker_available is None and profile.tier != HOST_READ:
+    if docker_available is None and backend in (None, BACKEND_CONTAINER):
         docker_available = is_docker_available()
-    # ROADMAP_v3 §49. The branch ladder below is `_route`'s, shared with
-    # `start_sandboxed`, so a background session is routed by the same
-    # decision a one-shot command is (EP6 keeps it agreeing with
-    # containment_for).
     route = _route(profile, bool(docker_available), backend)
+    if route == ROUTE_UNAVAILABLE:
+        raise SandboxUnavailable(_unavailable_message(backend))
+    os.makedirs(workspace_dir, exist_ok=True)
 
-    # ROADMAP_v3 §49 slice 3 (SS38). Above HOST_READ, because a call that
-    # asked for WSL must not be handed to the Windows host by a tier.
     if route == ROUTE_WSL:
         logger.debug("WSL path (%s): %s", wsl_distro(), command[:80])
         return _annotate(
-            _run_wsl(command, workspace_dir, argv=(profile.tier == INERT),
-                     as_root=needs_root),
+            _bounded(_run_wsl(command, workspace_dir,
+                              argv=(profile.tier == INERT),
+                              as_root=needs_root), clean_output),
             profile, "wsl", needs_root)
 
     if route == ROUTE_SSH:
@@ -4115,18 +4224,13 @@ def run_sandboxed(
         # machine, by the target's name, read before the run so a switch
         # landing during it cannot relabel it.
         named = ssh_target_named()
-        result = _annotate(_run_ssh(command, workspace_dir, needs_root),
-                           profile, "ssh", needs_root)
+        result = _annotate(
+            _bounded(_run_ssh(command, workspace_dir, needs_root),
+                     clean_output),
+            profile, "ssh", needs_root)
         if isinstance(result, dict) and "ran_on" in result and named:
             result["ssh_target"] = named
         return result
-
-    # HOST_READ names a file the container cannot see, so it has exactly
-    # one backend and takes it before Docker is even considered.
-    if route == ROUTE_HOST_READ:
-        logger.debug("Host read, using light path: %s", command[:80])
-        return _annotate(_run_inert(command, workspace_dir, shell_binary),
-                         profile, "host")
 
     if route == ROUTE_CONTAINER:
         network = profile.network
@@ -4143,44 +4247,26 @@ def run_sandboxed(
         # paths too, and it collides with every test that patches Popen
         # to inspect the argv -- subprocess.run goes through Popen.
         _log_image_identity(runtime)
-        return _annotate(
-            _run_docker(command, workspace_dir, shell_binary, network,
-                        # §46 (EP5). An inert command has no
-                        # metacharacters by construction, so it needs no
-                        # shell -- and giving it one would put a THIRD
-                        # tokeniser between the classifier and the
-                        # executor, which is the gap #157 came through
-                        # twice. argv keeps the `shell=False` semantics
-                        # the light path always had.
-                        argv=(profile.tier == INERT),
-                        runtime=runtime),
-            profile, "container")
+        result = _run_docker(
+            command, workspace_dir, shell_binary, network,
+            # §46 (EP5). An inert command has no metacharacters by
+            # construction, so it needs no shell -- and giving it one would
+            # put a THIRD tokeniser between the classifier and the executor,
+            # which is the gap #157 came through twice. argv keeps the
+            # `shell=False` semantics the light path always had.
+            argv=(profile.tier in (INERT, HOST_READ)),
+            runtime=runtime)
+        return _annotate(_bounded(result, clean_output), profile, "container")
 
-    # §46 (EP5). Docker is down. An inert command still has somewhere to
-    # go -- the light path it used to take unconditionally -- and the
-    # approval answer is the same under either containment (see
-    # containment_for). What the model is told changes, and that is the
-    # point of saying it: `ran_on` reports "host" here.
-    if route == ROUTE_INERT_HOST:
-        logger.debug(
-            "Docker unavailable, inert command on the host: %s",
-            command[:80],
-        )
-        return _annotate(_run_inert(command, workspace_dir, shell_binary),
-                         profile, "host")
-
-    if route == ROUTE_FALLBACK:
-        logger.warning(
-            "Using INSECURE subprocess fallback: %s", command[:80],
-        )
-        return _annotate(
-            _run_subprocess_fallback(command, workspace_dir, shell_binary),
-            profile, "host")
+    if route in (ROUTE_HOST, ROUTE_FALLBACK):
+        _log_host_execution(route)
+        result = _run_subprocess_fallback(command, workspace_dir, shell_binary or detect_shell())
+        return _annotate(_bounded(result, clean_output), profile, "host")
 
     raise SandboxUnavailable(_unavailable_message(backend))
 
 
-def _unavailable_message(backend: str = BACKEND_CONTAINER) -> str:
+def _unavailable_message(backend: str | None = None) -> str:
     """What a caller is told when no backend can run a command.
 
     The probe's reason goes in because the case it exists for is otherwise
@@ -4199,6 +4285,11 @@ def _unavailable_message(backend: str = BACKEND_CONTAINER) -> str:
     if backend == BACKEND_SSH:
         return ssh_unavailable_reason() or (
             "The SSH backend cannot run this command.")
+    if backend == BACKEND_HOST:
+        return ("The host backend is disabled. Direct host selection requires "
+                "host_commands in config.yaml and a local installation.")
+    if backend not in (None, BACKEND_CONTAINER):
+        return "Unknown shell backend."
     reason = _known_unavailable_reason()
     return (
         "No container runtime can run the sandbox"
@@ -4216,11 +4307,10 @@ def _unavailable_message(backend: str = BACKEND_CONTAINER) -> str:
 # one's orphans. Minted once, at import.
 PROCESS_TOKEN = f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
 
-ROUTE_HOST_READ = "host_read"
+ROUTE_HOST = "host"
 ROUTE_CONTAINER = "container"
 ROUTE_WSL = "wsl"
 ROUTE_SSH = "ssh"
-ROUTE_INERT_HOST = "inert_host"
 ROUTE_FALLBACK = "fallback"
 ROUTE_UNAVAILABLE = "unavailable"
 
@@ -4354,40 +4444,38 @@ def _drain_after_kill(proc) -> tuple:
         return "", ""
 
 
+def host_fallback_for(backend: str | None, docker_available: bool) -> bool:
+    """Only an omitted backend can acquire this route, even after a runtime change."""
+    return backend is None and not docker_available and posture.current().host_fallback_active
+
+
 def _route(profile: CommandProfile, docker_available: bool,
-           backend: str = BACKEND_CONTAINER) -> str:
-    """Which backend runs *profile*: the executor's half of EP6.
+           backend: str | None = None) -> str:
+    """One routing decision for the gate, one-shot commands and sessions.
 
-    `run_sandboxed` and `start_sandboxed` both route through here, so a
-    background session cannot be routed by a different decision from a
-    one-shot command. `containment_for` is still the gate's half, written
-    separately on purpose (§46, EP6), and tests/test_session_backends.py
-    holds the two against each other for every tier, runtime answer,
-    backend and fallback posture.
-
-    THE WSL BRANCH IS FIRST, ABOVE HOST_READ (SS38), and that order is the
-    decision rather than a consequence of one. `cat /etc/passwd` asked for
-    on WSL classifies HOST_READ -- the argument is outside the workspace,
-    which is true on either machine -- and the old ladder would have run it
-    through `_run_inert` on WINDOWS, against `C:\\etc\\passwd`, with
-    whichever `cat` is first on the user's PATH. The tier keeps its whole
-    meaning (`escapes_workspace` still forces a prompt in every mode but
-    `never`); what it must not do is choose a machine the call did not ask
-    for and the prompt did not name.
+    The profile describes the command and never grants a host route.
+    None means omitted. Explicit container requests fail closed.
     """
     if backend == BACKEND_WSL:
         return ROUTE_WSL if wsl_available() else ROUTE_UNAVAILABLE
     if backend == BACKEND_SSH:
         return ROUTE_SSH if ssh_available() else ROUTE_UNAVAILABLE
-    if profile.tier == HOST_READ:
-        return ROUTE_HOST_READ
+    if backend == BACKEND_HOST:
+        return ROUTE_HOST if posture.current().host_selectable else ROUTE_UNAVAILABLE
+    if backend not in (None, BACKEND_CONTAINER):
+        return ROUTE_UNAVAILABLE
     if docker_available:
         return ROUTE_CONTAINER
-    if profile.tier == INERT:
-        return ROUTE_INERT_HOST
-    if posture.current().allow_insecure_fallback:
+    if host_fallback_for(backend, docker_available):
         return ROUTE_FALLBACK
     return ROUTE_UNAVAILABLE
+
+
+def _log_host_execution(route: str) -> None:
+    logger.warning("Running a native host shell (%s, own environment=%s, "
+                   "no limits=%s)", route,
+                   posture.current().host_environment_active,
+                   posture.current().host_no_limits_active)
 
 
 def _isolation_kwargs() -> dict:
@@ -4572,20 +4660,6 @@ class SessionProcess:
         which is every kind but interactive."""
         return self._proc.stdin
 
-    @property
-    def pid(self) -> int:
-        return self._proc.pid
-
-    @property
-    def returncode(self) -> Optional[int]:
-        return self._proc.returncode
-
-    def poll(self) -> Optional[int]:
-        code = self._proc.poll()
-        if code is not None:
-            self.release_credentials()
-        return code
-
     def wait(self, timeout: Optional[float] = None) -> Optional[int]:
         """The exit code, or None if the process is still running when
         *timeout* runs out."""
@@ -4661,16 +4735,11 @@ class DockerSessionProcess(SessionProcess):
         # The container, not the CLI client: killing the client does NOT
         # stop the container under the daemon, which is `_run_docker`'s own
         # lesson on its timeout path.
-        try:
-            subprocess.run([self.runtime, "kill", self.name],  # nosec B603 - kills this session's own container; runtime and name are this module's
-                           capture_output=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
-            pass  # the runtime is gone or hung; best effort on the way out
+        _kill_container(self.runtime, self.name)
 
 
 class HostSessionProcess(SessionProcess):
-    """A session on the host -- a host read, an inert command with no
-    runtime, or the insecure fallback -- killed as a process GROUP, since a
+    """A native session, selected or fallback, killed as a process GROUP since a
     shell's children are what actually do the work (SS15)."""
 
     ran_on = "host"
@@ -4743,7 +4812,7 @@ def start_sandboxed(
     docker_available: bool,
     timeout_s: int,
     shell_binary: Optional[str] = None,
-    backend: str = BACKEND_CONTAINER,
+    backend: str | None = None,
     needs_root: bool = False,
 ) -> SessionProcess:
     """Start *command* as a background session and return at once.
@@ -4765,13 +4834,15 @@ def start_sandboxed(
         refusal = sudo_refusal(backend)
         if refusal:
             raise SandboxUnavailable(refusal)
-    os.makedirs(workspace_dir, exist_ok=True)
     route = _route(profile, bool(docker_available), backend)
+    if route == ROUTE_UNAVAILABLE:
+        raise SandboxUnavailable(_unavailable_message(backend))
+    os.makedirs(workspace_dir, exist_ok=True)
     sudo_secret = _sudo_secret(backend) if needs_root else None
     # ROADMAP_v3 §140 (CD3, CD4). Every route that writes on this machine;
     # not SSH's, whose disk is the remote's, and not a read.
     guard = (disk_guard.start(workspace_dir)
-             if route in (ROUTE_WSL, ROUTE_CONTAINER, ROUTE_FALLBACK)
+             if route in (ROUTE_WSL, ROUTE_CONTAINER, ROUTE_HOST, ROUTE_FALLBACK)
              else None)
     try:
         if route == ROUTE_WSL:
@@ -4822,7 +4893,7 @@ def start_sandboxed(
             name = f"session-{uuid.uuid4().hex[:12]}"
             args = _docker_argv(
                 command, workspace_dir, profile.network,
-                profile.tier == INERT, runtime, name,
+                profile.tier in (INERT, HOST_READ), runtime, name,
                 session_timeout_s=int(timeout_s) + SESSION_TIMEOUT_MARGIN_S)
             try:
                 proc = _popen_session(args)
@@ -4832,17 +4903,12 @@ def start_sandboxed(
                     f"{HOST_FALLBACK_ADVICE}") from None
             return _watched(DockerSessionProcess(
                 proc, runtime=runtime, name=name, tier=profile.tier), guard)
-        if route in (ROUTE_HOST_READ, ROUTE_INERT_HOST):
-            proc = _popen_session(_inert_argv(command), cwd=workspace_dir,
-                                  env=_scrubbed_env())
-            return HostSessionProcess(proc, tier=profile.tier)
-        if route == ROUTE_FALLBACK:
-            logger.warning("Using INSECURE subprocess fallback for a "
-                           "session: %s", command[:80])
+        if route in (ROUTE_HOST, ROUTE_FALLBACK):
+            _log_host_execution(route)
             proc = _popen_session(
                 [shell_binary or detect_shell(), "-c", command],
-                cwd=workspace_dir, env=_scrubbed_env(),
-                preexec_fn=_unix_resource_limits(cpu_seconds=timeout_s))
+                cwd=workspace_dir, env=_fallback_env(),
+                preexec_fn=_fallback_preexec(cpu_seconds=timeout_s))
             return _watched(HostSessionProcess(proc, tier=profile.tier),
                             guard)
     except SandboxUnavailable:
@@ -4910,8 +4976,9 @@ def start_interactive(
             "shell_background with backend 'wsl' for a command that does "
             "not need to be typed into, or open an interactive shell "
             "without asking for WSL.")
-    os.makedirs(workspace_dir, exist_ok=True)
-    route = _route(profile, bool(docker_available))
+    if backend != BACKEND_CONTAINER or profile.tier == HOST_READ:
+        raise SandboxUnavailable("An interactive shell requires the container backend.")
+    route = _route(profile, bool(docker_available), BACKEND_CONTAINER)
     if route != ROUTE_CONTAINER:
         raise SandboxUnavailable(
             "An interactive shell needs a container runtime, and none is "
@@ -4921,6 +4988,7 @@ def start_interactive(
             "and programs taking their non-interactive path. Install Docker "
             "or Podman, or use shell_background for a command that does not "
             "need to be typed into.")
+    os.makedirs(workspace_dir, exist_ok=True)
     runtime = known_runtime()
     _log_image_identity(runtime)
     name = f"session-{uuid.uuid4().hex[:12]}"

@@ -86,7 +86,7 @@ class TestTheHarnessDoesNotKnowThePosture:
     def test_the_shipped_config_is_not_in_the_posture(self):
         wrong = container_setup.check_posture(_yaml_text())
         assert "shell_approval_mode" in wrong
-        assert "auto_approve_sandbox_fallback" in wrong
+        assert "host_fallback" in wrong and "host_commands" in wrong
 
 
 class TestThePostureIsOrdinaryConfig:
@@ -100,8 +100,8 @@ class TestThePostureIsOrdinaryConfig:
         cfg = config_schema.validate(config_schema.read_document(str(target)),
                                      source=str(target))
         assert cfg.shell_approval_mode == "never"
-        assert cfg.sandbox_timeout_seconds == 600
-        assert cfg.max_iterations == 150
+        assert cfg.shell_timeout_s == 600
+        assert cfg.max_steps == 150
         assert container_setup.check_posture(
             target.read_text(encoding="utf-8")) == []
 
@@ -112,16 +112,35 @@ class TestThePostureIsOrdinaryConfig:
         assert set(before) == set(after), "the posture added or removed a key"
         changed = {key for key in before if before[key] != after[key]}
         allowed = (set(container_setup.POSTURE)
-                   | {"sandbox_timeout_seconds", "max_iterations"}
+                   | {container_setup.SHELL_TIMEOUT_KEY,
+                      container_setup.STEP_CAP_KEY}
                    | {key for key in before
-                      if key.startswith(container_setup.ALL_APPROVALS_OFF + ".")})
+                      if key.startswith(container_setup.TOOLS + ".")
+                      and before[key] == container_setup.ASK})
         assert changed <= allowed, changed - allowed
         assert "shell_approval_mode" in changed
 
-    def test_every_tool_approval_is_off(self):
-        doc = _load(container_setup.apply_posture(_yaml_text()))
-        approvals = doc[container_setup.ALL_APPROVALS_OFF]
-        assert approvals and all(value is False for value in approvals.values())
+    def test_no_tool_is_left_asking(self):
+        shipped = _load(_yaml_text())[container_setup.TOOLS]
+        assert container_setup.ASK in shipped.values()
+        tools = _load(container_setup.apply_posture(_yaml_text()))[
+            container_setup.TOOLS]
+        assert tools and container_setup.ASK not in tools.values()
+
+    def test_a_tool_shipped_disabled_and_not_named_stays_disabled(self):
+        text = _yaml_text().replace("  read_source: allowed",
+                                    "  read_source: disabled", 1)
+        tools = _load(container_setup.apply_posture(text))[
+            container_setup.TOOLS]
+        assert tools["read_source"] == "disabled"
+
+    def test_the_host_fallback_runs_only_where_host_commands_allow_it(self):
+        """host_fallback does nothing while host_commands is disabled, and
+        under `never` only `allowed` runs: the two go together."""
+        assert container_setup.POSTURE["host_fallback"] is True
+        assert container_setup.POSTURE["host_commands"] == "allowed"
+        for key in ("host_inherit_environment", "host_no_limits"):
+            assert key not in container_setup.POSTURE
 
     def test_a_key_the_config_lost_is_an_error_not_an_addition(self):
         text = _yaml_text().replace("allow_git_writes:", "renamed_git_writes:", 1)
@@ -142,7 +161,7 @@ class TestNoSettingsFileCarriesIt:
         posture sets, so the posture cannot arrive with a repository."""
         from core.config_loader import _KNOWN_SETTINGS, _KNOWN_TUI
         top = {key.split(".")[0] for key in container_setup.POSTURE}
-        top.add(container_setup.ALL_APPROVALS_OFF)
+        top.add(container_setup.TOOLS)
         assert not (top & set(_KNOWN_SETTINGS))
         assert not (top & set(_KNOWN_TUI))
 

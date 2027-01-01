@@ -162,14 +162,3 @@ def forget_window(provider_name: str, model: str) -> str:
     if windows.pop(_key(provider_name, model), None) is None:
         return "absent"
     return "removed" if _write(windows, "clear") else "failed"
-
-
-def all_windows() -> dict:
-    """{(provider, model): tokens}, for a report. Empty when nothing is set."""
-    out = {}
-    for key, value in _read_raw().items():
-        provider, _, model = key.partition("|")
-        if model and isinstance(value, int) and not isinstance(value, bool) \
-                and value > 0:
-            out[(provider, model)] = value
-    return out

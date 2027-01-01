@@ -62,6 +62,7 @@ arithmetic, the corrective wording and the trace line keep one copy (SR6).
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from typing import Any, Optional
 
@@ -104,11 +105,45 @@ class CutOffAnswer(ValueError):
     not write JSON", which are two facts with two different remedies."""
 
 
-def _cut(response) -> bool:
-    """Whether the loop stopped `response` at the output ceiling."""
-    from core.loop import MAX_TOKENS_STOP
+class RefusedAnswer(ValueError):
+    """ROADMAP_v4 §179 (SF6). A pass's answer that its provider stopped for
+    its content before it finished, and that cannot be used as it stands.
 
-    return getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
+    NOT a `CutOffAnswer`, though the two are judged alike: a batched pass
+    asks a cut batch again in halves, because the ceiling is what cut it and
+    a half fits. Smaller questions are no answer to a provider that declined
+    the content, and would be a refusal each."""
+
+
+def _unfinished(response) -> bool:
+    """Whether `response` ended before the model was done with it: at the
+    output ceiling (ROADMAP_v3 §104), or because the provider stopped it for
+    its content (ROADMAP_v4 §179, SF6). Neither is sent a corrective."""
+    from core.loop import MAX_TOKENS_STOP, REFUSED_STOP
+
+    return getattr(response, "stop_reason", None) in (
+        MAX_TOKENS_STOP, REFUSED_STOP)
+
+
+def refused(label: str, response, why: str) -> RefusedAnswer:
+    """The failure for a pass whose provider stopped its reply."""
+    from core.loop import refusal_note
+
+    return RefusedAnswer(
+        f"{label}'s provider stopped the reply for its content before it "
+        f"finished{refusal_note(getattr(response, 'refusal', None))} -- "
+        f"{why}. It was not asked again: the same request to the same model "
+        f"usually gets the same answer. The run can be resumed, with another "
+        f"model if you choose one.")
+
+
+def _unusable(label: str, error: ValueError, response) -> ValueError:
+    from core.loop import REFUSED_STOP
+
+    if getattr(response, "stop_reason", None) == REFUSED_STOP:
+        return refused(label, response, f"what it returned is not usable "
+                                        f"({str(error).splitlines()[0]})")
+    return _cut_off(label, error, response)
 
 
 def _cut_off(label: str, error: ValueError, response=None) -> CutOffAnswer:
@@ -126,12 +161,58 @@ def _cut_off(label: str, error: ValueError, response=None) -> CutOffAnswer:
 def _used_although_cut(label: str, trace: Optional[list],
                        response=None) -> None:
     from core.client import output_ceiling
+    from core.loop import REFUSED_STOP, refusal_note
 
-    if trace is not None:
+    if trace is not None and getattr(
+            response, "stop_reason", None) == REFUSED_STOP:
+        trace.append(
+            f"{label}: its provider stopped the reply for its content"
+            f"{refusal_note(getattr(response, 'refusal', None))} -- what it "
+            f"returned still parses and passes its check; using it.")
+    elif trace is not None:
         trace.append(
             f"{label}: its reply was cut off at "
             f"{output_ceiling(getattr(response, 'ceiling', None))}, and what "
             f"it returned still parses and passes its check; using it.")
+
+
+#: A fence that opens a block, with its `json` tag if it has one.
+_FENCE = re.compile(r"`{3,}(?:json)?", re.IGNORECASE)
+#: The same on a line of its own, which is where one stands after a sentence.
+_FENCE_LINE = re.compile(r"^[ \t]*`{3,}(?:json)?[ \t]*$",
+                         re.IGNORECASE | re.MULTILINE)
+#: A line that begins like a JSON object or array.
+_JSON_LINE = re.compile(r"^[ \t]*[\[{]", re.MULTILINE)
+
+
+def _fence_after_a_sentence(text: str):
+    """The fence that opens the answer when words come before it ("Here is
+    the JSON:"), or None. Not when a line before it begins like JSON: that
+    may be the answer, or the first part of it. Nor when nothing follows
+    it, because that is a closing fence."""
+    fence = _FENCE_LINE.search(text)
+    if (fence is None or fence.end() == len(text)
+            or _JSON_LINE.search(text[:fence.start()])):
+        return None
+    return fence
+
+
+def _fenced_value(text: str, fence, one_block: bool) -> Any:
+    """The JSON value that begins after `fence`.
+
+    The DECODER finds where the value ends, not the next three backticks:
+    a quote copied from a README holds some of its own. What follows the
+    value has to be the closing fence, or nothing. `one_block` refuses a
+    second block after that one, because with words around them nothing
+    says which of the two is the answer."""
+    body = text[fence.end():].lstrip()
+    value, end = json.JSONDecoder().raw_decode(body)
+    rest = body[end:].lstrip()
+    if rest and not rest.startswith("```"):
+        raise json.JSONDecodeError("Extra data", body, end)
+    if one_block and "```" in rest.lstrip("`"):
+        raise json.JSONDecodeError("Extra data", body, end)
+    return value
 
 
 def parse_json_response(text: str) -> Any:
@@ -146,16 +227,23 @@ def parse_json_response(text: str) -> Any:
     per factual claim followed by a newline and a closing fence, and it
     failed a run that had spent 4h53m. Only the fence is taken. Any other
     text after the value still fails and is corrected as before, because
-    a second value there could be the rest of the answer."""
+    a second value there could be the rest of the answer.
+
+    Two more shapes are read since the audit before 0.4.0. Backticks INSIDE
+    the value: the text used to be split at every fence, so an answer that
+    quoted a code block was cut there, and again on every retry, because a
+    quote has to be copied exactly. And a sentence before the fence, which
+    cost a whole corrective turn for an answer that was already right."""
     cleaned = text.strip()
-    if cleaned.startswith("```"):
-        cleaned = cleaned.split("```")[1]
-        if cleaned.lower().startswith("json"):
-            cleaned = cleaned[4:]
-        cleaned = cleaned.strip()
-    elif cleaned.endswith("```"):
-        cleaned = cleaned[:-3].rstrip()
     try:
+        fence = _FENCE.match(cleaned)
+        if fence is not None:
+            return _fenced_value(cleaned, fence, one_block=False)
+        fence = _fence_after_a_sentence(cleaned)
+        if fence is not None:
+            return _fenced_value(cleaned, fence, one_block=True)
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3].rstrip()
         return json.loads(cleaned)
     except json.JSONDecodeError as e:
         # Caller-neutral wording: this module also serves §20's reviewer,
@@ -176,7 +264,6 @@ def retry_until_json(
     on_response: Optional[Callable] = None,
     context=None,
     max_total_tokens: Optional[int] = None,
-    validate: Optional[Callable] = None,
     effort: Optional[str] = None,
     activity=None,
 ) -> str:
@@ -211,10 +298,6 @@ def retry_until_json(
     effort        batch 25 (#139): the caller's effort level. A retry is
                   the same pass continuing, so it carries the same level;
                   effort_for() re-validates against this thread's model.
-    validate      §30 (B2). Applied to the PARSED payload; raising
-                  PayloadShapeError re-enters this same loop. None means
-                  "parse is the only contract", which is what the reviewer
-                  wants and what every caller had before §30.
     activity      §47's agent-activity sink, forwarded for the same reason
                   as everything above it: a retry is the same run
                   continuing. It matters MORE here than elsewhere, not
@@ -237,8 +320,7 @@ def retry_until_json(
             provider_name=provider_name, temperature=temperature,
             authorization=authorization, context=context, effort=effort,
             activity=activity, max_total_tokens=max_total_tokens),
-        trace=trace, max_retries=max_retries, on_response=on_response,
-        validate=validate))
+        trace=trace, max_retries=max_retries, on_response=on_response))
 
 
 def stream_until_json(
@@ -277,6 +359,9 @@ def stream_until_json(
     `CutOffAnswer` naming the ceiling. That holds for the first answer and
     for every corrective reply, here rather than in one caller, so §20's
     reviewer keeps the rule the pipeline keeps (SR6).
+
+    ROADMAP_v4 §179 (SF6). An answer the provider stopped for its content
+    is judged by the same rule, and raises `RefusedAnswer`.
     """
     current = response
     raw_text = response.text
@@ -284,12 +369,12 @@ def stream_until_json(
     for attempt in range(max_retries):
         try:
             _check(raw_text, validate)
-            if _cut(current):
+            if _unfinished(current):
                 _used_although_cut(label, trace, current)
             return raw_text
         except ValueError as e:
-            if _cut(current):
-                raise _cut_off(label, e, current) from e
+            if _unfinished(current):
+                raise _unusable(label, e, current) from e
             shape = isinstance(e, PayloadShapeError)
             if trace is not None:
                 # The parse wording is unchanged to the byte. A reader
@@ -319,10 +404,10 @@ def stream_until_json(
     try:
         _check(raw_text, validate)
     except ValueError as e:
-        if _cut(current):
-            raise _cut_off(label, e, current) from e
+        if _unfinished(current):
+            raise _unusable(label, e, current) from e
         raise
-    if _cut(current):
+    if _unfinished(current):
         _used_although_cut(label, trace, current)
     return raw_text
 

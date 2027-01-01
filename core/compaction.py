@@ -37,6 +37,7 @@ import threading
 from typing import Optional
 
 import config
+import config_schema
 from core import agent_activity, config_loader, model_windows, session, usage_view
 from storage import THREAD_KIND_SUBAGENT
 
@@ -230,6 +231,45 @@ def _normalized(model: str) -> str:
     return _DATE_SUFFIX.sub("", name)
 
 
+def describe_context_limit(
+    model: str, provider_name: Optional[str] = None
+) -> tuple[int, str, bool]:
+    """`(tokens, origin, known)` for `model` without logging or mutating
+    `_context_window_warned` (ROADMAP_v3 §109, LC1/LC5).
+
+    Same four-tier precedence as `context_limit()` so `/doctor` and
+    `--doctor` report the exact window and source that compaction uses.
+    """
+    override = model_windows.window_for(provider_name, model)
+    if override:
+        return override, "remembered /window override", True
+
+    if provider_name:
+        # Imported HERE, not at module scope. core/client.py defers its SDK
+        # imports to keep `--help` fast (see its header), and this module is
+        # reached from agents.manager, so a top-level import would both undo
+        # that and add an import cycle. Guarded because a failure to read a
+        # cache must never be the reason a thread cannot compact.
+        try:
+            from core import client as _client
+
+            queried = _client.known_context_window(provider_name, model)
+        except Exception:  # pragma: no cover - defensive
+            queried = None
+        if queried:
+            return queried, "reported by provider (cached)", True
+
+    window = config.MODEL_CONTEXT_WINDOWS.get(_normalized(model))
+    if window is not None:
+        return (window, config_schema.fact_origin(_normalized(model),
+                                                 "context_window"), True)
+    return (
+        config.DEFAULT_CONTEXT_WINDOW,
+        "default_context_window in config.yaml",
+        False,
+    )
+
+
 def context_limit(model: str, provider_name: Optional[str] = None) -> int:
     """The model's context window, for the pipeline backstop (M6).
 
@@ -284,39 +324,20 @@ def context_limit(model: str, provider_name: Optional[str] = None) -> int:
     when every chat compacts. That is why source 0 exists at the user tier
     and why the fallback below still warns.
     """
-    override = model_windows.window_for(provider_name, model)
-    if override:
-        return override
-
-    if provider_name:
-        # Imported HERE, not at module scope. core/client.py defers its SDK
-        # imports to keep `--help` fast (see its header), and this module is
-        # reached from agents.manager, so a top-level import would both undo
-        # that and add an import cycle. Guarded because a failure to read a
-        # cache must never be the reason a thread cannot compact.
-        try:
-            from core import client as _client
-
-            queried = _client.known_context_window(provider_name, model)
-        except Exception:  # pragma: no cover - defensive
-            queried = None
-        if queried:
-            return queried
-
-    window = config.MODEL_CONTEXT_WINDOWS.get(_normalized(model))
-    if window is None:
+    tokens, _origin, known = describe_context_limit(model, provider_name)
+    if not known:
         if model not in _context_window_warned:
             _context_window_warned.add(model)
             logger.warning(
                 "No context window known for model %r%s; assuming %s. Set it "
-                "with /window (remembered for this model) or add it to "
-                "model_context_windows in config.yaml -- the compaction trigger, the "
+                "with /window (remembered for this model) or as its "
+                "context_window under models in config.yaml -- the compaction "
+                "trigger, the "
                 "research backstop and the summarizer's input budget all "
                 "fire against this number.", model,
                 f" on {provider_name}" if provider_name else "",
-                config.DEFAULT_CONTEXT_WINDOW)
-        return config.DEFAULT_CONTEXT_WINDOW
-    return window
+                tokens)
+    return tokens
 
 
 def headroom_for(window: int) -> int:
@@ -465,7 +486,7 @@ def _warn_if_the_floor_left_no_room(model: str, provider_name: Optional[str],
     """
     if floor < share:
         return
-    one_read = int(config.MAX_READ_CHARS) // CHARS_PER_TOKEN
+    one_read = _largest_read() // CHARS_PER_TOKEN
     if window - trigger >= one_read:
         return
     key = (provider_name or "", model)
@@ -495,6 +516,12 @@ def _warn_if_the_floor_left_no_room(model: str, provider_name: Optional[str],
         model, where, window - trigger, window, trigger, one_read, settings)
 
 
+def _largest_read() -> int:
+    """The most characters one tool result can add: a file read's bound or
+    every other tool's, whichever is larger (ROADMAP_v4 §177, CV6)."""
+    return max(int(config.MAX_READ_CHARS), int(config.MAX_TOOL_OUTPUT_CHARS))
+
+
 def _warn_if_one_read_cannot_fit(model: str, provider_name: Optional[str],
                                  window: int, share: int, floor: int,
                                  trigger: int) -> None:
@@ -516,7 +543,7 @@ def _warn_if_one_read_cannot_fit(model: str, provider_name: Optional[str],
     """
     if floor >= share:
         return  # the floor binds; the warning above owns that case
-    one_read = int(config.MAX_READ_CHARS) // CHARS_PER_TOKEN
+    one_read = _largest_read() // CHARS_PER_TOKEN
     headroom = window - trigger
     if headroom >= one_read:
         return
@@ -528,11 +555,11 @@ def _warn_if_one_read_cannot_fit(model: str, provider_name: Optional[str],
     logger.warning(
         "Compaction for %r%s fires at %s tokens of a %s-token window, leaving "
         "%s tokens of headroom: less than one bounded tool read "
-        "(max_read_chars is %s characters, about %s tokens), so one large "
-        "read just below the trigger can overflow the window and end the "
-        "turn. A max_read_chars of %s or less in config.yaml keeps a read "
-        "inside it; it applies to every model.",
-        model, where, trigger, window, headroom, config.MAX_READ_CHARS,
+        "(%s characters, about %s tokens), so one large read just below the "
+        "trigger can overflow the window and end the turn. A max_read_chars "
+        "and a max_tool_output_chars of %s or less in config.yaml keep a "
+        "read inside it; they apply to every model.",
+        model, where, trigger, window, headroom, _largest_read(),
         one_read, headroom * CHARS_PER_TOKEN)
 
 
@@ -586,7 +613,12 @@ def derived_trigger(model: str, provider_name: Optional[str] = None) -> int:
     _warn_if_the_floor_left_no_room above is the whole fix, because what was
     missing was never a number.
     """
-    window = context_limit(model, provider_name)
+    return _derived_trigger_for(
+        model, provider_name, context_limit(model, provider_name))
+
+
+def _derived_trigger_for(model: str, provider_name: Optional[str],
+                         window: int) -> int:
     share = window - headroom_for(window)
     floor = _dependent_floor()
     trigger = max(1, share, floor)
@@ -598,7 +630,9 @@ def derived_trigger(model: str, provider_name: Optional[str] = None) -> int:
 
 
 def _trigger_is_configured() -> bool:
-    """Whether settings.json names compaction.trigger_tokens.
+    """Whether a person named a trigger: compaction.trigger_tokens in
+    settings.json, or a number rather than `auto` in config.yaml
+    (ROADMAP_v4 §177, CV12).
 
     The derived trigger is a DEFAULT, so it must not outrank a number a
     human wrote in a config file -- and effective_compaction() cannot tell
@@ -608,8 +642,8 @@ def _trigger_is_configured() -> bool:
     one decision needs, rather than a provenance mechanism the rest of
     that dict has done without.
     """
-    return "trigger_tokens" in (config_loader.get_settings().get(
-        "compaction") or {})
+    return config.COMPACTION_TRIGGER_SET or "trigger_tokens" in (
+        config_loader.get_settings().get("compaction") or {})
 
 
 def thresholds(model: str, mode: str = "working_set",
@@ -637,19 +671,6 @@ def thresholds(model: str, mode: str = "working_set",
     outrank the derivation, which is what makes batch 44 a change of
     DEFAULT rather than a removal of the control.
     """
-    # Resolved HERE because this is the only place the working-set trigger
-    # is read and the only place that knows the model. effective_compaction
-    # stays model-agnostic, and D27's four-tier chain is unchanged -- both
-    # the session value and the derived default arrive through the existing
-    # per-invocation slot rather than adding a fifth tier. An explicit
-    # `overrides` still wins, since nearest is meant to win and the caller
-    # is nearer.
-    trigger = session.trigger_for(provider_name, model)
-    if trigger is None and mode != "backstop" and not _trigger_is_configured():
-        trigger = derived_trigger(model, provider_name)
-    if trigger is not None:
-        overrides = {"trigger_tokens": trigger, **(overrides or {})}
-    settings = config_loader.effective_compaction(overrides)
     if mode == "backstop":
         # ABOVE THE WORKING-SET TRIGGER, STRUCTURALLY (batch 148).
         # "A last resort" is a statement about ORDER, and this was a flat
@@ -674,11 +695,24 @@ def thresholds(model: str, mode: str = "working_set",
         # trigger high enough to still invert this is one that is itself
         # near or above the window, and a reachable backstop under an
         # unreachable trigger is the right way round.
+        window = context_limit(model, provider_name)
         compact_at = max(
-            derived_trigger(model, provider_name) + 1,
-            context_limit(model, provider_name)
-            - config.COMPACTION_PIPELINE_BACKSTOP_TOKENS)
+            _derived_trigger_for(model, provider_name, window) + 1,
+            window - config.COMPACTION_PIPELINE_BACKSTOP_TOKENS)
         return compact_at, compact_at
+    # Resolved HERE because this is the only place the working-set trigger
+    # is read and the only place that knows the model. effective_compaction
+    # stays model-agnostic, and D27's four-tier chain is unchanged -- both
+    # the session value and the derived default arrive through the existing
+    # per-invocation slot rather than adding a fifth tier. An explicit
+    # `overrides` still wins, since nearest is meant to win and the caller
+    # is nearer.
+    trigger = session.trigger_for(provider_name, model)
+    if trigger is None and not _trigger_is_configured():
+        trigger = derived_trigger(model, provider_name)
+    if trigger is not None:
+        overrides = {"trigger_tokens": trigger, **(overrides or {})}
+    settings = config_loader.effective_compaction(overrides)
     compact_at = settings["trigger_tokens"]
     return compact_at - settings["warning_margin_tokens"], compact_at
 
@@ -1019,6 +1053,27 @@ def _target_chars(original_chars: int, strength: int) -> int:
     return int(original_chars * config.COMPACTION_TARGET_RATIOS[strength])
 
 
+#: How much of the output ceiling a summary may be asked to fill. Reasoning
+#: is billed against the same ceiling, and `CHARS_PER_TOKEN` is a guess that
+#: runs high on code and on scripts other than Latin, so half is kept back.
+_SUMMARY_SHARE_OF_REPLY = 0.5
+
+#: What a stored summary ends with when every attempt was cut. The reader is
+#: a model that would take the last sentence for the end of the story.
+CUT_SUMMARY_NOTICE = (
+    "[This summary was cut off at the model's output limit, so whatever came "
+    "after this point is missing from it. The conversation itself is kept "
+    "whole in the thread's archive.]")
+
+
+def _longest_summary_chars(provider_name: str, model: str) -> int:
+    """The longest summary one reply of *model* can be asked for."""
+    from core.client import ceiling_for
+
+    return max(1, int(ceiling_for(provider_name, model)
+                      * _SUMMARY_SHARE_OF_REPLY * CHARS_PER_TOKEN))
+
+
 def _instruction(segment_text: str, target: int, original: int) -> str:
     return (
         f"Summarize the conversation excerpt below.\n\n"
@@ -1087,7 +1142,6 @@ def pin_measurements(thread_id, last_n: int, model: Optional[str] = None,
     Without it the binding-free read below is the fallback, so nothing that
     calls this from outside a run moves.
     """
-    from core import config_loader
     from storage import _ordered_rows, starts_turn
 
     settings = config_loader.effective_compaction()
@@ -1162,6 +1216,19 @@ def _truncate_oldest(text: str, budget: int) -> tuple:
     notice = (f"[Source truncated: the earliest {dropped} characters were "
               f"not summarized.]")
     return f"{notice}\n{text[-keep_chars:]}", notice
+
+
+def _all_pinned_outcome() -> dict:
+    """The outcome for a fold whose newly foldable span is entirely pinned.
+    Shared by the direct empty-segment check and the forced-chain rebuild
+    (#423), so both report the same state and neither calls the compactor."""
+    return {
+        "status": "all-pinned",
+        "kind": "compaction_blocked",
+        "text": ("Context is full, but everything foldable is pinned. "
+                 "Unpin something with /unpin, or let more unpinned "
+                 "turns accumulate."),
+    }
 
 
 def _input_budget(model: str, provider_name: Optional[str] = None) -> int:
@@ -1285,7 +1352,6 @@ def compact(memory, model: str, provider_name: str,
         latest_checkpoint,
         save_checkpoint,
     )
-    storage_advances = advances
 
     if _is_compacting():
         return {"status": "reentrant", "kind": None,
@@ -1342,7 +1408,7 @@ def compact(memory, model: str, provider_name: str,
     # handed an empty segment and summarize its own previous summary,
     # degrading it a little on every attempt. Both spend a real call to
     # achieve nothing.
-    if previous is not None and not storage_advances(
+    if previous is not None and not advances(
             memory.thread_id, previous["covers_up_to_message_id"], watermark):
         logger.debug(
             "Compaction wanted on thread %s but the fold boundary has not "
@@ -1408,13 +1474,7 @@ def compact(memory, model: str, provider_name: str,
         # explicit /compact is refused here for the same reason the
         # no-progress guard refuses one -- degrading a summary is not a
         # tighter compaction of it.
-        return {
-            "status": "all-pinned",
-            "kind": "compaction_blocked",
-            "text": ("Context is full, but everything foldable is pinned. "
-                     "Unpin something with /unpin, or let more unpinned "
-                     "turns accumulate."),
-        }
+        return _all_pinned_outcome()
 
     original = len(segment_text)
     target = _target_chars(original, settings["strength"])
@@ -1435,6 +1495,12 @@ def compact(memory, model: str, provider_name: str,
             memory.thread_id, len(segment_text) // CHARS_PER_TOKEN, budget)
         chaining = True
         segment, segment_text = _build(True)
+        if not segment:
+            # #423: the chained rebuild is the same pinned state reached by
+            # the fallback. Without this, the compactor is handed only the
+            # previous summary and the checkpoint is overwritten with a
+            # re-summary of itself, reported as "0 earlier messages".
+            return _all_pinned_outcome()
         original = len(segment_text)
         target = _target_chars(original, settings["strength"])
         forced_chain_note = (" Chained onto the previous summary because "
@@ -1687,8 +1753,25 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
     warning. It is smaller than what it replaces, which is the whole point;
     discarding it would spend the calls and keep the full history, leaving
     the thread exactly as stuck as before with less budget to fix it.
+
+    A REPLY THE OUTPUT CEILING ENDED IS NOT A SUMMARY, however short it is.
+    Its end is missing, and the end is the newest and least repeated part of
+    what it replaces. On a 1M window the default strength asked for about
+    135,000 tokens of a reply that stops at 32,000, and the piece that came
+    back was under the target, so it was stored as whole. So the target
+    never asks for more than one reply holds, a cut reply is asked for again
+    at half the length, and one that is cut to the last says so in the
+    stored text. A whole summary that is too long beats a cut one.
+
+    NOR IS ONE THE PROVIDER STOPPED FOR ITS CONTENT (ROADMAP_v4 §179, SF7),
+    and that one is not asked for again: the text it was given is what was
+    declined. A whole summary from an earlier try is used, and with none the
+    fold is skipped, because the conversation it would replace is still there.
     """
-    from core.loop import advertisement_facts
+    from core.loop import MAX_TOKENS_STOP, REFUSED_STOP, advertisement_facts
+
+    def _stopped(reply) -> bool:
+        return getattr(reply, "stop_reason", None) == REFUSED_STOP
 
     context = manager.active_context(agent)
     # #228: the catalogs this prompt carries are decided by the run it is
@@ -1701,12 +1784,15 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
     system_prompt = manager.system_prompt_for(
         agent, base_prompt, context=context,
         callable_only=callable_only, granted=granted)
+    run_model = agent.model or model
+    run_provider = agent.provider or provider_name
+    target = min(target, _longest_summary_chars(run_provider, run_model))
     tolerance = int(target * (1 + config.COMPACTION_RATIO_TOLERANCE))
 
     response = loop_cls.run_agent_conversation(
         user_goal=_instruction(segment_text, target, original),
-        model=agent.model or model,
-        provider_name=agent.provider or provider_name,
+        model=run_model,
+        provider_name=run_provider,
         max_steps=1,
         context=context,
         system_prompt=system_prompt,
@@ -1726,29 +1812,60 @@ def _summarize(loop_cls, manager, agent, base_prompt, segment_text, target,
         thread_agent=agent.name,
     )
     summary = (response.text or "").strip()
+    cut = getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
+    whole = None if cut or _stopped(response) else summary
+    asked = target
 
     for _ in range(max_retries):
-        if not summary:
+        if _stopped(response):
+            break
+        if cut:
+            asked = max(1, asked // 2)
+            message = (
+                f"That summary reached the limit on one reply before it was "
+                f"finished, so its end is missing. Write the whole summary "
+                f"again from the start, in at most {asked} characters -- "
+                f"drop the least important material rather than making the "
+                f"remaining facts vaguer. Output only the summary.")
+        elif not summary:
             logger.warning("Compactor returned nothing; compaction skipped.")
             return None
-        if len(summary) <= tolerance:
+        elif len(summary) <= tolerance:
             return summary
-        response = loop_cls.continue_conversation(
-            thread_id=response.thread_id,
-            message=(
+        else:
+            message = (
                 f"That summary is {len(summary)} characters; the target is "
                 f"{target}. Tighten it -- drop the least important material "
                 f"rather than making the remaining facts vaguer. Output only "
-                f"the summary."),
+                f"the summary.")
+        response = loop_cls.continue_conversation(
+            thread_id=response.thread_id,
+            message=message,
             system_prompt=system_prompt,
-            model=agent.model or model,
-            provider_name=agent.provider or provider_name,
+            model=run_model,
+            provider_name=run_provider,
             max_steps=1,
             context=context,
             authorization=authorization,
         )
         summary = (response.text or "").strip()
+        cut = getattr(response, "stop_reason", None) == MAX_TOKENS_STOP
+        if not cut and not _stopped(response):
+            whole = summary
 
+    if _stopped(response):
+        logger.warning(
+            "The compactor's provider stopped its summary for its content; %s.",
+            "using the whole one before it" if whole else "compaction skipped")
+        return whole or None
+    if cut and summary and not whole:
+        logger.warning(
+            "Every summary the compactor wrote was cut off at the output "
+            "ceiling (`max_tokens` in config.yaml), the last at %s "
+            "characters; using it, marked as cut.", len(summary))
+        return f"{summary}\n\n{CUT_SUMMARY_NOTICE}"
+    if cut:
+        summary = whole
     if not summary:
         logger.warning("Compactor returned nothing; compaction skipped.")
         return None

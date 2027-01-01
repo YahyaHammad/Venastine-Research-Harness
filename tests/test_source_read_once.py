@@ -54,6 +54,7 @@ from tools.registry import registry
 
 URL = "https://example.com/paper"
 FINAL = "https://example.com/paper-final"
+PAGE = fetch_url.MAX_CONTENT_CHARS
 
 # Every position distinct, so a test cannot pass on the wrong slice.
 DOCUMENT = "".join(f"#{i:07d} " for i in range(10_000))[:80_000]
@@ -102,7 +103,7 @@ class TestTheCorpusHoldsTheWholeFetch:
 
         result = fetch_url.run({"url": URL}, parent_run=_run(corpus))
 
-        assert result["content"] == DOCUMENT[:5000]
+        assert result["content"] == DOCUMENT[:PAGE]
         document = corpus.get(URL)
         assert document.text == DOCUMENT
         assert document.complete is True
@@ -223,7 +224,7 @@ class TestTheCorpusHoldsTheWholeFetch:
 
         joined = DOCUMENT[4940:5000] + DOCUMENT[40_000:40_060]
         assert _verify_quote(joined, URL, corpus) is None
-        assert GAP in corpus.text_for(URL)
+        assert GAP in corpus.get(URL).text
 
     def test_the_corpus_bound_stops_text_and_says_the_run_lost_some(
             self, monkeypatch):
@@ -246,7 +247,7 @@ class TestTheCorpusHoldsTheWholeFetch:
 
         corpus.add("fetch_url", _page(5000, n=10_000))
 
-        assert len(corpus.text_for(URL)) == 12_000
+        assert len(corpus.get(URL).text) == 12_000
         assert corpus.get(URL).lost is True
 
     def test_the_corpus_bound_counts_every_document(self, monkeypatch):
@@ -255,7 +256,7 @@ class TestTheCorpusHoldsTheWholeFetch:
         corpus.hold(URL, DOCUMENT[:10_000], total=10_000)
         corpus.hold(FINAL, DOCUMENT[:10_000], total=10_000)
 
-        assert len(corpus.text_for(FINAL)) == 2000
+        assert len(corpus.get(FINAL).text) == 2000
 
     def test_a_fourth_version_drops_the_second_and_keeps_the_first(self):
         corpus = SourceCorpus()
@@ -327,7 +328,7 @@ class TestTheRunsCopy:
         assert again["from_run_copy"] is True
         assert "nothing was sent" in again["message"]
         assert "fresh: true" in again["message"]
-        assert "Use offset=5000" in again["message"], (
+        assert f"Use offset={PAGE}" in again["message"], (
             "the copy is paged exactly as a fetched page is")
 
     def test_any_page_of_the_copy_is_served_without_a_request(self, http):
@@ -340,7 +341,7 @@ class TestTheRunsCopy:
                              parent_run=_run(corpus))
 
         assert len(http.requests) == 1
-        assert page["content"] == DOCUMENT[40_000:45_000]
+        assert page["content"] == DOCUMENT[40_000:40_000 + PAGE]
         assert page["offset"] == 40_000
         assert page["chars_available"] == len(DOCUMENT)
 
@@ -403,7 +404,7 @@ class TestTheRunsCopy:
         assert _verify_quote(_quote(30_000), URL, corpus) is True
         assert _verify_quote(_quote(30_000, text=newer), URL, corpus) is True
         later = fetch_url.run({"url": URL}, parent_run=_run(corpus))
-        assert later["content"] == newer[:5000]
+        assert later["content"] == newer[:PAGE]
         assert len(http.requests) == 2
 
     def test_a_bot_check_first_fetch_can_be_replaced_by_a_fresh_one(
@@ -422,7 +423,7 @@ class TestTheRunsCopy:
         fetch_url.run({"url": URL, "fresh": True}, parent_run=_run(corpus))
 
         assert fetch_url.run({"url": URL}, parent_run=_run(corpus))[
-            "content"] == DOCUMENT[:5000]
+            "content"] == DOCUMENT[:PAGE]
 
     def test_the_url_policy_is_asked_before_a_copy_is_served(
             self, http, monkeypatch):
@@ -500,7 +501,7 @@ class TestTheRunsCopy:
                              parent_run=_run(corpus))
 
         assert len(http.requests) == 1
-        assert page["content"] == DOCUMENT[40_000:45_000]
+        assert page["content"] == DOCUMENT[40_000:40_000 + PAGE]
         document = corpus.get(URL)
         assert len(document.versions) == 1
         assert document.text == DOCUMENT
@@ -515,14 +516,14 @@ class TestTheRunsCopy:
         page = fetch_url.run({"url": URL}, parent_run=_run(corpus))
 
         assert len(http.requests) == 1
-        assert page["content"] == DOCUMENT[:5000]
+        assert page["content"] == DOCUMENT[:PAGE]
 
     def test_fresh_skips_the_page_cache_outside_a_run_too(self, http):
         http.respond(text=DOCUMENT, url=URL)
         http.respond(text=DOCUMENT, url=URL)
         fetch_url.run({"url": URL})
 
-        fetch_url.run({"url": URL, "offset": 5000, "fresh": True})
+        fetch_url.run({"url": URL, "offset": PAGE, "fresh": True})
 
         assert len(http.requests) == 2
 

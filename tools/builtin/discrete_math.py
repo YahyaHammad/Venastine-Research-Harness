@@ -132,14 +132,12 @@ def run(params: dict) -> dict:
             if parsed.modulus == 0:
                 return {"error": "modular_exponent requires a non-zero modulus (modulus cannot be 0)."}
             result = pow(parsed.base, parsed.exponent, parsed.modulus)
-        elif op == "mod_inverse":
+        else:  # op == "mod_inverse"
             if parsed.base is None or parsed.modulus is None:
                 return {"error": "mod_inverse requires 'base' and 'modulus' (integers)."}
             if parsed.modulus == 0:
                 return {"error": "mod_inverse requires a non-zero modulus (modulus cannot be 0)."}
             result = sympy.mod_inverse(parsed.base, parsed.modulus)
-        else:
-            return {"error": f"Unknown operation: {op}"}
 
     except Exception as e:
         return {"error": f"Computation failed: {e}"}

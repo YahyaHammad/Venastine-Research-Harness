@@ -1332,11 +1332,12 @@ class TestDiscovery:
         `startswith(".")` are two mutations, so they get two tests."""
         secrets = project / ".secretstuff"
         secrets.mkdir()
-        (secrets / "notes.md").write_text("# private\n", encoding="utf-8")
+        heading = "Hidden project notes"
+        (secrets / "notes.md").write_text(f"# {heading}\n", encoding="utf-8")
 
         text = manifest.build_manifest(str(project))
         assert ".secretstuff" not in text
-        assert "private" not in text
+        assert heading not in text
 
     def test_a_directory_that_should_be_walked_still_is(self, project):
         """The control. A prune that pruned everything would satisfy both
@@ -2439,6 +2440,22 @@ class TestScaffoldingTheConfiguration:
         assert (root / config_files.MCP_FILENAME).is_file()
         assert "Left alone" in notice["text"]
         assert any("Leaving existing configuration" in line for line in said)
+
+    def test_only_directories_created_omits_the_wrote_line(self, project):
+        """#419: both files committed, tier directories untracked by git.
+        The receipt must start at `Created:`, not at `Wrote 0 files: `."""
+        from project_init import config_files
+
+        root = self._venastine(project)
+        root.mkdir()
+        for name in (config_files.SETTINGS_FILENAME,
+                     config_files.MCP_FILENAME):
+            (root / name).write_text("{}", encoding="utf-8")
+
+        notice = self._run(project, [])
+        assert "Wrote" not in notice["text"]
+        assert notice["text"].startswith("Created: ")
+        assert "Left alone" in notice["text"]
 
     def test_a_second_run_reports_only_what_it_looked_at(self, project):
         """#95's complaint, in the happy direction: a `--config` run that

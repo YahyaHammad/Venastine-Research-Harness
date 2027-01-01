@@ -443,6 +443,23 @@ class TestTheConsistencyNumerator:
     """#75.1. `len(asserted_by_candidates) / ensemble_n` with no dedupe and
     no clamp, against a list claim_extraction.md never said was bounded."""
 
+    @pytest.mark.parametrize("candidates", [[1, 2], [1, 2, 3], [1, 2, 3, 4]])
+    @pytest.mark.parametrize("severity, warning", [
+        (0.2, None), (1.4, 1.4), ("NaN", "not a number"),
+    ])
+    def test_critic_warning_uses_severity_not_agreement(self, candidates, severity, warning):
+        _, details = _scored(grounding_status="grounded", critic_severity=severity,
+                             asserted_by_candidates=candidates, ensemble_n=3)
+        if warning is None:
+            assert "out_of_range_critic_severity" not in details
+        else:
+            assert details["out_of_range_critic_severity"] == warning
+        assert details["consistency_score"] == min(1.0, round(len(candidates) / 3, 4))
+        if len(candidates) > 3:
+            assert details["consistency_reported"] == round(4 / 3, 4)
+        else:
+            assert "consistency_reported" not in details
+
     def test_a_repeated_candidate_number_does_not_become_a_BONUS(self):
         """Driven before the fix: [1, 2, 3, 3] gave consistency 1.3333, so
         E8's penalty, 0.15 * (1.0 - 1.3333), was NEGATIVE and was
@@ -1044,6 +1061,23 @@ class TestTheScoringSectionsResolve:
         assert values["critic_weight_factor"] == cs.CRITIC_WEIGHT_FACTOR
         assert "critic_weight_factor" in caplog.text
 
+    def test_full_credit_is_never_zero(self, monkeypatch, caplog):
+        """Pass 5 divides by it. The sweep already refused to try a 0; a
+        settings file could still set one, and the run failed in the one
+        stage that has nothing to ask again."""
+        from core.config_loader import effective_confidence
+        from core.reasoning import confidence_scoring as cs
+
+        self._settings(monkeypatch,
+                       {"confidence": {"authority_full_credit": 0.0}})
+        with caplog.at_level("WARNING"):
+            values = effective_confidence(warn=True)
+        assert values["authority_full_credit"] == cs.AUTHORITY_FULL_CREDIT
+        assert "authority_full_credit" in caplog.text
+        self._settings(monkeypatch,
+                       {"confidence": {"authority_full_credit": 1.0}})
+        assert effective_confidence()["authority_full_credit"] == 1.0
+
     def test_one_bad_key_does_not_discard_the_good_ones_beside_it(
             self, monkeypatch):
         """A user retuning six numbers and fat-fingering the seventh should
@@ -1208,3 +1242,22 @@ class TestTheResolvedWeightsReachTheFormula:
     def test_omitting_the_weights_reproduces_the_defaults_exactly(self):
         claim = _factual(severity=0.3, flags=["a flag"])
         assert score_claim(claim) == score_claim(claim, weights=default_weights())
+
+
+class TestASeverityOutsideItsRange:
+    """The boundary asks again; a claim built another way is scored at the
+    nearest end and its breakdown says what arrived."""
+
+    @pytest.mark.parametrize("severity, as_if", [(-5.0, 0.0), (8, 1.0)])
+    def test_it_scores_as_the_nearest_end(self, severity, as_if):
+        from core.reasoning.base import Claim
+        from core.reasoning.confidence_scoring import score_claim
+
+        def _scored(value):
+            claim = Claim(id="c1", text="t", type="factual")
+            claim.grounding_status, claim.critic_severity = "partial", value
+            return score_claim(claim)
+
+        tier, breakdown = _scored(severity)
+        assert breakdown.pop("out_of_range_critic_severity") == severity
+        assert (tier, breakdown) == _scored(as_if)

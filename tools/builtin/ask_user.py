@@ -31,11 +31,7 @@ amendment, and it is why the condition tested here is "is there a channel"
 rather than "is this the pipeline".
 """
 
-import logging
-
 from core import agent_activity, interaction
-
-logger = logging.getLogger(__name__)
 
 # The spec's cap, enforced rather than advisory. See run() for why a fifth
 # option is an error and not a truncation.

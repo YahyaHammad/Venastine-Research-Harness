@@ -199,7 +199,7 @@ def harness(mocker, fake_storage, tmp_path):
     # that address is composed and refused. This file is not about that
     # rule (tests/test_url_supply.py is), and dispatch() is replaced above,
     # so the loop's half of the check is stubbed here too.
-    mocker.patch("core.loop.registry.composed_url", return_value=None)
+    mocker.patch("core.loop.registry.url_question", return_value=None)
 
     def drive(resume_id=None, stop=None, **kwargs):
         events, error = [], None
@@ -695,6 +695,20 @@ class TestWhereARunResumes:
             "column 9 (char 15307)), retrying with corrective message.",
         ]
         assert resume.legacy_stage(trace) == ("D0", None)
+
+    def test_a_trace_that_exits_the_revision_loop_resumes_at_the_later_stage(self):
+        trace = [
+            "Pass 5: confidence tiers assigned.",
+            "Pass 6a: revised 1 claim.",
+            "Pass 6b: ...",
+            "Pass 6c: annotation complete.",
+            "Merge: final claim set assembled -- 3 claim(s).",
+            "Final synthesis failed.",
+        ]
+        assert resume.legacy_stage(trace) == ("Merge", None)
+        assert resume.legacy_stage(trace[:4]) == ("Pass 6c", None)
+        stage, refusal = resume.legacy_stage(trace[:3])
+        assert stage is None and "6a/6b" in refusal
 
     def test_a_point_is_json_and_holds_whole_claims(self):
         from core.reasoning.base import Claim

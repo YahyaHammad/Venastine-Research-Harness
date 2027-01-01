@@ -266,6 +266,48 @@ def open_stream_error_is_transient(body) -> bool:
     return True if verdict is None else verdict
 
 
+#: ROADMAP_v4 §179 (SF5). The error codes a provider declines CONTENT with,
+#: and the category each one names. `cyber_policy` is documented by OpenAI
+#: with no error type, so the open-stream rule above read it as weather and
+#: sent the same request again, twice. `bio_policy` and
+#: `misalignment_policy_violation` are in the pinned SDK's own list of codes.
+#: `content_filter` is Azure's and `content_policy_violation` is OpenAI's
+#: older one. `invalid_prompt` is left out: it names a malformed request too.
+_CONTENT_CODES = {
+    "cyber_policy": "cyber",
+    "bio_policy": "bio",
+    "misalignment_policy_violation": "misalignment",
+    "content_policy_violation": None,
+    "content_filter": None,
+}
+#: OpenRouter's two, in `error.metadata.error_type`: a filter that is not the
+#: model's, and the model itself.
+_CONTENT_ERROR_TYPES = frozenset({"content_policy_violation", "refusal"})
+
+
+def content_refusal(body) -> Optional[tuple]:
+    """(the provider's word, the category it names or None, its sentence)
+    for an error object that says the provider declined the content, or None
+    for any other (ROADMAP_v4 §179, SF5).
+
+    By CODE and never by the sentence: a sentence is for a person, no two
+    providers word it alike, and one misread here would turn a failure worth
+    a retry into the end of the turn. A moderation flag's other fields are
+    not read, because one of them quotes the person's own text back.
+    """
+    if not isinstance(body, dict):
+        return None
+    error = body["error"] if isinstance(body.get("error"), dict) else body
+    code, message = error.get("code"), error.get("message")
+    if isinstance(code, str) and code in _CONTENT_CODES:
+        return code, _CONTENT_CODES[code], message
+    metadata = error.get("metadata")
+    kind = metadata.get("error_type") if isinstance(metadata, dict) else None
+    if isinstance(kind, str) and kind in _CONTENT_ERROR_TYPES:
+        return kind, None, message
+    return None
+
+
 def retry_after_s(exc: BaseException) -> Optional[float]:
     """A server's `retry-after`, in seconds, when the failure carried one.
 
@@ -434,6 +476,76 @@ def explain_route_miss(exc: BaseException) -> BaseException:
     return exc
 
 
+#: The words `explain_missing_reasoning` adds, and how it knows they are there
+#: already (ROUTE_MISS_MARK's reason).
+MISSING_REASONING_MARK = "needs each turn's reasoning sent back"
+
+
+def _refusal_words(exc: BaseException) -> str:
+    """What a refusal says, lower-cased: its message and its error object,
+    because the openai SDK's `str()` does not always quote the body."""
+    body = getattr(exc, "body", None)
+    words = str(exc)
+    if isinstance(body, (dict, list)):
+        words += " " + json.dumps(body, default=str)
+    elif isinstance(body, str):
+        words += " " + body
+    return words.lower()
+
+
+def wants_reasoning(exc: BaseException) -> bool:
+    """Whether a refusal MIGHT be about an earlier turn sent without its
+    reasoning (ROADMAP_v3 §152, RP3).
+
+    A 400 or 422 that names `reasoning_content`, the one field the harness
+    sends reasoning in on this wire. Two wordings of it were found, one of
+    them measured; both name the field and agree on little else, so the
+    field's name is the whole test. A refusal of the opposite kind, from a
+    server that will not be SENT the field, names it too, and
+    `refuses_effort`'s rule is what makes that safe: the caller believes the
+    answer only if a request with the turns filled in is accepted.
+    """
+    return (_as_status(getattr(exc, "status_code", None)) in (400, 422)
+            and "reasoning_content" in _refusal_words(exc))
+
+
+def refuses_edited_history(exc: BaseException) -> bool:
+    """Whether a refusal says that a thinking block came back in another
+    conversation than the one it was written in.
+
+    Anthropic's newest models check that everything before a block is what it
+    was when the block was written: the system prompt, the tools and every
+    earlier message. NARROW, unlike `refuses_effort`: a block whose signature
+    was damaged is refused with the same first sentence, and leaving blocks
+    out is no answer to that.
+    """
+    return (_as_status(getattr(exc, "status_code", None)) == 400
+            and "bound to a different conversation" in _refusal_words(exc))
+
+
+def explain_missing_reasoning(exc: BaseException,
+                              provider_name: str) -> BaseException:
+    """Add the way out to a refusal of a turn sent without its reasoning, in
+    place, and return it (ROADMAP_v3 §152, RP5).
+
+    For a provider whose `echoes_reasoning` is off, where no turn carries any
+    reasoning: the refusal names a field no setting of the harness is called
+    after. On the exception, and in place, for `explain_route_miss`'s reasons.
+    """
+    if not wants_reasoning(exc) or MISSING_REASONING_MARK in str(exc):
+        return exc
+    # Imported here for `explain_route_miss`'s reason.
+    import credentials
+
+    text = (f"{exc} -- {provider_name} {MISSING_REASONING_MARK}, and the "
+            f"harness does that only where echoes_reasoning is on: "
+            f"{credentials.turn_on('echoes_reasoning', provider_name)}.")
+    exc.args = (text,)
+    if hasattr(exc, "message"):
+        exc.message = text
+    return exc
+
+
 def refuses_effort(exc: BaseException) -> bool:
     """Whether a refusal MIGHT be about the reasoning effort a request
     carried (batch 258).
@@ -449,13 +561,7 @@ def refuses_effort(exc: BaseException) -> bool:
     """
     if _as_status(getattr(exc, "status_code", None)) not in (400, 422):
         return False
-    body = getattr(exc, "body", None)
-    words = str(exc)
-    if isinstance(body, (dict, list)):
-        words += " " + json.dumps(body, default=str)
-    elif isinstance(body, str):
-        words += " " + body
-    words = words.lower()
+    words = _refusal_words(exc)
     return "reasoning" in words or "thinking" in words
 
 
@@ -534,13 +640,7 @@ def lower_ceiling(exc: BaseException,
     """
     if _status(exc, _names(exc)) not in (400, 413, 422):
         return None
-    body = getattr(exc, "body", None)
-    words = str(exc)
-    if isinstance(body, (dict, list)):
-        words += " " + json.dumps(body, default=str)
-    elif isinstance(body, str):
-        words += " " + body
-    words = words.lower()
+    words = _refusal_words(exc)
     if not any(word in words for word in _CEILING_WORDS):
         return None
     answer = None

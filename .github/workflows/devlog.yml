@@ -1,0 +1,66 @@
+# The comment a pull request gets when its devlog entry looks missing, in
+# someone else's folder, or too thin (docs/CONTRIBUTING.md, "The devlog
+# entry"). It comments and never blocks a merge.
+#
+# WHY pull_request_target. A `pull_request` run from a fork holds a read-only
+# token, so it cannot comment, and a first-time contributor's waits for a
+# maintainer to approve it, which is the wait this is here to save. This event
+# runs the file as `main` has it, with a token that can write, and that makes
+# it the dangerous one. What keeps it harmless:
+#
+#   * The token can write to pull requests and nothing else. It cannot push,
+#     merge or release, and the job names no secret and no environment.
+#   * Only one file is checked out, from `main`. Nothing of the pull
+#     request is checked out, installed or run; the script reads it from
+#     GitHub's API.
+#   * No expression reaches a shell line, and the script repeats nothing the
+#     pull request says. scripts/devlog_comment.py has the reasons.
+#
+# tests/test_devlog_comment.py holds all three. Loosening one is a security
+# change, and needs the owner.
+#
+# IT NEEDS THE ACTIONS POLICY release.yml NEEDS (ROADMAP_v3 §91, batch 319):
+# GitHub blocks this event in public repositories unless a policy allows it
+# for the file. Without that a run fails at startup and says so.
+#
+# The number is where the rule starts: the owner let every pull request up to
+# #394 through as it was.
+
+name: devlog
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+# A push while the last one is being looked at makes that look out of date.
+concurrency:
+  group: devlog-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  devlog-entry:
+    if: github.event.pull_request.number > 394
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read          # the script, from main
+      pull-requests: write    # the comment
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/devlog_comment.py
+          sparse-checkout-cone-mode: false
+
+      # The runner's own Python: the script needs nothing installed.
+      - name: Look for the entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_OPENER: ${{ github.event.pull_request.user.login }}
+          PR_OPENER_TYPE: ${{ github.event.pull_request.user.type }}
+        run: python3 -I scripts/devlog_comment.py

@@ -29,9 +29,10 @@ import threading
 import time
 from uuid import UUID
 
-# ROADMAP_v3 §146 (BN1). FIRST, before any import below: importing the shell
-# tool already starts `pwsh` by name, and on Windows a program named without
-# a folder is otherwise looked for in the current folder, the workspace.
+# ROADMAP_v3 §146 (BN1, BN10). FIRST, before any import below: importing the
+# shell tool already starts `pwsh` by name, and a program named without a
+# folder is otherwise looked for in the current folder, the workspace: always
+# on Windows, and elsewhere where PATH names it.
 from security import program_lookup
 
 program_lookup.keep_current_folder_out()
@@ -444,18 +445,24 @@ def _again_within() -> str:
 
 
 
-def _apply_preset(name: str) -> dict:
-    """`--preset NAME` (ROADMAP_v3 §141, CP3, CP9). Write the preset into
-    config.yaml, make this launch run on it, and return the posture fields
-    for `posture.apply_cli`.
+def _stage_preset(name: str) -> tuple:
+    """`--preset NAME` (ROADMAP_v3 §141, CP3, CP9), up to the write. Work out
+    the file the preset makes, make this process run on it, and return
+    `(proposal, fields)`: what `config_edit.commit` writes once nothing can
+    refuse the launch any more, and the posture fields for
+    `posture.apply_cli`.
 
-    WRITTEN FIRST, AND THROUGH `/config`'s OWN ROUTE. `config_edit.propose`
-    places the preset's value in every key it covers beside the `preset:`
-    line and validates the whole document as bytes; `commit` writes it only
-    if the file still holds what it was built from. So the file says what
-    the launch runs, and later launches keep it.
+    THROUGH `/config`'s OWN ROUTE. `config_edit.propose` places the
+    preset's value in every key it covers beside the `preset:` line and
+    validates the whole document as bytes; `commit` writes it only if the
+    file still holds what it was built from. So the file says what the
+    launch runs, and later launches keep it.
 
-    THEN THIS PROCESS, WHICH BOUND config.yaml AT IMPORT. Every key a preset
+    IN TWO STEPS, because the refusals in between read the posture the
+    preset sets -- which backend is on, whether the workspace is allowed --
+    and a launch that one of them refuses writes nothing.
+
+    THIS PROCESS BOUND config.yaml AT IMPORT. Every key a preset
     covers is read through one of two late routes: the posture, frozen only
     when `apply_cli` runs below, and `config.ToolPermissions()` /
     `config.ToolApprovals()`, built per check. So rebinding those keys on
@@ -463,18 +470,28 @@ def _apply_preset(name: str) -> dict:
     reaches every reader -- and nothing has read any of them yet, which the
     posture's own ordering guard checks rather than this comment asserting.
 
-    Raises what the write raises -- `OSError`, `ValueError`,
-    `config_edit.ConfigChanged` -- having changed nothing.
+    Raises `ValueError` and `OSError`, having changed nothing.
     """
     proposal = config_edit.propose(config_schema.PRESET_KEY, name)
-    if proposal.lines:
-        config_edit.commit(proposal)
-    fresh = config_schema.load(force=True)
+    fresh = config_schema.stage(proposal.text)
+    published = config_schema.as_module_namespace(fresh)
     for key in (config_schema.PRESET_KEY, *config_schema.PRESET_SCALARS):
-        setattr(config, key.upper(), getattr(fresh, key))
+        for constant in config_schema.constant_names(key):
+            setattr(config, constant, published[constant])
     config.ToolPermissions, config.ToolApprovals = \
         config_schema.rebuild_tool_tables()
-    return posture.config_fields()
+    return proposal, posture.config_fields()
+
+
+def _preset_not_written(name: str, exc: Exception) -> int:
+    """Refuse the launch rather than run under a preset the file does not
+    hold: the owner's write-through means the file says what runs, and
+    nothing has started yet."""
+    logger.error("--preset %s could not be written: %s", name, exc)
+    print(f"[error] --preset {name} could not be written to config.yaml "
+          f"({exc}). Nothing was changed, and nothing was started.",
+          file=sys.stderr)
+    return 2
 
 
 def _announce_posture() -> None:
@@ -531,27 +548,52 @@ def _ssh_target_line() -> str:
 
 
 def _import_retired_ssh_keys() -> list:
-    """The launch lines for `config.yaml`'s retired SSH keys (ROADMAP_v3
-    §149, ST9 and ST14): the import, when they name a host and no target is
-    saved, or the sentence saying they are not read. Empty when none is set.
+    """The launch lines for the SSH keys an older `config.yaml` held
+    (ROADMAP_v3 §149, ST9 and ST14): the import, when they name a host and
+    no target is saved, or the sentence saying they are not read. Empty when
+    there is none, which is every launch but the first after such an update.
 
-    The values are the ones this process bound at import -- the file as the
-    launcher's merge left it, which is what carries a user's host to this
-    launch. Whether a secrets store exists decides what the imported target
-    records about its secrets (ST13): a locked store cannot say.
+    `config.yaml` has no place for them any more, so they come from what the
+    update kept aside (`config_update.carried_ssh`), or from a file somebody
+    typed them into. Whether a secrets store exists decides what the imported
+    target records about its secrets (ST13): a locked store cannot say.
     """
+    import config_moves
     import ssh_targets
     from security import secrets
 
-    values = {name: getattr(config, name.upper())
-              for name in config_schema.RETIRED_KEYS}
+    typed = config_schema.moved_names().ssh
+    values = {**config_update.carried_ssh(), **typed}
+    if not values:
+        return []
+
+    def clear(names: list) -> None:
+        if typed:
+            config_edit.drop_retired(names)
+        config_update.forget_carried_ssh()
+
     lines = ssh_targets.import_retired_keys(
-        values, config_schema.RETIRED_KEYS,
-        secrets_exist=secrets.exists(),
-        clear=config_edit.clear_retired)
+        {**config_moves.RETIRED_SSH, **values}, config_moves.RETIRED_SSH,
+        secrets_exist=secrets.exists(), clear=clear)
+    if not typed and not ssh_targets.load().unreadable:
+        # Said once. The file they came from is kept beside them.
+        config_update.forget_carried_ssh()
     for line in lines:
         logger.info("%s", line)
     return lines
+
+
+def _moved_name_lines() -> list:
+    """The launch lines for settings that `config.yaml` still has under an
+    old name (ROADMAP_v4 §177, CV23, CV24). They were read as what they are
+    now, and the file is as it was."""
+    moved = config_schema.moved_names()
+    renamed = [f"{old} is {new} now" for old, new in moved.names
+               if new and new != old]
+    lines = [f"[config] config.yaml still uses old names: "
+             f"{'; '.join(renamed)}. They were read under the new ones."
+             ] if renamed else []
+    return lines + [f"[config] {note}" for note in moved.notes]
 
 
 def _quit_confirmed() -> bool:
@@ -848,6 +890,10 @@ def run_chat(
     model: str,
     first_message: str | None = None,
     effort: str | None = None,
+    *,
+    provider_origin: str = "",
+    model_origin: str = "",
+    effort_origin: str = "",
     usage_sink=None,
 ) -> None:
     """Interactive chat loop. If first_message is given (positional arg
@@ -876,7 +922,11 @@ def run_chat(
         # What cli_commands needs from this module, handed over rather
         # than imported: this file runs as __main__ (see its docstring).
         ask=lambda prompt: _stdin_reader().readline(prompt),
-        replay=_print_replay, show=_print_entry)
+        ask_masked=lambda prompt: _stdin_reader().readline_masked(prompt),
+        replay=_print_replay, show=_print_entry,
+        provider_origin=provider_origin,
+        model_origin=model_origin,
+        effort_origin=effort_origin)
     if usage_sink is not None:
         # --usage-json: main writes this session's ledger however the
         # loop below ends.
@@ -893,6 +943,9 @@ def run_chat(
     submodel = connect.submodel_label()
     if submodel:
         print(f"Subagents: {submodel} (remembered; /submodel off clears it)")
+    second = connect.fallback_line()
+    if second:
+        print(second)
     if session.thread_id:
         print(f"Resuming thread: {session.thread_id}")
         # §27 AC4/T5. --thread had the same gap as the TUI picker: the
@@ -1132,7 +1185,7 @@ def _chat_turn_steps(session: ChatSession, user_input: str, agent,
         # ROADMAP_v3 §104 (OC7): a cut reply names the ceiling it reached
         # before the turn's figures, which are a different ceiling's.
         print(f"[stopped early: {ansi.for_display(response.stop_reason)}"
-              f"{stop_note(response.stop_reason, getattr(response, 'ceiling', None))}"
+              f"{ansi.for_display(stop_note(response.stop_reason, getattr(response, 'ceiling', None), getattr(response, 'refusal', None)))}"
               f"{figures}]")
         trailer = True
     # After the answer rather than above it, since §86: above, it
@@ -1436,7 +1489,6 @@ class _StdinReader:
 
     def __init__(self):
         import queue
-        import threading
         self._lines = queue.Queue()
         self._thread = None
         self._eof = threading.Event()
@@ -1489,7 +1541,6 @@ class _StdinReader:
         if self._released:
             return
         if self._thread is None:
-            import threading
             self._thread = threading.Thread(target=self._pump, daemon=True)
             self._thread.start()
 
@@ -2461,7 +2512,7 @@ def run_secrets_command(args) -> int:
             return 1
         print(f"Saved {name}.")
         # SS58's reuse offer, in the CLI's own idiom.
-        twin = _secret_twin_name(name)
+        twin = secrets.twin_name(name)
         if twin:
             answer = _ask(f"Also save the same value as {twin}? [y/N]: ")
             if answer.strip().lower().startswith("y"):
@@ -2475,20 +2526,6 @@ def run_secrets_command(args) -> int:
 
     print("Usage: --secrets status | list | set <name> | delete <name>")
     return 2
-
-
-def _secret_twin_name(name: str):
-    """`ssh.<host>.login` <-> `ssh.<host>.sudo` (SS58).
-
-    Mirrors `tui/app.py`'s `_secret_twin` rather than importing it: main.py
-    does not import the TUI module at all, and doing so to share nine lines
-    would pull Textual into every CLI run. `tests/test_secrets.py` holds
-    the two against each other, so drift is a failure rather than a hole.
-    """
-    for left, right in (("login", "sudo"), ("sudo", "login")):
-        if name.endswith("." + left):
-            return name[: -len(left)] + right
-    return None
 
 
 _SSH_USAGE = "Usage: --ssh list | use NAME | add | edit NAME | delete NAME"
@@ -2527,7 +2564,7 @@ def _ssh_backend_off_words() -> str:
     """The sentence for a target listed or picked while the backend is off."""
     if posture.current().allow_ssh_backend:
         return ""
-    return ("The SSH backend is off: allow_ssh_backend in config.yaml or "
+    return ("The SSH backend is off: ssh_commands: ask in config.yaml or "
             "/config turns it on, from the next launch.")
 
 
@@ -2936,7 +2973,6 @@ class _SshPrompts:
                 self._fields["host_key"] = ""
                 print("  The pin is removed when you save.")
                 return
-            line = None
             if how == "fetch":
                 line = self._fetch(host, port, user, where)
             elif how == "copy":
@@ -3196,9 +3232,8 @@ def run_init_command(args, provider_name: str, model: str) -> int:
     there is no consent route, so `confirm` stays None and the generator
     reports what it WOULD write without writing it (I5/V6).
     """
-    from core import interaction
     from project_init import doc_sets
-    from project_init.generator import InitError, generate
+    from project_init.generator import InitError, channel_callbacks, generate
 
     kind = None
     if args.research_project and args.software_project:
@@ -3229,28 +3264,17 @@ def run_init_command(args, provider_name: str, model: str) -> int:
     # away mid-decision and came back, and there is nothing it would keep
     # moving in the meantime.
     channel = build_attended_provider(timeout=None) if interactive else None
-
-    def _confirm(summary: str) -> bool:
-        return interaction.ask(channel, interaction.Request(
-            kind=interaction.CONFIRM,
-            payload={"title": "Write these files?", "body": summary,
-                     "confirm_label": "Write"}))
-
-    def _choose_kind(proposal, reason, blank):
-        return interaction.ask(channel, interaction.Request(
-            kind=interaction.CHOICE,
-            payload={"options": list(doc_sets.PROJECT_KINDS),
-                     "proposal": proposal, "reason": reason,
-                     "blank": blank}))
+    confirm_cb, choose_cb = (channel_callbacks(channel) if interactive
+                             else (None, None))
 
     try:
         notice = generate(
             model=model,
             provider_name=provider_name,
             kind=kind,
-            confirm=_confirm if interactive else None,
+            confirm=confirm_cb,
             notify=print,
-            choose_kind=_choose_kind if interactive else None,
+            choose_kind=choose_cb,
             scaffold_docs=scaffold_docs,
             scaffold_config=args.project_config,
         )
@@ -3641,14 +3665,15 @@ def run_research(
         print(f"Full artifacts written to: {output_dir}")
 
 
-def run_study_data(arguments, held_out: bool = False) -> int:
+def run_study_data(arguments, held_out: bool = False,
+                   sample: int | None = None) -> int:
     """`--study status|packet|grades|results` (ROADMAP_v3 §115, ME3): the
     study's record, and for a pipeline cell the run store. 0, or 1 with the
     reason on stderr."""
     from core.reasoning import study
 
     try:
-        report = study.act(arguments, held_out=held_out)
+        report = study.act(arguments, held_out=held_out, sample=sample)
     except study.StudyError as e:
         print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
         return 1
@@ -3673,13 +3698,52 @@ def run_study(case_file: str, provider_name: str, model: str, *,
     print(f"Provider: {provider_name} | Model: {model} | "
           f"Effort: {effort or 'auto'} (agent cells use their pipeline "
           "run's)\n")
+    return _print_study(
+        study_run.run(st, provider_name=provider_name, model=model,
+                      effort=effort, ensemble_mode=ensemble_mode,
+                      ensemble_n=ensemble_n),
+        "Its record keeps every finished cell, and a stopped pipeline "
+        "cell resumes where it stopped. Go on with: venastine --study "
+        f"run {_as_typed(case_file)}")
+
+
+def run_study_judge(case_file: str, *, held_out: bool = False) -> int:
+    """`--study judge <case-file>` (ROADMAP_v3 §115, ME18-ME20): the model
+    the case file names grades the study's answers, one call each. Not the
+    session's provider or model, which this neither uses nor shows."""
+    from core.reasoning import study, study_judge
+
+    try:
+        st = study.load(case_file)
+    except study.StudyError as e:
+        print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
+        return 1
+    print(f"Grading study {ansi.for_display(st.name)} from "
+          f"{ansi.for_display(str(st.path))}\n")
+    return _print_study(
+        study_judge.run(st, held_out=held_out),
+        "Its record keeps every answer graded. Go on with: venastine "
+        f"--study judge {_as_typed(case_file)}"
+        + (" --held-out" if held_out else ""))
+
+
+def _as_typed(path: str) -> str:
+    """A path as a shell takes it back in a command: one with a space in it
+    is one argument only inside double quotes."""
+    text = ansi.for_display(path)
+    return f'"{text}"' if any(c.isspace() for c in text) else text
+
+
+def _print_study(events, go_on: str) -> int:
+    """A study's events printed as a research run's are, and the exit code.
+    `go_on` is what to say when one failed: what was kept, and the command
+    that goes on from it."""
+    from core.reasoning import study
+
     waiting = _ModelWait()
     waiting.start()
     try:
-        for event in study_run.run(st, provider_name=provider_name,
-                                   model=model, effort=effort,
-                                   ensemble_mode=ensemble_mode,
-                                   ensemble_n=ensemble_n):
+        for event in events:
             _print_research_event(event)
     except study.StudyError as e:
         print(f"Study: {ansi.for_display(e)}", file=sys.stderr)
@@ -3687,9 +3751,7 @@ def run_study(case_file: str, provider_name: str, model: str, *,
     except Exception as e:
         logger.exception("Study failed")
         print(f"\nThe study stopped: {ansi.for_display(e)}")
-        print("Its record keeps every finished cell, and a stopped pipeline "
-              "cell resumes where it stopped. Go on with: venastine --study "
-              f"run {ansi.for_display(case_file)}")
+        print(go_on)
         return 1
     finally:
         waiting.stop()
@@ -3704,8 +3766,15 @@ def build_parser() -> argparse.ArgumentParser:
     until §29 (N7): there WAS no main(), so the startup sequence this
     sentence implies is testable sat under `if __name__` and no test
     could reach any of it. See main()."""
+    from config_update import package_version
+
     parser = argparse.ArgumentParser(
         description="Venastine Research Harness — interactive CLI",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"venastine {package_version() or 'unknown'}",
     )
     parser.add_argument(
         "query",
@@ -3753,7 +3822,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="NAME",
         help="Send SSH commands to the saved target NAME for this launch "
-             "only, without remembering it; allow_ssh_backend must be on. "
+             "only, without remembering it; ssh_commands must be on. "
              "--ssh use NAME (or /ssh use NAME in the TUI) remembers one.",
     )
     parser.add_argument(
@@ -3793,7 +3862,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="LEVEL",
         help="Reasoning effort for chat AND research (typically "
              "low|medium|high; 'auto' sends none). Default: settings.json "
-             "'effort' key, else default_effort in config.yaml.",
+             "'effort' key, else effort in config.yaml.",
     )
     # ROADMAP_v2 §25. TWO flags onto ONE dest, in a mutually exclusive
     # group, rather than a single nargs="?" flag with an optional value.
@@ -3941,18 +4010,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # ROADMAP_v3 §115 (ME3). A study: the user's case file, each case run
     # under the pipeline and the agent baseline(s), graded blind. One flag
-    # with an action, as --secrets takes one: `run` makes model calls, the
-    # other four read and write the study's record only.
+    # with an action, as --secrets takes one: `run` and `judge` make model
+    # calls, the other four read and write the study's record only.
     parser.add_argument(
         "--study", nargs="+", metavar="ARG",
         help="Run or grade a study (docs/STUDIES.md) and exit: "
-             "run <case-file> | status <case-file> | packet <case-file> | "
-             "grades <case-file> <grades.csv> | results <case-file>.",
+             "run <case-file> | status <case-file> | judge <case-file> | "
+             "packet <case-file> | grades <case-file> <grades.csv> | "
+             "results <case-file>.",
     )
     parser.add_argument(
         "--held-out", action="store_true",
-        help="With --study packet or results, include the cases the case "
-             "file holds out; each such showing is recorded.",
+        help="With --study judge, packet or results, include the cases the "
+             "case file holds out; each such showing is recorded.",
+    )
+    parser.add_argument(
+        "--sample", type=int, metavar="N",
+        help="With --study packet, put N of the questions that are ready in "
+             "it, chosen at random, for a person to grade beside a model.",
     )
     parser.add_argument(
         "--same-config", action="store_true",
@@ -4062,6 +4137,37 @@ def build_parser() -> argparse.ArgumentParser:
              "source and model as /usage shows them, to PATH as JSON. "
              "PATH must not exist yet.",
     )
+    # ROADMAP_v3 §109 (LC1, LC5, LC6). Read-only launch preview: prints the
+    # resolved settings, posture, provider flags, tool permissions and sandbox
+    # without prompting, creating app.db, connecting MCP or calling any model.
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Print the resolved launch, posture, provider flags, tool "
+             "permissions and sandbox state, then exit. Accepts read-only "
+             "launch-preview flags (--provider, --model, --effort, --mode, "
+             "--attended/--unattended, --review/--no-review, --grant/"
+             "--grant-tools, --scout, --ssh-target); refuses --tui, mutating "
+             "flags and other standalone commands.",
+    )
+    # ROADMAP_v4 §178 (GI2, GI19).
+    parser.add_argument(
+        "--setup",
+        action="store_true",
+        help="Open the guided installer: Quick setup asks for a provider and "
+             "a model, Full setup walks through every group of settings. "
+             "Needs a terminal.",
+    )
+    parser.add_argument(
+        "--set",
+        dest="set_values",
+        metavar="NAME=VALUE",
+        action="append",
+        help="Write a setting to config.yaml and exit, for a server or a "
+             "Dockerfile. Repeatable: all of them are written, or none. "
+             "Values are typed as after /config. A setting that decides what "
+             "the harness may do is refused; --preset sets those.",
+    )
     return parser
 
 
@@ -4101,7 +4207,8 @@ def resolve_attended(args, settings: dict) -> bool:
     distinguishable from "flag given as false"."""
     if args.attended is not None:
         return bool(args.attended)
-    return settings.get("research", {}).get("approval_mode") == "attended"
+    mode = settings.get("research", {}).get("approval_mode")
+    return (mode or config.RESEARCH_APPROVAL_MODE) == "attended"
 
 
 def resolve_review(args, settings: dict) -> bool:
@@ -4259,6 +4366,23 @@ def _ask(prompt: str) -> str:
         return ""
 
 
+def _print_project_content(summary: str) -> None:
+    """The trust prompt's listing, with every control, invisible and
+    reordering character in it shown as `<U+...>`, and a line saying so.
+
+    The listing is a project's own files, shown to someone deciding whether
+    to trust them, so what is printed has to be what they hold: a character
+    is shown rather than removed, which is `_Visible`'s answer for text that
+    is not itself the thing being judged."""
+    text, controls = ansi.reveal_controls_counted(summary)
+    text, invisible = ansi.reveal_invisible_counted(text)
+    print(text)
+    for line in (ansi.controls_revealed_line(controls),
+                 ansi.characters_revealed_line(invisible)):
+        if line:
+            print(f"  [!] {line}")
+
+
 def _ensure_workspace_trust(project_path: str, trust_flag: bool) -> None:
     """D17 one-time confirmation. Shows what would load (file list plus
     settings.json verbatim -- a project's settings can pick the provider
@@ -4270,12 +4394,12 @@ def _ensure_workspace_trust(project_path: str, trust_flag: bool) -> None:
         return
     summary = config_loader.describe_project_content(project_path)
     if trust_flag:
-        print(summary)
+        _print_project_content(summary)
         workspace_trust.grant_trust(project_path)
         print("Trust granted for this project.\n")
         return
     if _stdin_is_terminal():
-        print(summary)
+        _print_project_content(summary)
         answer = _ask("Trust this project's .venastine/ content? [y/N]: ")
         if answer.strip().lower() in ("y", "yes"):
             workspace_trust.grant_trust(project_path)
@@ -4359,24 +4483,6 @@ def _confirm_user_level_servers(configs: dict) -> dict:
             print(f"Skipping {cfg.name}.")
             approved.pop(cfg.name, None)
     return approved
-
-
-def _ensure_user_mcp_config():
-    """Create the user-level mcp.json when there isn't one. Owner request.
-
-    Returns the path it created, or None. The file is EMPTY -- no example
-    server, no commented-out entry -- because mcp.json is JSON and cannot
-    carry a comment, and a disabled example in a file whose whole purpose
-    is naming a local command to execute is a worse kind of help.
-
-    Here rather than inside setup_mcp() so the created path can become a
-    startup notice: setup_mcp returns the client, and its one except
-    clause reports "setup failed, continuing without MCP", which a file
-    that could not be created is not.
-    """
-    from mcp_client import config as mcp_config
-
-    return mcp_config.ensure_user_config()
 
 
 def setup_mcp(project_path: str):
@@ -4486,9 +4592,9 @@ def _check_study_args(parser, args) -> None:
     argparse's own do, before anything is set up."""
     from core.reasoning import study
 
-    if args.held_out and not (args.study and args.study[0] in ("packet", "results")):
-        parser.error("--held-out goes with --study packet or --study results.")
     if not args.study:
+        if args.held_out or args.sample is not None:
+            parser.error("--held-out and --sample go with --study.")
         return
     action, rest = args.study[0], args.study[1:]
     wanted = study.ACTIONS.get(action)
@@ -4496,6 +4602,9 @@ def _check_study_args(parser, args) -> None:
         parser.error(f"--study takes one of: {', '.join(study.ACTIONS)}.")
     if len(rest) != len(wanted):
         parser.error(f"Usage: --study {action} {' '.join(wanted)}")
+    problem = study.wrong_options(action, args.held_out, args.sample)
+    if problem:
+        parser.error(problem)
     if (args.query or args.resume is not None or args.mode == "research"
             or args.scout or args.compare_runs or args.research_settings
             or args.sweep_constants is not None or args.model_table
@@ -4541,6 +4650,10 @@ def _refuse_a_data_command_under_tui(parser, args) -> None:
         refused, use = "--secrets", "use /secrets inside the TUI"
     elif args.ssh:
         refused, use = "--ssh", "use /ssh inside the TUI"
+    elif args.doctor:
+        refused, use = "--doctor", "use /doctor inside the TUI"
+    elif args.set_values:
+        refused, use = "--set", "use /config inside the TUI"
     elif args.summary is not None:
         refused, use = "--summary", ("open the thread (--thread, or /resume "
                                      "inside the TUI) and use /summary")
@@ -4579,11 +4692,11 @@ def _check_ssh_args(parser, args) -> None:
                      "for a launch that runs a shell.")
     if args.ssh_target is None:
         return
-    if args.preset and not config_schema.PRESETS[args.preset][
-            "allow_ssh_backend"]:
+    if args.preset and config_schema.PRESETS[args.preset][
+            "ssh_commands"] == "disabled":
         parser.error(f"--ssh-target picks where SSH commands go, and "
                      f"--preset {args.preset} turns the SSH backend off "
-                     f"(allow_ssh_backend).")
+                     f"(ssh_commands).")
     import ssh_targets
 
     problem = ssh_targets.launch_pick_problem(args.ssh_target)
@@ -4591,7 +4704,170 @@ def _check_ssh_args(parser, args) -> None:
         parser.error(f"--ssh-target {args.ssh_target}: {problem}.")
 
 
-def _drop_flag(args: list, flag: str) -> list:
+def _check_doctor_args(parser, args) -> None:
+    """`--doctor`, checked as argument errors before anything runs
+    (ROADMAP_v3 §109, LC5/LC6).
+
+    Accepts read-only launch-preview flags (`--provider`, `--model`,
+    `--effort`, `--mode`, `--attended`/`--unattended`, `--review`/`--no-review`,
+    `--grant`/`--grant-tools`, `--scout`, `--ssh-target`) and refuses
+    mutating flags (`--preset`, `--trust-project`) and incompatible
+    commands/arguments so `--doctor` never writes state or silently drops a
+    flag.
+    """
+    if not args.doctor:
+        return
+    if args.preset or args.trust_project:
+        bad = "--preset" if args.preset else "--trust-project"
+        parser.error(f"--doctor is read-only and does not take {bad}.")
+    incompatible = (
+        (bool(args.query), "a positional query"),
+        (args.thread is not None, "--thread"),
+        (bool(args.ref), "--ref"),
+        (bool(args.memories), "--memories"),
+        (bool(args.forget), "--forget"),
+        (bool(args.secrets), "--secrets"),
+        (bool(args.ssh), "--ssh"),
+        (args.summary is not None, "--summary"),
+        (bool(args.init), "--init"),
+        (bool(args.project_config), "--project-config"),
+        (bool(args.software_project), "--software-project"),
+        (bool(args.research_project), "--research-project"),
+        (args.resume is not None, "--resume"),
+        (bool(args.compare_runs), "--compare-runs"),
+        (bool(args.research_settings), "--research-settings"),
+        (args.sweep_constants is not None, "--sweep-constants"),
+        (bool(args.model_table), "--model-table"),
+        (bool(args.study), "--study"),
+        (args.usage_json is not None, "--usage-json"),
+    )
+    for present, label in incompatible:
+        if present:
+            parser.error(f"--doctor cannot be combined with {label}.")
+    if args.attended and args.unattended:
+        parser.error("--attended asks about every gated call and "
+                     "--unattended asks nothing; choose one.")
+    if (args.grant_tools is not None or args.attended is not None
+            or args.review is not None or args.unattended is not None
+            or args.scout) and args.mode != "research":
+        parser.error(
+            "--grant/--grant-tools/--attended/--unattended/--review/--scout "
+            "apply to --mode research.")
+
+
+def run_doctor_command(args, project_path: str) -> int:
+    """`--doctor`: read-only launch preview (ROADMAP_v3 §109, LC1/LC5/LC6).
+
+    Runs before `create_db_and_tables()`, `load_project_config()`'s trust
+    prompt, `credentials.prepare_store()`'s passphrase prompt and
+    `setup_mcp()`, so it never writes `app.db`, never prompts, never starts
+    an MCP server and never calls a provider API.
+    """
+    from core import doctor
+
+    try:
+        settings, trusted, has_content = doctor.load_settings_readonly(
+            project_path
+        )
+    except (ValueError, OSError) as exc:
+        print(f"\nConfiguration error: {exc}\n", file=sys.stderr)
+        return 1
+
+    provider, model = resolve_runtime_defaults(args, settings)
+    effort = resolve_effort(args, settings)
+    provider_origin = doctor.describe_provider_origin(args.provider, settings)
+    model_origin = doctor.describe_model_origin(args.model, settings)
+    effort_origin = doctor.describe_effort_origin(args.effort, settings)
+
+    attended = attended_origin = None
+    unattended = unattended_origin = None
+    review = review_origin = None
+    granted_tools: tuple[str, ...] = ()
+    grant_picker_requested = False
+
+    if args.mode == "research":
+        sources = config_loader.settings_sources()
+        unattended = resolve_unattended(args, settings)
+        if args.attended:
+            unattended_origin = "--attended flag"
+        elif args.unattended:
+            unattended_origin = "--unattended flag"
+        elif settings.get("research", {}).get("unattended") is not None:
+            tier = sources.get("research.unattended", "merged")
+            unattended_origin = f"settings.json research.unattended ({tier})"
+        else:
+            unattended_origin = "research_unattended in config.yaml"
+
+        attended = not unattended and resolve_attended(args, settings)
+        if args.attended is not None:
+            attended_origin = "--attended flag"
+        elif settings.get("research", {}).get("approval_mode") == "attended":
+            tier = sources.get("research.approval_mode", "merged")
+            attended_origin = f"settings.json research.approval_mode ({tier})"
+        elif attended:
+            attended_origin = "research_approval_mode in config.yaml"
+        else:
+            attended_origin = "default"
+
+        review = resolve_review(args, settings)
+        if args.review is not None:
+            review_origin = "--review flag" if args.review else "--no-review flag"
+        elif settings.get("research", {}).get("subagent_review") is not None:
+            tier = sources.get("research.subagent_review", "merged")
+            review_origin = f"settings.json research.subagent_review ({tier})"
+        else:
+            review_origin = "research_review in config.yaml"
+
+        if args.grant_tools is GRANT_PICKER:
+            grant_picker_requested = True
+        elif isinstance(args.grant_tools, str):
+            granted_tools = tuple(
+                part.strip() for part in args.grant_tools.split(",")
+                if part.strip()
+            )
+
+    ctx = doctor.DoctorContext(
+        surface="launch",
+        mode=args.mode,
+        provider=provider,
+        provider_origin=provider_origin,
+        model=model,
+        model_origin=model_origin,
+        effort=effort,
+        effort_origin=effort_origin,
+        project_path=os.path.realpath(project_path),
+        project_trusted=trusted,
+        has_project_content=has_content,
+        attended=attended,
+        attended_origin=attended_origin,
+        unattended=unattended,
+        unattended_origin=unattended_origin,
+        review=review,
+        review_origin=review_origin,
+        scout=bool(args.scout),
+        granted_tools=granted_tools,
+        grant_picker_requested=grant_picker_requested,
+        mcp_connected=False,
+    )
+    for line in doctor.report_lines(ctx):
+        print(ansi.for_display(line))
+    return 0
+
+
+def _spells(item: str, flag: str) -> bool:
+    """Whether *item* is `flag` as argparse reads it: whole, or cut to a
+    beginning no other flag shares."""
+    if item == flag:
+        return True
+    if not item.startswith("--") or not flag.startswith(item):
+        return False
+    known = [option for action in build_parser()._actions
+             for option in action.option_strings]
+    return item not in known and [
+        option for option in known if option.startswith(item)] == [flag]
+
+
+def _drop_flag(args: list, flag: str, takes_value: bool = True) -> list:
     """`args` without `flag` and its value, in either spelling.
 
     argparse accepts `--thread X` and `--thread=X` alike, so a relaunch
@@ -4604,10 +4880,9 @@ def _drop_flag(args: list, flag: str) -> list:
         if skip:
             skip = False
             continue
-        if item == flag:
-            skip = True
-            continue
-        if item.startswith(f"{flag}="):
+        name, equals, _ = str(item).partition("=")
+        if _spells(name, flag):
+            skip = takes_value and not equals
             continue
         out.append(item)
     return out
@@ -4634,7 +4909,13 @@ def relaunch_argv(request, argv=None) -> list:
         rename, and not at all once `/ssh use` replaced it -- the newer
         choice, remembered -- or it was deleted.
 
-    And one DROPPED (ROADMAP_v3 §101): `--ref`. A reference is thread
+    And three DROPPED, each because the first launch already did what it
+    asks. `--preset` was written into config.yaml, and the file is what
+    this restart is for: carried, it would write the preset again over the
+    change the person just made. `--trust-project` granted what the project
+    held then, and an unchanged project is still trusted: carried, it would
+    grant whatever the project holds by now without showing it. And
+    (ROADMAP_v3 §101) `--ref`. A reference is thread
     state, attached at the first launch to the thread that launch opened,
     so the thread the restart reopens already holds it; carried, it would
     summarise every source again -- a model call apiece the user did not
@@ -4650,8 +4931,11 @@ def relaunch_argv(request, argv=None) -> list:
     argv = list(sys.argv if argv is None else argv)
     rest = argv[1:]
     for flag in ("--thread", "--provider", "--model", "--ref",
-                 "--ssh-target"):
+                 "--ssh-target", "--preset"):
         rest = _drop_flag(rest, flag)
+    rest = _drop_flag(rest, "--trust-project", takes_value=False)
+    # §178. The setup is what asked for this relaunch.
+    rest = _drop_flag(rest, "--setup", takes_value=False)
     picked = ssh_targets.launch_pick()
     if picked is not None:
         rest += ["--ssh-target", picked]
@@ -4696,6 +4980,183 @@ def replace_process(command: list) -> int:
     raise AssertionError("execv returned")  # pragma: no cover
 
 
+#: What `--setup` can be given with. It is a TUI launch and nothing else.
+_WITH_SETUP = frozenset({"setup", "tui", "trust_project"})
+
+
+def _alone(parser, args, flag: str, allowed) -> None:
+    """Refuse *flag* beside anything that is not in *allowed*."""
+    for action in parser._actions:
+        if (action.dest not in allowed and action.dest not in ("help", "version")
+                and getattr(args, action.dest, None)
+                != parser.get_default(action.dest)):
+            name = (action.option_strings or ["a query"])[0]
+            parser.error(f"{flag} runs by itself and does not take {name}.")
+
+
+def _has_terminal() -> bool:
+    """Whether somebody can see a screen here and answer it."""
+    try:
+        return _stdin_is_terminal() and sys.stdout.isatty()
+    except (AttributeError, ValueError):        # closed, or replaced
+        return False
+
+
+def _check_setup_args(parser, args) -> None:
+    """`--setup` is `--tui` with the installer open over it (ROADMAP_v4 §178,
+    GI2), so it needs what a TUI needs."""
+    if not args.setup:
+        return
+    from security import hosted
+
+    _alone(parser, args, "--setup", _WITH_SETUP)
+    if hosted.is_shared():
+        parser.error("--setup is off in a shared demo.")
+    if not _has_terminal():
+        parser.error("--setup needs a terminal. For a script, --set "
+                     "name=value writes a setting and --preset picks a "
+                     "preset.")
+    args.tui = True
+
+
+def run_set_command(pairs: list) -> int:
+    """`--set name=value`, all of them or none (ROADMAP_v4 §178, GI19).
+
+    The typed form, the checks and the write are `/config`'s. A setting that
+    `/config` confirms is refused: nobody is here to be asked, and a script
+    that turns one on should say so with `--preset`, whose name says what it
+    is.
+    """
+    from security import hosted
+
+    def refuse(words: str) -> int:
+        print(f"[error] {ansi.for_display(words)} Nothing was written.",
+              file=sys.stderr)
+        return 2
+
+    if hosted.is_shared():
+        return refuse("--set is off in a shared demo: config.yaml is one file "
+                      "that every visitor's session reads.")
+    try:
+        draft = config_edit.Draft()
+        for pair in pairs:
+            name, equals, typed = pair.partition("=")
+            name = name.strip()
+            if not equals or not name:
+                return refuse(f"--set takes name=value, not {pair!r}.")
+            with draft.reading():
+                row = config_edit.find(name)
+            if row is None:
+                return refuse(config_edit.no_such_key(name))
+            if config_edit.authority_key(row.name):
+                return refuse(f"{row.name} decides what the harness may do, "
+                              f"so --set does not write it. Change it in "
+                              f"/config, which asks first, or pick a --preset.")
+            draft.set(row.name, config_edit.parse_value(row, typed))
+        changes = draft.differences()
+        wrote = draft.write()
+    except config_edit.ConfigChanged:
+        return refuse("config.yaml changed while this was being worked out.")
+    except (ValueError, OSError) as exc:
+        return refuse(f"--set: {exc}")
+    if not wrote:
+        print("config.yaml holds that already.")
+    for name, before, after in changes:
+        print(ansi.for_display(
+            f"{name}: {config_edit.shown(before)} -> "
+            f"{config_edit.shown(after)}"))
+    return 0
+
+
+def _check_mode_args(parser, args) -> None:
+    """Refuse the argument combinations that name no launch, for a launch
+    that starts a chat or a research run.
+
+    ABOVE EVERYTHING THAT WRITES. These sat below the trust prompt, the
+    database and `--preset`'s write, so a refused command line had already
+    changed something. They read the arguments and nothing else, so nothing
+    is lost by asking first.
+
+    A command that runs and exits -- the memory, secrets, SSH, summary, init
+    and run-store ones -- returns before a mode is read and was never
+    checked here, and is not now: this refuses what it always refused.
+    """
+    if (args.compare_runs or args.research_settings
+            or args.sweep_constants is not None or args.model_table
+            or (args.study and args.study[0] not in ("run", "judge"))
+            or args.memories or args.forget or args.secrets or args.ssh
+            or args.summary is not None):
+        return
+    # ROADMAP_v3 §98. --resume names a research run, so it implies the mode
+    # rather than requiring it to be typed too. Ahead of the check below
+    # that wants a query for --mode research, because a resumed run keeps
+    # its own query and must not be given another.
+    if args.resume is not None:
+        if args.tui:
+            parser.error("--tui does not take --resume; use /research "
+                         "--resume inside the TUI.")
+        if args.query:
+            parser.error("--resume takes no query: a resumed run keeps the "
+                         "query it was started with.")
+        args.mode = "research"
+        if args.resume is RESUME_LIST:
+            return
+    if args.init or args.project_config:
+        return
+    if args.tui and args.mode == "research":
+        # §16 ships the chat shell; research mode's coarse progress view
+        # is driven from inside the TUI, not from a launch flag.
+        parser.error("--tui does not take --mode research; use /research inside the TUI.")
+    if args.mode == "research" and not args.query and args.resume is None:
+        parser.error("--mode research requires a positional query argument "
+                     "(or --resume, to pick up a run that stopped).")
+    if args.tui and args.query:
+        # The parser help says a positional query is "sent as the first
+        # message", and tui.app.run() has no first-message parameter --
+        # so this combination silently dropped it. Refusing is honest;
+        # adding a first-message path to the TUI is §16 scope.
+        parser.error(
+            "--tui does not take a positional query; start the TUI and "
+            "type your message, or drop --tui to send it directly.")
+    if args.usage_json is not None:
+        if args.tui:
+            parser.error("--tui does not take --usage-json; /usage shows "
+                         "the counts inside the TUI.")
+        if args.mode == "research" or args.study:
+            parser.error("--usage-json applies to chat mode; a research "
+                         "run keeps its own token totals in its record.")
+        from core import usage_export
+        problem = usage_export.check_path(args.usage_json)
+        if problem:
+            parser.error(problem)
+    if args.attended and args.unattended:
+        parser.error("--attended asks about every gated call and "
+                     "--unattended asks nothing; choose one.")
+    if args.scout and args.resume is not None:
+        parser.error("--scout starts a new run; a resumed run goes on in "
+                     "the mode it was started in.")
+    if (args.grant_tools is not None or args.attended is not None
+            or args.review is not None or args.unattended is not None
+            or args.scout) and args.mode != "research":
+        # Chat is interactive by definition, so a pre-flight grant there
+        # would be authorising up front what is about to be asked anyway --
+        # and silently widening chat is not what a flag documented for
+        # research should do. --tui lands here too (its mode is chat),
+        # which is why the message names the in-TUI spelling.
+        #
+        # §29 (N8), audit #141: --review and --no-review are documented
+        # the same way -- --help renders both as "Research mode: ..." --
+        # and were not in this condition, so resolve_review() computed a
+        # value that run_chat has no parameter for and nothing was said.
+        # `is not None` covers both spellings: --no-review in chat is
+        # equally meaningless, and refusing one while tolerating the
+        # other makes the guard a special case instead of a rule.
+        parser.error(
+            "--grant/--grant-tools/--attended/--review apply to "
+            "--mode research. Inside the TUI, use "
+            "/research --grant --attended --review <query>.")
+
+
 def main(argv=None) -> int:
     """The CLI, as a function (ROADMAP_v2 §29, N7). Returns an exit code.
 
@@ -4727,6 +5188,10 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _refuse_a_data_command_under_tui(parser, args)
+    if args.set_values:
+        _alone(parser, args, "--set", {"set_values"})
+        return run_set_command(args.set_values)
+    _check_setup_args(parser, args)
     _check_ssh_args(parser, args)
     if args.same_config and not args.compare_runs:
         parser.error("--same-config requires --compare-runs.")
@@ -4735,6 +5200,7 @@ def main(argv=None) -> int:
     if args.min_similarity is not None and not args.compare_runs:
         parser.error("--min-similarity requires --compare-runs.")
     _check_study_args(parser, args)
+    _check_doctor_args(parser, args)
     if (args.compare_runs or args.research_settings
             or args.sweep_constants is not None or args.model_table) and (
         args.query or args.resume is not None or args.mode == "research"
@@ -4743,11 +5209,14 @@ def main(argv=None) -> int:
         or args.init or args.project_config or args.scout
     ):
         parser.error("Research run inspection takes stored run IDs and runs by itself.")
-
-    # Below parse_args for #101's other half: this creates the log
-    # DIRECTORY, so --help left one behind too. Nothing above logs
-    # anything -- argparse reports its own errors on stderr and exits.
-    configure_logging()
+    if not args.doctor:
+        _check_mode_args(parser, args)
+        # Below parse_args for #101's other half: this creates the log
+        # DIRECTORY, so --help left one behind too. Nothing above logs
+        # anything -- argparse reports its own errors on stderr and exits.
+        # ROADMAP_v3 §109 (LC5): `--doctor` writes nothing to disk, log directory
+        # included.
+        configure_logging()
 
     # A workspace overlapping the harness's own tree -- or the user-tier
     # state that decides what it trusts and what it spawns -- is refused
@@ -4767,31 +5236,24 @@ def main(argv=None) -> int:
     # somewhere to go.
     #
     # ROADMAP_v3 §141 (CP9). `--preset` is the first flag that feeds the
-    # posture: it is written into config.yaml HERE, below every
-    # parser.error above (a refused command line writes nothing) and above
-    # every posture reader, and its fields fold in through `apply_cli`. So
+    # posture: it is worked out HERE, above every posture reader, and its
+    # fields fold in through `apply_cli`. It is written into config.yaml
+    # further down, below the last refusal that reads the posture. So
     # on a --preset launch that changes anything, the guard is LIVE: a
     # reader that ran above this call raises rather than acting on the
     # values from before the preset. Without the flag this passes nothing,
     # the guard has no change to detect, and the source scan in
     # `test_posture.py` (IMPORT time) is the only pin. Keep this call here,
     # and keep it FIRST among posture readers.
-    preset_fields = {}
+    preset, preset_fields = None, {}
     if args.preset:
         try:
-            preset_fields = _apply_preset(args.preset)
-        except (OSError, ValueError, config_edit.ConfigChanged) as exc:
-            # Refused rather than run under a preset the file does not
-            # hold: the owner's write-through means the file says what
-            # runs, and nothing has started yet.
-            logger.error("--preset %s could not be written: %s",
-                         args.preset, exc)
-            print(f"[error] --preset {args.preset} could not be written to "
-                  f"config.yaml ({exc}). Nothing was changed, and nothing "
-                  f"was started.", file=sys.stderr)
-            return 2
+            preset, preset_fields = _stage_preset(args.preset)
+        except (OSError, ValueError) as exc:
+            return _preset_not_written(args.preset, exc)
     posture.apply_cli(**preset_fields)
-    _announce_posture()
+    if not args.doctor:
+        _announce_posture()
 
     # ROADMAP_v3 §149 (ST10, ST38). `--ssh-target` picks where SSH commands
     # go for this launch, without writing the targets file. Refused while the
@@ -4803,7 +5265,7 @@ def main(argv=None) -> int:
         if not posture.current().allow_ssh_backend:
             print(f"[error] --ssh-target {args.ssh_target} picks where SSH "
                   f"commands go, and the SSH backend is off: turn "
-                  f"allow_ssh_backend on in config.yaml or /config first. "
+                  f"ssh_commands on in config.yaml or /config first. "
                   f"Nothing was started.", file=sys.stderr)
             return 2
         try:
@@ -4874,6 +5336,22 @@ def main(argv=None) -> int:
         print(f"[error] {project_refusal}", file=sys.stderr)
         return 2
 
+    # The preset's write (CP3, CP9), once nothing above can refuse the
+    # launch, and before anything below is started or created.
+    if preset is not None and preset.lines:
+        try:
+            config_edit.commit(preset)
+        except (OSError, ValueError, config_edit.ConfigChanged) as exc:
+            return _preset_not_written(args.preset, exc)
+
+    # ROADMAP_v3 §109 (LC1, LC5): read-only launch preview. Runs below
+    # check_workspace/check_project (batch 107's no-exceptions rule) and above
+    # create_db_and_tables, load_project_config's trust prompt,
+    # credentials.prepare_store and setup_mcp so it writes nothing and prompts
+    # for nothing.
+    if args.doctor:
+        return run_doctor_command(args, project_path)
+
     # §29 (N6), audit #101. BELOW parse_args, which is where --help and a
     # typo'd flag exit -- both of which used to create a 77 KB six-table
     # SQLite database and a log directory in whatever directory they were
@@ -4937,10 +5415,11 @@ def main(argv=None) -> int:
             return 1
         print("\n".join(ansi.for_display(line) for line in report.splitlines()))
         return 0
-    if args.study and args.study[0] != "run":
+    if args.study and args.study[0] not in ("run", "judge"):
         # ROADMAP_v3 §115 (ME3). The study's record and the run store only:
         # nothing is sent, so the provider store stays shut.
-        return run_study_data(args.study, held_out=args.held_out)
+        return run_study_data(args.study, held_out=args.held_out,
+                              sample=args.sample)
     provider, model = resolve_runtime_defaults(args, settings)
     effort = resolve_effort(args, settings)
 
@@ -4967,14 +5446,28 @@ def main(argv=None) -> int:
     # Not for the data commands, which call no model and must not prompt.
     # What it has to say rides on startup_notices with the mcp line.
     store_lines = []
-    if not (args.memories or args.forget or args.secrets or args.ssh):
+    no_model_call = (
+        args.memories or args.forget or args.secrets or args.ssh
+        # `--summary` runs before either of these is reached, and it calls a
+        # model, so beside one it still needs the store.
+        or (args.summary is None
+            and (args.resume is RESUME_LIST
+                 or (args.project_config
+                     and not (args.init and (args.software_project
+                                             or args.research_project))))))
+    if not no_model_call:
         import credentials
         store_lines = credentials.prepare_store(ask=_store_passphrase_ask())
-    if not (args.memories or args.forget or args.secrets or args.ssh
-            or args.tui):
-        from credentials import provider_startup_issues
-        for warning in provider_startup_issues(provider):
-            print(f"[warning] {ansi.for_display(warning)}")
+        if not args.tui:
+            for warning in credentials.provider_startup_issues(provider):
+                print(f"[warning] {ansi.for_display(warning)}")
+            if args.summary is None and not args.init:
+                # ROADMAP_v4 §178. A chat or a research run on the plain CLI.
+                from core import setup as _setup
+
+                line = _setup.plain_launch_line()
+                if line:
+                    print(f"[warning] {line}")
 
     # §21b M15. AFTER load_project_config, because scoping needs the
     # resolved project path -- and before any MCP setup, since neither
@@ -4999,20 +5492,10 @@ def main(argv=None) -> int:
     if args.summary is not None:
         return run_summary_command(args, provider, model)
 
-    # ROADMAP_v3 §98. --resume names a research run, so it implies the mode
-    # rather than requiring it to be typed too. Checked here, ahead of the
-    # validation below that wants a query for --mode research, because a
-    # resumed run keeps its own query and must not be given another.
-    if args.resume is not None:
-        if args.tui:
-            parser.error("--tui does not take --resume; use /research "
-                         "--resume inside the TUI.")
-        if args.query:
-            parser.error("--resume takes no query: a resumed run keeps the "
-                         "query it was started with.")
-        args.mode = "research"
-        if args.resume is RESUME_LIST:
-            return run_resume_list()
+    # ROADMAP_v3 §98. The two arguments --resume refuses are refused with
+    # the rest, in `_check_mode_args`.
+    if args.resume is RESUME_LIST:
+        return run_resume_list()
 
     # §24. Beside the others, and AFTER load_project_config for a reason the
     # rest do not share: the generator resolves its destination through
@@ -5030,63 +5513,6 @@ def main(argv=None) -> int:
               "Re-run as: --init --project-config")
         return 1
 
-    # Argument validation before connecting anything: parser.error() exits,
-    # and doing it after setup_mcp() would spawn stdio server subprocesses
-    # only to abandon them on the way out.
-    if args.tui and args.mode == "research":
-        # §16 ships the chat shell; research mode's coarse progress view
-        # is driven from inside the TUI, not from a launch flag.
-        parser.error("--tui does not take --mode research; use /research inside the TUI.")
-    if (args.mode == "research" and not args.tui and not args.query
-            and args.resume is None):
-        parser.error("--mode research requires a positional query argument "
-                     "(or --resume, to pick up a run that stopped).")
-    if args.tui and args.query:
-        # The parser help says a positional query is "sent as the first
-        # message", and tui.app.run() has no first-message parameter --
-        # so this combination silently dropped it. Refusing is honest;
-        # adding a first-message path to the TUI is §16 scope.
-        parser.error(
-            "--tui does not take a positional query; start the TUI and "
-            "type your message, or drop --tui to send it directly.")
-    if args.usage_json is not None:
-        if args.tui:
-            parser.error("--tui does not take --usage-json; /usage shows "
-                         "the counts inside the TUI.")
-        if args.mode == "research" or args.study:
-            parser.error("--usage-json applies to chat mode; a research "
-                         "run keeps its own token totals in its record.")
-        from core import usage_export
-        problem = usage_export.check_path(args.usage_json)
-        if problem:
-            parser.error(problem)
-    if args.attended and args.unattended:
-        parser.error("--attended asks about every gated call and "
-                     "--unattended asks nothing; choose one.")
-    if args.scout and args.resume is not None:
-        parser.error("--scout starts a new run; a resumed run goes on in "
-                     "the mode it was started in.")
-    if (args.grant_tools is not None or args.attended is not None
-            or args.review is not None or args.unattended is not None
-            or args.scout) and args.mode != "research":
-        # Chat is interactive by definition, so a pre-flight grant there
-        # would be authorising up front what is about to be asked anyway --
-        # and silently widening chat is not what a flag documented for
-        # research should do. --tui lands here too (its mode is chat),
-        # which is why the message names the in-TUI spelling.
-        #
-        # §29 (N8), audit #141: --review and --no-review are documented
-        # the same way -- --help renders both as "Research mode: ..." --
-        # and were not in this condition, so resolve_review() computed a
-        # value that run_chat has no parameter for and nothing was said.
-        # `is not None` covers both spellings: --no-review in chat is
-        # equally meaningless, and refusing one while tolerating the
-        # other makes the guard a special case instead of a rule.
-        parser.error(
-            "--grant/--grant-tools/--attended/--review apply to "
-            "--mode research. Inside the TUI, use "
-            "/research --grant --attended --review <query>.")
-
     # §29 (N6). BELOW the early-exit commands, because this exists to keep
     # the THREAD PICKER uncluttered and none of them shows one -- while
     # #82 measured the sweep at 441ms on a 2000x2000 database, per launch.
@@ -5101,25 +5527,16 @@ def main(argv=None) -> int:
     # were made first, and one may say a key is not available.
     startup_notices = list(store_lines)
 
-    # ROADMAP_v3 §141 (CP7). Every launch names its preset, and a custom
-    # one the preset it came from and the keys that moved. Here, on the
-    # channel both shells write, so the TUI does not erase it. Not in a
-    # shared deployment, where nobody can pass a flag or edit the file.
+    # ROADMAP_v3 §141 (CP7) & §149 (ST8, ST9, ST14). Every launch names its
+    # preset, imports retired `ssh_*` keys if needed, and names the active SSH
+    # target while the backend is on. Not in a shared deployment, where nobody
+    # can pass a flag or edit the image's config.yaml.
     if not hosted.is_shared():
         preset_line = presets.launch_line()
         logger.info("%s", preset_line)
         startup_notices.append(preset_line)
-
-    # ROADMAP_v3 §149 (ST9, ST14). The retired `ssh_*` keys become a saved
-    # target the first launch they name a host while none is saved, and are
-    # cleared; after that, a launch that finds one set says it is not read.
-    # On this channel for the preset line's reason, and not in a shared
-    # deployment either, whose config.yaml is the image's.
-    if not hosted.is_shared():
+        startup_notices.extend(_moved_name_lines())
         startup_notices.extend(_import_retired_ssh_keys())
-        # ST8. While the backend is on, every launch says which target SSH
-        # commands go to: AFTER the import, so an imported target is the
-        # one named, and on this channel for the preset line's reason.
         ssh_line = _ssh_target_line()
         if ssh_line:
             logger.info("%s", ssh_line)
@@ -5130,7 +5547,8 @@ def main(argv=None) -> int:
     # is real, so an edit goes into a file the harness never reads. Owner
     # request: create the real one, empty, and name it. The skeleton is
     # §24's own render_mcp(), not a second copy of it.
-    created = _ensure_user_mcp_config()
+    from mcp_client import config as mcp_config
+    created = mcp_config.ensure_user_config()
     # §79 (batch 168): not in a shared deployment, where the file is in a
     # session directory deleted with the tab and no tool there can edit it
     # -- the notice only printed a temporary path at every visitor.
@@ -5150,6 +5568,12 @@ def main(argv=None) -> int:
         startup_notices.append(f"[workspace] {workspace_notice}")
 
     mcp = setup_mcp(project_path)
+    # ROADMAP_v4 §166, slice 2 (PN20). A plugin's tools, beside MCP's and for
+    # the same reason as there: before any grant is asked for, so the tools
+    # a research grant can cover are already named. Registering starts no
+    # runner; each plugin's starts on its first call.
+    from core import plugin_tools
+    plugin_tools.setup(project_path)
     # Batch 84. Set only by a `/config` write the user chose to apply. The
     # relaunch happens AFTER the teardown below, never from inside the TUI:
     # the MCP servers are subprocesses of this one and the database is open,
@@ -5220,17 +5644,34 @@ def main(argv=None) -> int:
             # the census that every flag is consumed here, refused above,
             # or modifies --init (LF3); a data command under --tui is
             # refused before anything runs (LF5).
-            restart = run_tui(provider, model, settings,
-                              cli_pinned=args.provider is not None
-                              or args.model is not None,
-                              startup_notices=startup_notices,
-                              effort=effort,
-                              effort_pinned=args.effort is not None,
-                              thread_id=args.thread,
-                              refs=args.ref)
+            from core import doctor as _doctor
+            from core import setup as _setup
+
+            tui_effort = (settings.get("tui") or {}).get("effort")
+            opens = (_setup.ASKED if args.setup
+                     else _setup.opens_by_itself(_has_terminal()))
+            restart = run_tui(
+                provider, model, settings,
+                cli_pinned=args.provider is not None or args.model is not None,
+                startup_notices=startup_notices,
+                effort=effort,
+                effort_pinned=args.effort is not None,
+                thread_id=args.thread,
+                refs=args.ref,
+                provider_origin=_doctor.describe_provider_origin(
+                    args.provider, settings),
+                model_origin=_doctor.describe_model_origin(
+                    args.model, settings),
+                effort_origin=_doctor.describe_effort_origin(
+                    args.effort, settings, tui_effort=tui_effort),
+                **({"setup": opens} if opens else {}),
+            )
         elif args.study:
             # ROADMAP_v3 §115 (ME3). After setup_mcp for the reason below,
-            # though a study cell grants nothing and so reaches no gated tool.
+            # though a study cell grants nothing and so reaches no gated tool,
+            # and a judge has no tools at all (ME19).
+            if args.study[0] == "judge":
+                return run_study_judge(args.study[1], held_out=args.held_out)
             return run_study(args.study[1], provider, model,
                              ensemble_mode=settings.get("ensemble_mode"),
                              ensemble_n=settings.get("ensemble_n"),
@@ -5275,14 +5716,24 @@ def main(argv=None) -> int:
                     thread_id = ConversationMemory().thread_id
                     print(f"[thread: {thread_id}]")
                 attach_cli_refs(thread_id, args.ref, provider, model)
+            from core import doctor as _doctor
+
             usage_sink = None
             if args.usage_json is not None:
                 from core.usage_export import UsageSink
                 usage_sink = UsageSink(args.usage_json)
             try:
-                run_chat(thread_id, provider, model,
-                         first_message=args.query, effort=effort,
-                         usage_sink=usage_sink)
+                run_chat(
+                    thread_id, provider, model, first_message=args.query,
+                    effort=effort,
+                    provider_origin=_doctor.describe_provider_origin(
+                        args.provider, settings),
+                    model_origin=_doctor.describe_model_origin(
+                        args.model, settings),
+                    effort_origin=_doctor.describe_effort_origin(
+                        args.effort, settings),
+                    usage_sink=usage_sink,
+                )
             finally:
                 if usage_sink is not None:
                     usage_sink.write()
@@ -5297,6 +5748,14 @@ def main(argv=None) -> int:
         _close_sessions()
         from tools.registry import registry
         teardown_mcp(mcp, registry)
+        # The plugins' runners (§166 PN24). Their containers carry this
+        # process's label, so _close_sessions' sweep above has already
+        # ended them; this reaps the processes and removes their temporary
+        # folders.
+        try:
+            plugin_tools.teardown()
+        except Exception:          # noqa: BLE001 -- on the way out
+            logger.exception("Could not stop the plugins' runners")
     if isinstance(restart, config_edit.RestartRequest):
         # Everything this process held is closed. `replace_process` does
         # not return on POSIX.

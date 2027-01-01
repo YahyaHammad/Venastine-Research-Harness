@@ -1,6 +1,6 @@
 # Venastine Research Harness
 
-**Venastine Research Harness is an open-source, security-first agentic harness for large language models: a tool-using chat assistant and a ten-pass deep-research pipeline that fact-checks, critiques and scores its own claims, in your terminal or in the browser.**
+**Venastine Research Harness is an open-source, security-first agentic harness for large language models. Its research pipeline answers a question, then breaks the answer into claims, checks each one against the sources it cites, critiques it, and tiers it by a formula in code rather than by the model's own word, and it leaves every step on disk for you to check.**
 
 <p align="center">
 <a href="https://huggingface.co/spaces/SolenopsisCampo/VenastineHarnessDemo"><img alt="Try the demo on a Hugging Face Space" src="https://img.shields.io/badge/Demo-Hugging%20Face%20Space-1783FF?logo=huggingface&amp;logoColor=white"></a>
@@ -11,11 +11,18 @@
 <a href="https://github.com/YahyaHammad/Venastine-Research-Harness/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/YahyaHammad/Venastine-Research-Harness?logo=github&amp;label=release"></a>
 <a href="https://www.npmjs.com/package/@yahyahammad/venastine"><img alt="npm package @yahyahammad/venastine" src="https://img.shields.io/npm/v/%40yahyahammad%2Fvenastine?logo=npm&amp;label=npm"></a>
 <a href="https://github.com/YahyaHammad/Venastine-Research-Harness/actions/workflows/tests.yml"><img alt="Tests on main" src="https://img.shields.io/github/actions/workflow/status/YahyaHammad/Venastine-Research-Harness/tests.yml?branch=main&amp;label=tests&amp;logo=githubactions&amp;logoColor=white"></a>
-<a href="#setup"><img alt="Python 3.11, 3.12 and 3.13" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white"></a>
+<a href="#setup"><img alt="Python 3.11, 3.12, 3.13 and 3.14" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB?logo=python&amp;logoColor=white"></a>
 <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-F5DE53"></a>
+<br>
+<a href="https://www.linkedin.com/company/venastine-research"><img alt="Venastine Research on LinkedIn" src="https://img.shields.io/badge/LinkedIn-Venastine%20Research-0A66C2?logo=linkedin&amp;logoColor=white"></a>
+<a href="https://www.linkedin.com/in/yahya-a-hammad/"><img alt="Yahya Hammad on LinkedIn" src="https://img.shields.io/badge/LinkedIn-Yahya%20Hammad-0A66C2?logo=linkedin&amp;logoColor=white"></a>
 </p>
 
 ![The Venastine Research Harness terminal interface: a chat turn showing the model's reasoning and a rendered Markdown table](docs/assets/Venastine_Research_Harness_Demo_Photo.png)
+
+<p align="center">
+<a href="https://getaiatlas.com/projects/YahyaHammad/Venastine-Research-Harness"><img alt="Mapped by AI-Atlas" src="https://getaiatlas.com/api/badge/YahyaHammad/Venastine-Research-Harness" width="300"></a>
+</p>
 
 An agentic harness built from scratch — no LangChain, no agent framework — with two modes that share the same machinery:
 
@@ -24,7 +31,117 @@ An agentic harness built from scratch — no LangChain, no agent framework — w
 
 Works with Anthropic, any OpenAI-compatible provider (OpenAI, DeepSeek, Groq, Mistral, local endpoints), and Google Gemini.
 
-The design premise is that a model's own confidence is not evidence. Everything in the research pipeline exists to replace "the model said it was sure" with something you can audit: which claims were checked against sources, which critique survived, which assumptions were never stated, and which numbers produced the final tier.
+The design premise is that a model's own confidence is not evidence. Everything in the research pipeline exists to replace "the model said it was sure" with something you can audit: which claims were checked against sources, which critique survived, which assumptions were never stated, and which numbers produced the final tier. The harness does not make a model a better scientist; it makes the model's work checkable.
+
+## What it gives a researcher
+
+- **Confidence is a formula you can read.** Six of the pipeline's stages make no model call. Pass 5 tiers every claim from its grounding, the critic's severity and the assumptions flagged against it, with weights in [`confidence_scoring.py`](core/reasoning/confidence_scoring.py), not from the model's opinion of its own work.
+- **Quotes are checked against the page.** The grounding pass is asked for the verbatim span it relied on, and the harness looks for that span against the text of the page the run actually fetched.
+- **Every run leaves a record.** `output/<run_id>/` keeps each pass's JSON, the text and hash of every source page, a trace, the draft with each claim's tier marked where it was made, and `claim_graph.html`, which draws what each claim rests on.
+- **You can test it on your own questions.** A [study](docs/STUDIES.md) answers each of your questions with the pipeline and with one agent given the same model, tools and token budget, and can run the pipeline with one pass removed. It makes a packet for blind grading, can have a model you name grade the answers beside you, and reports the grades by arm.
+- **It is secure by default.** Every tool declares what a call may cost, the file tools and the shell are off until you turn them on, every MCP tool asks before each call, shell commands are classified and only a read-only one runs without asking, a cloned project is untrusted until you say otherwise, and provider keys live in an encrypted store. See [Security model](#security-model).
+
+<!--
+  EXAMPLE OUTPUT GOES HERE, once a real run exists: one command, a trimmed
+  excerpt of that run's report.md and 01_annotated_draft.md, and a screenshot
+  of its claim_graph.html. Never an invented run, and never the run's
+  sources/ or supplied/ folders (see "Source use and publishing" below).
+-->
+
+## Quickstart
+
+```bash
+npm install -g @yahyahammad/venastine   # or the one-line installers under Setup
+cd ~/my-project && venastine --tui      # launch from the folder it may work in
+```
+
+The first launch opens a short setup: pick a provider, sign in or paste a key, and choose a model. In the interface, `/connect` adds another provider, and `/research <your question>` starts a research run. [ASKING.md](docs/ASKING.md) says what makes a question work well. To try it with nothing installed, use the [hosted demo](#try-it-online).
+
+If Venastine is useful to you, a star helps others find it.
+
+## The research pipeline at a glance
+
+```mermaid
+%% Venastine research mode — bird's eye view of the CURRENT pipeline.
+%% Companion to the detailed set in claude/research-mode/ (files 00-05).
+%% Dashed = off by default. Stages that make no model call say so.
+%% NOTE on labels: bold and line-break tags render everywhere tested. The small
+%% tag does not — some viewers escape it into visible text, others ignore it —
+%% so hierarchy here comes from bold headers, never from font size.
+%%{init: {"flowchart": {"wrappingWidth": 420, "nodeSpacing": 35, "rankSpacing": 45}}}%%
+flowchart TD
+    ORIGQ["<b>Original query</b>"]
+    P0["<b>Pass 0 · Preliminary plan</b><br/>reads the query alone · what needs establishing,<br/>which entities matter"]
+    P1["<b>Pass 1 · Initial generation</b><br/>query + plan as LOOSE context<br/>prose only — no self-hedging, no self-tagging"]
+    ENS["<b>Ensemble mode</b><br/>one candidate per entry in ENSEMBLE_MODELS —<br/>DIFFERENT MODELS, not resampling<br/>a failed candidate is traced and skipped"]
+    P2["<b>Pass 2 · Claim extraction</b><br/>reads the raw response ONLY<br/>JSON list of atomic claims, INDEPENDENTLY classified<br/>factual · synthesis · speculative<br/>ensemble: union of claims + asserted_by_candidates"]
+    D0{"<b>Claim type?</b><br/>pure code"}
+    P3a["<b>3a · Source grounding</b><br/>critic model · entities deduplicated IN CODE<br/>one search per unique ENTITY, not per claim<br/>query re-derived from the entity, not the phrasing<br/>into grounded · partial · ungrounded"]
+    P3b["<b>3b · Critic pass</b><br/>critic model · reads the raw response and the<br/>grounded claims, returns fallacies, contradictions,<br/>severity"]
+    P3c["<b>3c · Completeness</b><br/>reads the ORIGINAL QUERY AND PLAN ONLY,<br/>never Pass 1's answer, returns gaps + coverage_score"]
+    P4["<b>Pass 4 · Assumption audit</b><br/>ALL claims + grounding + critic + completeness<br/>hidden premises · framing · domain gaps<br/>runs BEFORE Pass 5, by design"]
+    P5["<b>Pass 5 · Confidence tiers</b><br/>PURE CODE, ZERO MODEL CALLS<br/>0.5 x grounding + 0.35 x (1 - severity) - 0.15 per flag<br/>ensemble: a claim at most half the candidates asserted<br/>is marked contested, not deducted<br/>non-factual capped at 0.65 · thresholds .8 / .55 / .3<br/>ungrounded factual is UNVERIFIED whatever the score<br/>gaps become UNVERIFIED_COVERAGE, not claims"]
+    D1{"<b>Tier in LOW or UNVERIFIED,<br/>or contested?</b><br/>pure code"}
+    P6a["<b>Pass 6a · Revise</b><br/>the flagged claims, up to 20 a call<br/>each paired with the feedback that flagged it<br/>retry_count increments for the ROUND, not per reply"]
+    P6b["<b>Pass 6b · Re-validate</b><br/>critic model · the revised subset only<br/>re-runs 3a + 3b, then Pass 5 re-scores THAT batch<br/>does NOT re-run Pass 4 — assumption flags never clear"]
+    D1b{"<b>Still flagged?</b><br/>pure code"}
+    D2{"<b>Retry cap reached?</b><br/>pure code · MAX_PIPELINE_RETRIES = 2"}
+    FB["<b>Fallback</b><br/>templated · keeps the tier 6b gave<br/>marked exhausted, with a note"]
+    P6c["<b>Pass 6c · Annotate</b><br/>templated, no model call<br/>final_text and a [TIER] tag on every claim"]
+    MRG["<b>Merge</b><br/>pure code · claim set + coverage gaps"]
+    FIN["<b>Final synthesis</b><br/>writes the report FROM the tiered claims,<br/>so it cannot assert what the claim set does not carry"]
+    REV["<b>Post-pipeline review</b><br/>off by default · a subagent reads the DISTILLED<br/>artifacts and proposes corrections<br/>every change needs consent; no consent route means<br/>nothing applied · an accepted fix re-runs synthesis"]
+    OUT["<b>PipelineRun</b><br/>final_report · claims (tier + score_breakdown) ·<br/>assumptions · coverage_gaps · trace · granted_calls ·<br/>pass_threads, plus the /output/RUN_ID/ directory"]
+
+    ORIGQ --> P0 --> P1
+    ORIGQ -. "query + plan, never Pass 1's answer" .-> P3c
+    P0 -.-> P3c
+    P1 -. optional .-> ENS
+    ENS -. "candidates concatenated as labelled input" .-> P2
+    P1 --> P2
+    P2 -. "asserted_by_candidates" .-> P5
+    P2 --> D0
+    D0 -- "factual" --> P3a --> P3b --> P3c
+    D0 -- "synthesis / speculative<br/>(never grounded)" --> P3c
+    P3c --> P4 --> P5 --> D1
+    D1 -- "flagged" --> P6a --> P6b --> D1b
+    D1b -- "still flagged" --> D2
+    D2 -- "no · loop" --> P6a
+    D2 -- "yes · exhausted" --> FB --> P6c
+    D1b -- "now clean" --> P6c
+    D1 -- "clean" --> P6c
+    P6c --> MRG --> FIN --> REV --> OUT
+
+    classDef teal fill:#0d5c4e,stroke:#0d5c4e,color:#a7e8d4
+    classDef purple fill:#463a8f,stroke:#463a8f,color:#c9c0f0
+    classDef blue fill:#1f5f8b,stroke:#1f5f8b,color:#bcdcf0
+    classDef brown fill:#8a3f10,stroke:#8a3f10,color:#f2c396
+    classDef maroon fill:#7a1f4b,stroke:#7a1f4b,color:#f0b8d4
+    classDef olive fill:#4a6b1f,stroke:#4a6b1f,color:#d4e8b0
+    classDef gray fill:#4a4a4a,stroke:#4a4a4a,color:#e0e0e0
+    classDef dashed fill:#2e2e2e,stroke:#888,stroke-dasharray: 4 3,color:#cfcfcf
+
+    class P0,P1,FIN,MRG,OUT teal
+    class P2,P4 purple
+    class P3a,P6b blue
+    class P3b,P6a brown
+    class P3c maroon
+    class P5 olive
+    class D0,D1,D1b,D2,FB,P6c gray
+    class ORIGQ,ENS,REV dashed
+```
+
+[How the research pipeline works](#how-the-research-pipeline-works) below goes through each pass. The diagram's source is [`docs/assets/research-mode-birds-eye.mermaid`](docs/assets/research-mode-birds-eye.mermaid), and a test keeps this copy identical to it.
+
+## For researchers
+
+- **Using it:** start with [ASKING.md](docs/ASKING.md), then run a [study](docs/STUDIES.md) on questions from your own field before you rely on it.
+- **Sharing a study:** post it in [Discussions](https://github.com/YahyaHammad/Venastine-Research-Harness/discussions), and tag [Venastine Research](https://www.linkedin.com/company/venastine-research) if you post it on LinkedIn too.
+- **Contributing:** [CONTRIBUTING.md](docs/CONTRIBUTING.md#ways-to-contribute) lists the kinds of contribution the project is set up for.
+- **Finding your way around the docs:** [docs/README.md](docs/README.md) sorts them by who they are for.
+- **Citing it:** see [Citing](#citing).
+
+Planned, and not built yet: research suites for particular disciplines, added as plug-in packs of agents, skills and tools; research mode in the benchmark runner (`bench/`), which compares chat mode on public benchmarks today; and handing a whole experiment to the harness from design to write-up. Nothing above depends on them.
 
 ---
 
@@ -78,7 +195,8 @@ again adds nothing twice. To leave PATH alone, set
 `VENASTINE_NO_MODIFY_PATH=1` or pass `--no-modify-path`. If another
 `venastine` — an npm install, say — comes first on your PATH, the installer
 names it and prints this command's full path instead.
-Then, from your project directory, run `venastine --tui` and use `/connect`.
+Then, from your project directory, run `venastine --tui`. With no model connected
+yet, it opens [the setup](#the-setup).
 `venastine --venastine-doctor` shows the installed version, commit, interpreter,
 and state paths. Credentials and conversation state follow the same rules
 as the npm installation below.
@@ -145,7 +263,7 @@ Two things differ from a clone, both to make a command you run from anywhere beh
 * **Credentials** are in one encrypted store for your user, `~/.config/venastine/providers.db`, whatever directory you launch from (ROADMAP_v3 §124). A `providers.json` in `~/.config/venastine` is moved into it at the next launch. One in the launch folder is not, because the agent works there: the launch names it and says where to move it (§147).
 * **Conversation state** — `app.db` and the log — lives in `~/.config/venastine/`, so threads and memories follow you between directories instead of each folder getting its own silo. Research reports still land in `./output` beside the work that produced them, and the file-ops workspace stays in the current directory because it is a permission boundary. An existing `./app.db` always wins, so running the command inside a clone uses that clone's data.
 
-**Updating keeps your settings.** `npm update` replaces the package directory wholesale, `config.yaml` with it, so the launcher merges your own values back in before the harness starts and prints what it kept. Settings you never touched pick up the new version's defaults, and keys the new version adds arrive at theirs; a value the new version no longer accepts is dropped on its own and named, rather than costing you the rest. It works for values set with `/config` and for ones you edited in the file by hand, which is the only way to set a list like `ensemble_models`. The one case it cannot help with is an edit made after your last session and never launched before you updated -- npm has already replaced the file by the time anything of ours runs.
+**Updating keeps your settings.** `npm update` replaces the package directory wholesale, `config.yaml` with it, so the launcher merges your own values back in before the harness starts and prints what it kept. Settings you never touched pick up the new version's defaults, and keys the new version adds arrive at theirs; a value the new version no longer accepts is dropped on its own and named, rather than costing you the rest. It works for values set with `/config` and for ones you edited in the file by hand, a list like `ensemble_models` included. The one case it cannot help with is an edit made after your last session and never launched before you updated -- npm has already replaced the file by the time anything of ours runs.
 
 `venastine --venastine-doctor` prints every one of those resolved paths, plus the interpreter and environment it found.
 
@@ -180,8 +298,32 @@ To update, run the same command with `@latest` after the package name.
   `config.yaml` values by the install's directory, so after an update the
   values you set with `/config` or by editing that file are back at the
   shipped defaults. What lives in `~/.config/venastine` (`settings.json`,
-  keys, conversations and memories) is unaffected. If you rely on
-  `config.yaml` edits, install with npm, yarn or bun instead.
+  keys, conversations and memories) is unaffected. `/setup` offers to
+  bring them over from the install before.
+
+### The setup
+
+The first `venastine --tui` with no provider set up opens a guided setup, once. **Quick
+setup** takes a provider, a sign-in or a key, and a model. **Full setup** takes the same and
+then walks through the settings by group, with a check for Docker or Podman; Quick setup's
+last screen leads into it. Esc on any screen closes it, and the app opens as it would have.
+Nothing is written to `config.yaml` until the last screen, which lists every change. A key is
+saved when you give it, in the encrypted store.
+
+- **At any time:** `venastine --setup`, or `/setup` in the interface. It can also start over
+  with the shipped settings after an update, and bring your settings from another install on
+  this computer.
+- **After an update,** it opens only when an everyday or a security setting is new, or has a
+  new default that you were using, and "Keep as is" is the first choice.
+- **It doesn't open by itself** without a terminal, in a hosted copy, in a git checkout, with
+  the line-based CLI, or once you have closed it. The line-based CLI has no screens to show it
+  on, so it says in one line how to open it while no provider is set up, and a launch there
+  doesn't count as having been through it.
+- **The model you pick** is remembered as `/model` remembers one: whichever you used last is
+  what the interface opens on. The line-based CLI uses the one the setup wrote.
+- **For a script or a Dockerfile,** `venastine --set max_steps=100 --set effort=medium`
+  writes settings and exits, all of them or none. It refuses a setting that decides what may
+  run without asking: `--preset` sets those.
 
 ### From a clone
 
@@ -255,7 +397,7 @@ Every launch flag is tabulated in the [CLI flag reference](#cli-flag-reference) 
 
 A turn prints as it runs, one step at a time: the model's reasoning, what it said, and a line for each tool call as it starts. During a turn, Ctrl+C twice within two seconds stops it at the next safe point; the first press only says so, so a stray one costs nothing. At the prompt, Ctrl+C or Ctrl+D exits. The thread id is printed after the first response so you can resume later — and resuming **replays the conversation**, so you can see what you are picking up. Tool calls replay as one line each; their results do not, since a single research turn can carry hundreds of kilobytes of fetched pages.
 
-A line that starts with `/` is a command, as in the TUI, and never reaches the model; an unknown one is an error rather than a chat turn. The CLI has twenty-two: `/help`, `/quit`, `/threads`, `/resume`, `/new`, `/goal`, `/agent`, `/skill`, `/grill-me`, `/effort`, `/model`, `/submodel`, `/compact`, `/summary`, `/ref`, `/memories`, `/forget`, `/claims`, `/call`, `/network`, `/classifier` and `/usage`. They mean what the TUI's do: both shells read one catalog of commands, so a name, its arguments and its description cannot differ between them. `/threads` and `/ref` print a numbered list and ask for a number, or a thread id for one the list does not show. `/call` lists this conversation's tool calls, numbered, and `/call 3` shows the third in full: the whole command and what it returned, or a background session's output, or the run a subagent made. It is the CLI's version of ctrl+clicking a tool line in the TUI. `/model` here lasts for the session, since the CLI starts from `--model` or settings.json.
+A line that starts with `/` is a command, as in the TUI, and never reaches the model; an unknown one is an error rather than a chat turn. The CLI has twenty-five: `/help`, `/quit`, `/threads`, `/resume`, `/new`, `/goal`, `/agent`, `/skill`, `/grill-me`, `/doctor`, `/effort`, `/model`, `/submodel`, `/fallback`, `/compact`, `/summary`, `/ref`, `/memories`, `/forget`, `/claims`, `/call`, `/network`, `/classifier`, `/plugin` and `/usage`. They mean what the TUI's do: both shells read one catalog of commands, so a name, its arguments and its description cannot differ between them. `/threads` and `/ref` print a numbered list and ask for a number, or a thread id for one the list does not show. `/call` lists this conversation's tool calls, numbered, and `/call 3` shows the third in full: the whole command and what it returned, or a background session's output, or the run a subagent made. It is the CLI's version of ctrl+clicking a tool line in the TUI. `/model` here lasts for the session, since the CLI starts from `--model` or settings.json.
 
 ---
 
@@ -328,7 +470,7 @@ are all recorded, so the score can be recomputed from the artifact.
 model; the selection is probed rather than looked up in a table, so a provider without an embeddings
 endpoint or a chat slug passed by mistake fails at the prompt rather than three passes into a run.
 Each source's captured text is split into windows about the length of a claim and the best-matching
-one wins — embedding a 5000-character page whole averages twenty topics into one vector and makes
+one wins — embedding a 10,000-character page whole averages twenty topics into one vector and makes
 every long source look equally irrelevant, which is the dilution the windows exist to remove. Raw
 cosine is not a 0–1 score (unrelated text sits near 0.1 on some models and above 0.7 on others), so
 a per-model band maps the useful range onto 0–1 and the raw cosine is recorded beside it.
@@ -365,12 +507,52 @@ ask for.
 
 It works without an OpenAlex key, on a small daily budget (measured keyless: $0.10 a day, about a
 thousand counting queries; each paper takes a few). A free key from OpenAlex raises that to $1:
-put it in `OPENALEX_API_KEY`, in the environment or `.env`. It is sent only to
+put it in `OPENALEX_API_KEY`, in the environment or in a `.env` (looked for from the folder you
+launch in upwards, or named by `AGENT_ENV_FILE`; the environment variable is the one that covers
+every project). It is sent only to
 `https://api.openalex.org`, as a header and never in a URL. A DOI OpenAlex does not index is
 asked once and the lookup carries on; a rate limit is waited out as its `Retry-After` says; other
 failures are retried after one second and then two (`scholar_retry_base_delay_s`); and once the
 day's budget is spent the run stops looking up papers and its trace says when it resets, at
 00:00 UTC. Papers not looked up keep their domain's score.
+
+**A run can look up what its papers cite, and what cites them** (ROADMAP_v3 §112). While
+`scholar_lookup` is on, a Lineage stage after Pass 1 takes the papers the run read or cited, and
+any the question names, asks OpenAlex for each one's references and its 20 best citing works, and
+lists the works those citing works cite most that none of the run's papers do -- often a field's
+landmark, or a neighbouring field's -- in `lineage.json` and a closing report section, *What the
+field cites beyond these sources*. Nothing is scored from it: a citation
+count says what to read, not what to believe. No pass reads it either, unless you set
+`completeness_lineage: true`: the pass that looks for what an answer leaves out is then given it
+and asked what is missing. `lineage_max_seeds`, `lineage_citers_per_seed`,
+`lineage_field_works` and `lineage_field_min_citers` set its reach.
+
+The report also says *Whether these sources are one literature*. Papers whose surrounding citations
+overlap are one group. One group means every source came from one connected body of work, and a
+parallel line it never cites would not show; several means separate literatures on the question, or
+a paper that is not about it, and the section lists each group and the works that lie between them.
+When a group holds together only through one work, the report names that work and shows how the
+papers fall apart without it. The two `lineage_group_min_*` keys behind it are measured values:
+outside the range `config.yaml` gives, the groups stop being reliable.
+
+Between the two, *Lines of work around these sources* lists the groups found among everything
+around the run's papers -- the papers, what they cite and their best citing works -- and names the
+ones the run read nothing in. A group is works that cite the same literature and stayed together
+through 30 tries, each leaving a fifth of the works out, so most works are in none; each is called by
+the topic OpenAlex gives its works and shown by the three its own works cite most. It takes no request
+of its own. A run that read other papers would see other lines, so this is what to read next rather
+than a map of the field. `lineage_nearby_groups` is how many the report lists, and 0 turns it off.
+
+Fields that solve the same problem often do not cite each other, so no citation leads from one to
+the other. `plan_wider_queries: true` has the plan take the question's own subject out of it, write
+searches for other fields that meet the same problem, and have the draft try them. It works with
+`scholar_lookup` off too. Both settings ship off until a [study](./docs/STUDIES.md) shows the
+answers are better for them.
+
+The `citations` tool asks
+OpenAlex the same for one paper at the model's request, whether or not `scholar_lookup` is on and
+with no approval, as `arxiv_search` asks arXiv; it sends `OPENALEX_API_KEY` too. Without a key,
+OpenAlex's daily budget is shared with everyone on your network's address.
 
 The knobs, under `confidence` and `source_scoring` in `settings.json`, each overriding a default in
 code:
@@ -401,7 +583,8 @@ than refusing to start the run — unlike the compaction knobs above, where an i
 model calls on every turn. An *unknown* key still raises, as everywhere else in `settings.json`.
 `critic_model` and `embedder_model` are rejected there by name: both name a provider this harness
 sends research content to, and a project's `settings.json` outranks your own — use `/critic` and
-`/embedder`, or `config.yaml`.
+`/embedder`, or `config.yaml`. `fallback_model`, the second model below, is rejected for the same
+reason.
 
 ### A pass that answers the wrong shape is corrected, then it stops the run
 
@@ -449,9 +632,9 @@ claim_graph.html
 
 `sources/` holds what each cited page actually served: `index.json` lists every URL the run retrieved text from — with the tool, the timestamp, a content hash and the length — and one `<sha256>.txt` per document holds the text itself, redacted. That is what makes a similarity score checkable after the fact rather than a number you have to take on trust; set `persist_source_text: false` in `config.yaml` to keep the index and drop the text.
 
-**`01_annotated_draft.md` is the draft with its checks on it.** It is the Pass 1 draft with each claim marked where it was made, `` `c012 LOW` ``, the claim's id and tier at the end of its sentence, and after the draft an entry for each claim in the order it was made: its score, what held it back, the rounds it took, what the critic found, what it rests on, the claims it uses as premises and the lowest tier beneath them, and its sources. A claim whose source span cannot be found in the draft is listed at the end under a count rather than left out. It is written in code, with no model call. `01_raw_response.md` is unchanged, and `report.md`, the synthesis, opens with a link to it. Set `report_style: draft-first` in `config.yaml`, or with `/config`, to make the annotated draft the report: it is then `report.md` and what the TUI, `/copy report` and the CLI show when a run ends, and the synthesis is kept as `report_synthesis.md`.
+**`01_annotated_draft.md` is the draft with its checks on it.** It is the Pass 1 draft with each claim marked where it was made, `` `c012 LOW` ``, the claim's id and tier at the end of its sentence, and after the draft an entry for each claim in the order it was made: its score, what held it back, the rounds it took, what the critic found, what it rests on, the claims it uses as premises and the lowest tier beneath them, and its sources. A claim whose source span cannot be found in the draft is listed at the end under a count rather than left out. It is written in code, with no model call. `01_raw_response.md` is unchanged, and `report.md`, the synthesis, opens with a link to it. Set `report_style: draft-first` in `config.yaml`, or with `/config`, to make the annotated draft the report: it is then `report.md` and what the TUI, `/copy report` and the CLI show when a run ends, and the synthesis is kept as `report_synthesis.md`. To keep the synthesis but have it follow the draft's order, set `synthesis_outline: true`: the model writing it is then given the draft's headings and which claims were made under each.
 
-**`claim_graph.html` draws what each claim rests on** (ROADMAP_v3 §111). Pass 2 records, for each claim, the other claims it uses as premises, and the page draws them: the sources in the first column, each claim to the right of the claims it rests on, colour by tier, and a source the run cited and could not read drawn dashed with why. Click a claim to light everything beneath it and, fainter, what rests on it. A claim tiered above the weakest claim anywhere beneath it is marked, naming that claim; `/claims` and the annotated draft say the same, and `02_claims.json` carries it as `premise_floor` and `rests_on_weaker`. It is shown, never scored: no tier is lowered for it, because the links are a model's reading of the draft and have not been measured. The page is drawn by code, with no model call, opens offline, fetches nothing, and is dark unless you switch it to light; `report.md` and the annotated draft link to it.
+**`claim_graph.html` draws what each claim rests on** (ROADMAP_v3 §111). Pass 2 records, for each claim, the other claims it uses as premises, and the page draws them: the sources in the first column, each claim to the right of the claims it rests on, colour by tier, and a source the run cited and could not read drawn dashed with why. Click a claim to light everything beneath it and, fainter, what rests on it. A claim tiered above the weakest claim anywhere beneath it is marked, naming that claim; `/claims` and the annotated draft say the same, and `02_claims.json` carries it as `premise_floor` and `rests_on_weaker`. It is shown, never scored: no tier is lowered for it, because the links are a model's reading of the draft, and when they were measured about one in five on a conclusion was wrong. Set `recheck_conclusions: true` to have a conclusion that rests on a `LOW` or `UNVERIFIED` claim revised once more, told which. The page is drawn by code, with no model call, opens offline, fetches nothing, and is dark unless you switch it to light; `report.md` and the annotated draft link to it.
 
 **`wanted_sources.json` lists what the run could not read.** Every URL a fetch never obtained, and every source a claim cites that the run never read in full (a failed fetch, a search snippet, an abstract, or nothing), each with why in a few words, the passes that tried it and the claims that cite it; and every question the run asked about them. It is written only when there is something in it. The cited ones are in the report too, under "Sources it could not read", after "Where the evidence is thin", and an annotated-draft entry marks such a source "(not read: …)". Nothing about them changes a score.
 
@@ -465,7 +648,7 @@ In ensemble mode the Pass-1 slot is `01_candidate_1.md`, `01_candidate_2.md`, �
 
 Runs are also persisted to the database, so a run that crashes halfway still leaves a record populated through its last completed pass — and so does one you kill with Ctrl+C.
 
-**Source use and publishing:** Fetched pages (`web_search`, `fetch_url`, `arxiv_search`, and MCP servers) are subject to their origin's terms, including `robots.txt` and Terms of Service. `fetch_url` reads each site's `robots.txt` before fetching from it, as RFC 9309 describes, and refuses a page it disallows for this harness (`venastine-research-harness`) or for every crawler, naming the file and the rule; a `robots.txt` that answers with a server error, or not at all, keeps the whole site refused for a minute, and one that is missing refuses nothing. `respect_robots_txt: false` in `config.yaml` turns the check off (ROADMAP_v3 §136). A site's other terms are not something the harness can read. The harness does not bypass paywalls. `arxiv_search` keeps arXiv's API limit -- one request every three seconds, one at a time, retries included -- across every harness window on one machine and every session of one hosted deployment (ROADMAP_v3 §135); it cannot coordinate two machines or two deployments. Every other request a tool sends is paced per site the same way since §107's OA2: one second between the starts of two requests to a site (`network_host_min_interval_s`; 0 turns it off), and OpenAlex at its documented ten a second, thirty with a key. `report.md` / `report.pdf` may quote third-party pages; do not republish them with large verbatim excerpts without rights — quote, paraphrase, and cite, and verify any claim that matters. **A run folder is more than its report:** `sources/` holds the text of every page the run retrieved and `supplied/` the files you gave it, whole. Being allowed to fetch a page, and sending it to a model provider, does not make it yours to redistribute, so leave both folders out of anything you publish (or set `persist_source_text: false` before the run) unless you hold the rights. See `PRIVACY.md` for what leaves your machine and who receives it.
+**Source use and publishing:** Fetched pages (`web_search`, `fetch_url`, `arxiv_search`, and MCP servers) are subject to their origin's terms, including `robots.txt` and Terms of Service. `fetch_url` reads each site's `robots.txt` before fetching from it, as RFC 9309 describes, and refuses a page it disallows for this harness (`venastine-research-harness`) or for every crawler, naming the file and the rule; a `robots.txt` that answers with a server error, or not at all, keeps the whole site refused for a minute, and one that is missing refuses nothing. `respect_robots_txt: false` in `config.yaml` turns the check off (ROADMAP_v3 §136). A site's other terms are not something the harness can read. The harness does not bypass paywalls. `arxiv_search` keeps arXiv's API limit -- one request every three seconds, one at a time, retries included -- across every harness window on one machine and every session of one hosted deployment (ROADMAP_v3 §135); it cannot coordinate two machines or two deployments. Every other request a tool sends is paced per site the same way since §107's OA2: one second between the starts of two requests to a site (`site_request_gap_s`; 0 turns it off), and OpenAlex at its documented ten a second, thirty with a key. `report.md` / `report.pdf` may quote third-party pages; do not republish them with large verbatim excerpts without rights — quote, paraphrase, and cite, and verify any claim that matters. **A run folder is more than its report:** `sources/` holds the text of every page the run retrieved and `supplied/` the files you gave it, whole. Being allowed to fetch a page, and sending it to a model provider, does not make it yours to redistribute, so leave both folders out of anything you publish (or set `persist_source_text: false` before the run) unless you hold the rights. See `PRIVACY.md` for what leaves your machine and who receives it.
 
 ### Watching it happen
 
@@ -534,10 +717,15 @@ the TUI, use `/research --models`.
 `python main.py --study run my-cases.yaml` runs a study (ROADMAP_v3 §115, ME3): your
 own questions, each run under the pipeline and under one agent given the same model,
 effort and research tools and capped at the tokens that question's pipeline run spent.
+The case file can also ask for the pipeline with one of its passes removed, or with one
+change added that the project has proposed and not shipped, to see whether it matters.
 `--study packet` writes a folder of the answers under random codes for a grader, with
 which answer came from where kept back; `--study grades` reads the filled-in grades,
 and `--study results` reports them by arm. Cases the case file holds out are left out
-until you pass `--held-out`, and each time you do is recorded. The case file is yours
+until you pass `--held-out`, and each time you do is recorded. `--study judge` has a
+model you name, one that wrote none of the answers, grade them too. Its grades are kept
+and reported apart from a person's, and `--study packet --sample N` picks questions at
+random for a person to grade beside it. The case file is yours
 and stays outside the repository; [STUDIES.md](./docs/STUDIES.md) describes it, with
 an invented example. In the TUI, use `/research --study`.
 
@@ -612,7 +800,7 @@ Because approval ORs, an override can only ever *add* a prompt. There is no way 
 
 | | |
 |---|---|
-| No approval | `web_search`, `fetch_url` (except an address the model composed, which asks: §148), `arxiv_search`, `get_time`, the six maths tools (`symbolic_math`, `linear_algebra`, `probability_stats`, `discrete_math`, `logic`, `geometry`), `load_skill`, `pin`, `unpin`, `ask_user`, `todo_write`, `read_project_doc`, `read_source` (offered only in a research run you have supplied files to, and it reads only those), and the three that act on this conversation's own background sessions (`shell_sessions`, `shell_output`, `shell_kill`), and `shell_input` — typing into an interactive shell you already approved (a line naming a protected path still asks, and a Ctrl-C never does) |
+| No approval | `web_search`, `fetch_url` (except an address the model composed, or one given with https that it asks for with http, which asks: §148), `arxiv_search`, `citations` (OpenAlex: a paper's references or citers, §112), `get_time`, the six maths tools (`symbolic_math`, `linear_algebra`, `probability_stats`, `discrete_math`, `logic`, `geometry`), `load_skill`, `pin`, `unpin`, `ask_user`, `todo_write`, `read_project_doc`, `read_source` (offered only in a research run you have supplied files to, and it reads only those), and the three that act on this conversation's own background sessions (`shell_sessions`, `shell_output`, `shell_kill`), and `shell_input` — typing into an interactive shell you already approved (a line naming a protected path still asks, and a Ctrl-C never does) |
 | Depends on the call | `read`, `view_image`, `write`, `edit` — decided per path, and all four are denied by default anyway. `view_image` is also only offered where the image can reach the model: a provider marked `accepts_images` in `providers.json`, outside a research pass |
 | Always | `shell` and the three that start a session (`shell_background`, `shell_monitor`, `shell_interactive`), `spawn_subagent`, `remember`, `write_project_doc`, and **every MCP tool** |
 
@@ -637,8 +825,8 @@ python main.py --preset default       # the shipped values again
 | Preset | What it sets |
 |---|---|
 | `default` | The shipped values: read, write, edit and shell off, `shell_approval_mode: tiered` |
-| `hardened` | Every protection that ships off because it can break a setup: `shell_approval_mode: always`, the container runs as you (`sandbox_run_as_user`) with no capabilities (`sandbox_drop_capabilities`) and a read-only image (`sandbox_read_only_root`), a command stops past 4,096 MB of disk (`sandbox_max_disk_growth_mb`) and no file it writes may pass 1,024 MB (`sandbox_max_file_mb`), `write` and `edit` ask, a file path a link leads out of the workspace is refused (`file_link_escape: refuse`) and every file-tool question about a path outside it carries a warning (`file_outside_warning`), and a `write` or `edit` to a file git runs at a commit is refused (`file_hook_write: refuse`). Best on a fresh setup: `chown`, changing a file an earlier root command made, and installing into the image fail -- a venv in the workspace or `/tmp` works |
-| `permissive` | `read`, `view_image`, `write`, `edit`, `shell` and the shell sessions on, `shell_approval_mode: contained`, `allow_git_writes: true`. The insecure host fallback and its auto-approve stay off, and so do WSL and SSH |
+| `hardened` | Every protection that ships off because it can break a setup: `shell_approval_mode: always`, the container runs as you (`sandbox_run_as_user`) with no capabilities (`sandbox_drop_capabilities`) and a read-only image (`sandbox_read_only_root`), a command stops past 4,096 MB of disk (`shell_max_disk_growth_mb`) and no file it writes may pass 1,024 MB (`shell_max_file_mb`), `write` and `edit` ask, a file path a link leads out of the workspace is refused (`file_link_escape: refuse`) and every file-tool question about a path outside it carries a warning (`file_outside_warning`), and a `write` or `edit` to a file git runs at a commit is refused (`file_hook_write: refuse`). Best on a fresh setup: `chown`, changing a file an earlier root command made, and installing into the image fail -- a venv in the workspace or `/tmp` works |
+| `permissive` | `read`, `view_image`, `write`, `edit`, `shell` and the shell sessions on, `shell_approval_mode: contained`, `allow_git_writes: true`. Host access, fallback and automatic approval stay off, and so do WSL and SSH |
 
 **A preset is written into `config.yaml`, and it sticks.** `--preset NAME`, or `/config preset NAME` in the TUI (which asks first and lists every key it changes), writes the preset's value into each security and tool key it covers and sets `preset: NAME`; later launches run on it until you pick another. It covers the frozen-posture keys, the tool entries that ship off and the approvals for `write` and `edit` -- never your classifier settings, your provider rosters or anything else. Edit one of those keys afterwards, by hand or with `/config`, and the config is `custom (from hardened)` -- run exactly as the file says, and named that way at launch, in the TUI sidebar and in `/config`; `--preset hardened` puts every key back. A `settings.json` cannot name a preset, since a project's settings beat yours.
 
@@ -646,26 +834,26 @@ python main.py --preset default       # the shipped values again
 
 ### `shell` is classified, not just approved
 
-`shell` ships **disabled** (`tool_permissions.shell: false` in `config.yaml`) and cannot be enabled at runtime, so none of this applies to a default install. If you do enable it, the gate is `shell_approval_mode` in the same file:
+`shell` ships **disabled** (`tools.shell: disabled` in `config.yaml`) and cannot be enabled at runtime, so none of this applies to a default install. If you do enable it, the gate is `shell_approval_mode` in the same file:
 
 | mode | behaviour |
 |---|---|
-| `always` | every command is asked about, whatever it does |
+| `always` | every command asks except eligible host commands with explicit host auto-approval |
 | `tiered` | **shipped.** The classifier decides — see below. Only a read-only command runs unasked; anything that can run code asks, even inside the container |
-| `classified` | `tiered`, plus a **decision model** you configure, asked about a single command that would run in the container and that `tiered` would ask about. It runs unasked only if the model's verdict passes all four of your thresholds. A call that declares the network, or runs a command the harness knows uses it, counts as fully networked without the model being asked, so below a `shell_classifier_max_network` of 1 it asks, or is refused under `shell_classifier_on_fail: reject`. Compound commands, reads outside the workspace, the host fallback, WSL and SSH are never sent to it and ask as under `tiered`. Flagged on the startup banner and the TUI badge |
+| `classified` | `tiered`, plus a **decision model** you configure, asked about a single command that would run in the container and that `tiered` would ask about. It runs unasked only if the model's verdict passes all four of your thresholds. A call that declares the network, or runs a command the harness knows uses it, counts as fully networked without the model being asked, so below a `shell_classifier_max_network` of 1 it asks, or is refused under `shell_classifier_on_fail: reject`. Compound commands, reads outside the workspace, host commands, WSL and SSH are never sent to it and ask as under `tiered`. Flagged on the startup banner and the TUI badge |
 | `contained` | anything the container confines runs unasked unless it needs network, code included; reads outside the workspace and network commands still ask. Flagged on the startup banner and the TUI badge |
-| `never` | nothing is ever asked about |
+| `never` | nothing asks. Host commands require `host_commands: allowed` |
 
 **`classified` widens what runs without asking you, and that is the point of it.** It is opt-in and ships unconfigured. The `shell_classifier_*` keys in `config.yaml` name the model: TypeSafe's Jev (`https://api.typesafe.ai/v1`), a decision model under Ollama 0.35 or later (`http://localhost:11434/v1`, for example `nimble`), or any OpenAI-compatible model asked for a strict JSON answer. The key comes from a `providers.json` entry you name, never from `config.yaml`. The model is shown the command and the project path, and never the agent's stated reason. It answers four questions: how contained the command's effects are, how risky it is, how much it changes your project, and whether it uses the network. Each answer has a threshold from 0 to 1. A command that fails one asks you, with the verdict in the prompt (`shell_classifier_on_fail: ask`, shipped), or is refused without asking (`reject`). No answer in time, an error, or a malformed answer always asks. The model's guarantee is that its answer has the right type, not that its judgement is right, and the command it judges is text the agent wrote. So start with `ask` and read its verdicts before trusting it. `/classifier` shows the settings and the verdicts held this session; `/classifier test <command>` asks the model without running anything, under any mode; `/classifier clear` asks it afresh.
 
-There is deliberately no second switch: `tool_approvals` has no `shell` key, so nothing here can disagree with the mode. An agent's `approval_overrides` still reaches shell with the same one-way power -- an agent can demand approval for a command the mode would auto-approve, and can never wave one past a gate the mode set. An unknown mode string raises at startup rather than falling back to a default — one direction of that default asks about everything and the other about nothing, and a typo cannot pick.
+Shell approval uses the mode and the backend settings below. `tools.shell` takes `disabled` or `allowed`, never `ask`. An agent's `approval_overrides` still reaches shell with the same one-way power -- an agent can demand approval for a command the mode would auto-approve, and can never wave one past a gate the mode set. An unknown mode string raises at startup rather than falling back to a default — one direction of that default asks about everything and the other about nothing, and a typo cannot pick.
 
-Under `tiered` and `contained`, each command is classified **once** into what it can do, and the same answer is read by the approval check and by the sandbox that runs it:
+For the container backend, the approval check and runner use the following command classifications.
 
 | tier | what it is | where it runs | asked under `tiered`? | under `contained`? |
 |---|---|---|---|---|
-| `INERT` | read-only command, every argument inside the workspace | container (host when no container runtime is available) | no | no |
-| `HOST_READ` | read-only, but an argument reaches outside the workspace | host | **yes** | **yes** |
+| `INERT` | read-only command, every argument inside the workspace | container | no | no |
+| `HOST_READ` | read-only, but an argument reaches outside the workspace | container | **yes** | **yes** |
 | `SANDBOXED` | anything else, no network — it may run code | container | **yes** | no, if a container runtime (Docker or Podman) is confirmed up |
 | `SANDBOXED_NET` | **any** word is on the network allowlist (`curl`, `pip`, `git`, …) — first word only for an INERT command, which cannot chain | container, with network | **yes** | **yes** |
 | `UNKNOWN` | could not be characterised at all | — | **yes** | **yes** |
@@ -684,25 +872,52 @@ now **closed** under `shlex`, which consumes exactly whitespace, `'`, `"` and `\
 tokens and the executor's are provably the same list. On Windows this costs a backslash path such
 as `cat sub\dir\notes.txt`, which moves to the container and fails there — use forward slashes.
 
-**These settings are read once, at startup.** Since batch 40 `shell_approval_mode`, both fallback
+**These settings are read once, at startup.** Since batch 40 `shell_approval_mode`, the fallback
 flags and `redact_tool_outputs` are bound into a frozen posture (`security/posture.py`) rather than
 consulted at each decision, so nothing running in-process can move them mid-session. If any of them
 is set to something weaker than the shipped default, the harness says so at launch — on stderr, in
 `app.log`, and as a badge in the TUI sidebar for as long as the session lasts.
 
-**An approved host read still reads the host.** `cat /etc/shadow` is asked about; if you say yes, it runs on the host, because that is what you approved. Routing it into a container would answer a different question than the one you were asked.
+#### Choosing where commands run
 
-**`never` is the old unbounded behaviour, kept on purpose.** In that mode `cat ~/.aws/credentials` runs on the host, unprompted, and its output goes into the model's context. It is reachable by writing the word `never` — which is the fix for [#157](https://github.com/YahyaHammad/Venastine-Research-Harness/issues/157): previously you reached it by switching off a field that read like "stop nagging me".
+With the relevant tool permission enabled, `shell`, `shell_background` and `shell_monitor` accept a `backend`. Only enabled choices are advertised. Interactive shells require a container. The result's `ran_on` records the actual destination. A read of `/etc/passwd` in a container reads the container's file.
+
+| Requested backend | Execution |
+|---|---|
+| Omitted | Docker or Podman. If neither is available, refuse unless both host access and fallback are enabled. |
+| `container` | Container only. A runtime failure never retries on the host. |
+| `host` | Native shell in the local workspace, including when a runtime is available. Requires `host_commands`. |
+| `wsl` or `ssh` | Only the selected backend, with its own opt-in. |
+
+**Host commands run as you with full filesystem and network access.** They can change the harness itself. To let the agent request them, set `host_commands` to `ask` in `/config` and restart. No preset enables it. These settings all ship off.
+
+```yaml
+host_commands: disabled            # disabled, ask or allowed
+host_fallback: false
+host_inherit_environment: false
+host_no_limits: false
+wsl_commands: disabled             # disabled, ask or allowed
+```
+
+Every host command normally asks, including reads and fallback. Under `never` the harness refuses commands that need this consent. **`host_commands: allowed` skips prompts even under `always`** for ordinary host commands. Agent restrictions can still require approval. Host commands naming protected paths or Git hooks are refused. Named elevation commands still require approval, and the host rejects `needs_root`. The decision classifier never approves host execution. A prompt for the container cannot authorize host execution.
+
+Docker is tried first, then Podman if it can enforce the required limits. For a one-shot command the container runs under a 120-second wall clock, 2048 MB of memory, a single CPU core and a 200-process cap. Output is truncated at 50,000 characters. On Unix, one-shot native commands normally have 30 CPU-seconds and the same memory ceiling. Windows has no Unix resource limits.
+
+Host commands use the native shell with a scrubbed environment and Unix resource limits where supported. `host_inherit_environment` passes through your environment and PATH (its full paths only: the harness leaves relative entries such as `./node_modules/.bin` out of its own copy), potentially including credentials. `host_no_limits` removes the Unix CPU, memory and file-size limits. Harness control variables are filtered. Wall-clock timeouts, process cleanup, disconnected stdin, disk monitoring and Windows executable lookup protection remain. See `/doctor` for the effective limits.
+
+**Upgrading** carries what you set. `allow_host_backend` with `auto_approve_host_commands` is one word now, so together they become `allowed` and the first alone `ask`. An automatic approval that was on while host access was off did nothing, so it stays off, and the update says so. Private hosted sessions retain fallback only. Shared deployments refuse shell tools.
 
 `shell_approval_mode` is **rejected** in `.venastine/settings.json`, by name and with a reason. A project's settings beat your own, and a cloned repository must not be able to set this. Set it in `config.yaml`.
 
 If your workspace contains a `.venastine/` directory, the container covers it with an **empty, read-only** one, so a sandboxed command can neither rewrite nor read the context and MCP definitions that feed later prompts (ROADMAP_v3 §132; before it, a read-only bind of the real directory stopped writes only). This covers the container path, under Docker or Podman — not the subprocess fallback.
 
-**The container runs with `no-new-privileges`, and three stricter flags are yours to turn on** (ROADMAP_v3 §132). `sandbox_drop_capabilities`, `sandbox_run_as_user` and `sandbox_read_only_root` each ship off, because each was measured to break an ordinary workflow, and `config.yaml` says what each one breaks. `sandbox_no_new_privileges` broke nothing and ships on; the badge says so while it is off. Since §140 the container also drops `MKNOD` and `SETFCAP` (`sandbox_drop_mknod_setfcap`, on), each nested repository's `.git` is mounted read-only like the top one, and a command on any route on this machine is stopped once a disk it writes to falls below `sandbox_min_free_disk_mb` (1024 MB) free; a per-command growth cap and a per-file cap are yours to turn on. `--preset hardened` turns on all five of the flags and caps that ship off (see [Presets](#presets-hardened-permissive-and-the-shipped-default)).
+**The container runs with `no-new-privileges`, and three stricter flags are yours to turn on** (ROADMAP_v3 §132). `sandbox_drop_capabilities`, `sandbox_run_as_user` and `sandbox_read_only_root` each ship off, because each was measured to break an ordinary workflow, and `config.yaml` says what each one breaks. `sandbox_no_new_privileges` broke nothing and ships on; the badge says so while it is off. Since §140 the container also drops `MKNOD` and `SETFCAP` (`sandbox_drop_mknod_setfcap`, on), each nested repository's `.git` is mounted read-only like the top one, and a command on any route on this machine is stopped once a disk it writes to falls below `shell_min_free_disk_mb` (1024 MB) free; a per-command growth cap and a per-file cap are yours to turn on. `--preset hardened` turns on all five of the flags and caps that ship off (see [Presets](#presets-hardened-permissive-and-the-shipped-default)).
 
 **The workspace may not be the harness.** The container mounts your workspace read-write, and a sandboxed command with no network is auto-approved inside it — so a workspace pointing at the harness's own directory would be unattended write access to the code about to run next. `AGENT_WORKSPACE` is refused at startup, and by the sandbox, when it *is* or sits *inside* the harness install tree or `~/.config/venastine/`. **Since batch 107 the implicit route is refused too**: with the variable unset the project is the directory you launched from, so launching from the install tree made the harness its own project -- the same state, reached by saying nothing instead of by saying it. The two artifact directories `workspace/` and `output/` stay usable, which is the shipped layout; everything else in the install tree is refused, including a module added in a later release — it is an allowlist, so it fails closed. When one of those trees is *nested inside* your workspace instead — a workspace set to your home directory, say — there is nothing to refuse, so it is bind-mounted read-only, along with `providers.json`, the conversation database and the log directory. The guard names the harness that is *running*, so pointing a globally-installed `venastine` at a development clone of its own source still works.
 
-**From approval to execution, one answer throughout.** The classification is computed once per call and the same profile is handed to both the approval check and the sandbox, so what was approved is what runs. **The container comes from Docker, or from Podman when Docker cannot run one** — probed once per process, Docker first. Podman is used only if it can enforce the memory, CPU and process limits below: a rootless Podman on cgroups v1, or without those controllers delegated to your user, accepts the flags and ignores them, so it is refused and the reason is logged and shown. An inert command runs in that container as a plain argument list with no shell, and on the host only when no runtime is available. Anything else shares the probe's answer between gate and runner: if a runtime was up when the call was approved but gone when it executes, and the only route left is the fallback, the call returns an error telling the model to retry rather than silently downgrading onto the host. With no container runtime available and `allow_insecure_sandbox_fallback: true` in `config.yaml`, non-inert commands fall back to a weakly-isolated host subprocess — prompted per run unless `auto_approve_sandbox_fallback: true` opts that prompt away. Inside the container the workspace is mounted at `/workspace` and output comes back truncated at 50,000 characters (`max_read_chars`); the container runs under a 120-second wall clock, 2048 MB of memory, a single CPU core and a 200-process cap, while the weak fallback enforces its own rlimits instead — 30 CPU-seconds and the same memory ceiling — **on Unix only**. `rlimit` does not exist on Windows, so there that route runs under the wall clock and nothing else, which is worth knowing before you turn it on: it is the route with no filesystem isolation, and on Windows it is also the route with no memory or CPU ceiling. **A third backend exists and ships off: WSL.** With `allow_wsl_backend: true`, `shell`, `shell_background` and `shell_monitor` take a `backend` field the agent sets per call, and `backend: "wsl"` runs the command in a WSL distribution (`wsl_distro`, or WSL's default) instead of the container. It is there for work that genuinely needs your machine or a Linux toolchain the image does not carry — and it gives up everything the container provides: your own files, the network always on, no memory or process limits, no read-only bind over `.venastine/`, and Windows interop that no argv or environment choice can switch off. So it is treated as uncontained for every tier: under `tiered` and `contained` only a read-only command whose arguments are all inside the workspace runs without a prompt, a command naming a protected path segment is refused outright rather than asked about, and the backend appears on the startup banner and the sidebar badge for as long as it is on. An interactive shell cannot run there yet. **A fourth backend exists and also ships off: SSH.** With `allow_ssh_backend: true` and an active target saved with `/ssh` ([SSH targets](#ssh-targets), below), `backend: "ssh"` runs the command on that machine. It is the strictest of the four to use and the least protected to run on: **nothing there is auto-approved, not even a read-only command**, because the check that decides whether a command's arguments stay inside the workspace resolves them against this machine's filesystem and would be answering about the wrong one. Authentication is a key, an agent, or a passphrase or password stored for the target; a host key that changes is refused rather than accepted; and two things are disclosed rather than fixed — ending a session does not kill the remote command (its in-guest `timeout` does), and `write` saves locally while the shell runs remotely. **The harness can hold the credentials those backends need, encrypted at rest.** `/ssh` stores an SSH target's key passphrase, login password and sudo password, and `/secrets` in the TUI (or `--secrets` on the CLI) a WSL sudo password, in `~/.config/venastine/secrets.json`, sealed with AES-256-GCM under a master passphrase you type once a session. That is what lets an encrypted SSH key or a password-authenticated host work at all: before it, an encrypted key with no agent simply failed. A stacked `publickey,password` host works too. Nothing is taken from the command line -- every value is read at a masked prompt, because an argv is readable by every process on the machine and lands in your shell history. The file is useless without the passphrase, so a shell command the agent runs reads ciphertext; the plaintext lives in process memory only and is dropped on `/secrets lock`, on quit, and on anything unexpected. A stored value never reaches the model: it is stripped from tool output whatever your redaction setting says. **A command can also be run as root, on those two backends and nowhere else.** A call may set `needs_root`; the harness then prefixes `sudo -k -S -p '' --` and supplies the password stored for that machine (`wsl.<distro>.sudo`, or the SSH target's sudo password), on the command's standard input and nowhere else -- never in an argv, an environment or a log, and the command behind `sudo` has its own stdin closed so it cannot read the password either. The container is refused because a command there already runs as root, and the host fallback because Windows elevation is a consent dialog rather than a password prompt. **You are asked every single time**, above both sandbox opt-ins and in every approval mode but `never` -- and the question is asked whether the call declares `needs_root` or merely writes `sudo` itself, so the declaration is not a thing to forget your way around. If no password is stored for that machine the call is refused outright and the refusal says where to store one: the stored secret is what turns root on at all, and there is no separate switch for it. Two environment knobs affect the mechanics: `AGENT_SHELL` overrides the detected host shell (bash on Linux/macOS, PowerShell on Windows), and `AGENT_SANDBOX_IMAGE` swaps the default `docker.io/library/python:3.13-slim` image (fully qualified, so Podman resolves it without a short-name alias).
+**WSL** ships off. With `wsl_commands: ask`, `shell`, `shell_background` and `shell_monitor` take a `backend` field the agent sets per call, and `backend: "wsl"` runs the command in a WSL distribution (`wsl_distro`, or WSL's default) instead of the container. It is there for work that genuinely needs your machine or a Linux toolchain the image does not carry — and it gives up everything the container provides: your own files, the network always on, no memory or process limits, no read-only bind over `.venastine/`, and Windows interop that no argv or environment choice can switch off. So it is treated as uncontained for every tier: under `tiered` and `contained` only a read-only command whose arguments are all inside the workspace runs without a prompt, a command naming a protected path segment is refused outright rather than asked about, and the backend appears on the startup banner and the sidebar badge for as long as it is on. `wsl_commands: allowed` skips ordinary WSL prompts under `tiered`, `classified` and `contained`. Root still asks in these modes.
+
+**SSH** ships off. With `ssh_commands: ask` and an active target saved with `/ssh` ([SSH targets](#ssh-targets), below), `backend: "ssh"` runs the command on that machine. It is the strictest of the four to use and the least protected to run on: **every SSH command asks unless the mode is `never`**, because the check that decides whether a command's arguments stay inside the workspace resolves them against this machine's filesystem and would be answering about the wrong one. Authentication is a key, an agent, or a passphrase or password stored for the target; a host key that changes is refused rather than accepted; and two things are disclosed rather than fixed — ending a session does not kill the remote command (its in-guest `timeout` does), and `write` saves locally while the shell runs remotely. **The harness can hold the credentials those backends need, encrypted at rest.** `/ssh` stores an SSH target's key passphrase, login password and sudo password, and `/secrets` in the TUI (or `--secrets` on the CLI) a WSL sudo password, in `~/.config/venastine/secrets.json`, sealed with AES-256-GCM under a master passphrase you type once a session. That is what lets an encrypted SSH key or a password-authenticated host work at all: before it, an encrypted key with no agent simply failed. A stacked `publickey,password` host works too. Nothing is taken from the command line -- every value is read at a masked prompt, because an argv is readable by every process on the machine and lands in your shell history. The file is useless without the passphrase, so a shell command the agent runs reads ciphertext; the plaintext lives in process memory only and is dropped on `/secrets lock`, on quit, and on anything unexpected. A stored value never reaches the model: it is stripped from tool output whatever your redaction setting says. **A command can also be run as root, on those two backends and nowhere else.** A call may set `needs_root`; the harness then prefixes `sudo -k -S -p '' --` and supplies the password stored for that machine (`wsl.<distro>.sudo`, or the SSH target's sudo password), on the command's standard input and nowhere else -- never in an argv, an environment or a log, and the command behind `sudo` has its own stdin closed so it cannot read the password either. The container is refused because a command there already runs as root, and the native host because Windows elevation is a consent dialog rather than a password prompt. **You are asked every single time**, above both sandbox opt-ins and in every approval mode but `never` -- and the question is asked whether the call declares `needs_root` or merely writes `sudo` itself, so the declaration is not a thing to forget your way around. If no password is stored for that machine the call is refused outright and the refusal says where to store one: the stored secret is what turns root on at all, and there is no separate switch for it. Two environment knobs affect the mechanics: `AGENT_SHELL` overrides the detected host shell (bash on Linux/macOS, PowerShell on Windows), and `AGENT_SANDBOX_IMAGE` swaps the default `docker.io/library/python:3.13-slim` image (fully qualified, so Podman resolves it without a short-name alias).
 
 ### SSH targets
 
@@ -710,7 +925,7 @@ If your workspace contains a `.venastine/` directory, the container covers it wi
 
 **Setting one up:**
 
-1. Turn on `allow_ssh_backend` in `config.yaml` or `/config`. It is part of the frozen posture, so it applies from the next launch, and no preset turns it on.
+1. Set `ssh_commands` to `ask` in `/config`. It is part of the frozen posture, so it applies from the next launch, and no preset turns it on.
 2. Open `/ssh` and choose **+ New target**. Outside the TUI, `venastine --ssh add` asks for the same fields one at a time.
 3. Fill in the host, user, port, key file and remote folder, or press **Import from ~/.ssh/config** to copy an alias's `HostName`, `User`, `Port` and `IdentityFile` into the form for you to check. The remote folder is required.
 4. Pin the host key. **Fetch host key** shows each key the server offers, with its SHA256 fingerprint and the command that prints the same fingerprint on the server; **Copy from ~/.ssh/known_hosts** takes the one you already trust; a pasted `ssh-keyscan` line works too. A command bound for a target with no pinned key is refused.
@@ -752,7 +967,7 @@ Symmetric, and applied centrally to every tool in every mode rather than by tool
 
 - **Arguments are refused, not rewritten.** If a tool call carries something matching a credential pattern or a URL on the blocked-domain list, the call is refused. Silently rewriting an argument would run the tool with parameters neither you nor the model chose, and then report success. An MCP tool's arguments are also refused a cloud metadata service or a link-local address, in a URL or as a bare host (`169.254.169.254`, `fe80::1`, `metadata.google.internal` and the like). Loopback and private addresses stay allowed, since an MCP server on your machine or network is often the point (ROADMAP_v3 §131).
 - **Results are redacted.** Anything key-shaped in a tool's output becomes `[REDACTED]` before it reaches the model, the transcript, the database **or the log file**. This recurses through nested structures — third-party MCP servers return arbitrary JSON, and that was once the one path nothing scanned — and it covers *every* key of a result, not a list of expected ones, because the two search tools returned theirs under a key the list did not name. The keys themselves are names a tool or server declared and are not rewritten, so a credential a server sent back *as* an object's key would get through (ROADMAP_v3 §131). The log was a fourth sink and an unlisted exception rather than an accepted one: a failing tool's traceback carries the request that produced it, which for an HTTP client is a URL with the key in its query string.
-- **A fetched page is its text, and a PDF is read.** `fetch_url` returns a page's main content without the site's menus, banners and scripts, with links marked `[L1]`, `[L2]` and their URLs listed beside each page of text; a PDF's text comes back page by page, parsed in a separate process that a timeout stops. A long document is read 5,000 characters at a time by offset, to its end. An image or archive is refused with a reason. `fetch_max_html_mb` and `fetch_max_pdf_mb` in `config.yaml` bound the downloads (2 MB and 32 MB). A page a site's `robots.txt` disallows is refused, naming the rule (`respect_robots_txt`).
+- **A fetched page is its text, and a PDF is read.** `fetch_url` returns a page's main content without the site's menus, banners and scripts, with links marked `[L1]`, `[L2]` and their URLs listed beside each page of text; a PDF's text comes back page by page, parsed in a separate process that a timeout stops. A long document is read 10,000 characters at a time by offset, to its end. An image or archive is refused with a reason. `fetch_max_html_mb` and `fetch_max_pdf_mb` in `config.yaml` bound the downloads (2 MB and 32 MB). A page a site's `robots.txt` disallows is refused, naming the rule (`respect_robots_txt`).
 - **URLs are checked before every request, including redirects.** `fetch_url` follows redirects by hand and re-checks each hop, so a public URL that redirects to a blocked domain or into your private network is refused *before* the request is issued. Addresses that are not publicly routable — loopback, private ranges, link-local, and the cloud metadata endpoint at `169.254.169.254` — are refused outright. The blocklist matches subdomains. **Known limitation:** the address check resolves and then hands the URL to the HTTP client, which resolves again, so a host whose DNS changes between the two is not covered.
 - **The scan fails closed.** Traversal is depth-bounded so a hostile structure cannot exhaust the stack, and hitting that bound redacts rather than passing the value through. A bound that emits unchecked data is just a documented bypass.
 - **Refusal reasons never quote the secret.** Explaining that a credential leaked, by printing it, would leak it into model context, the transcript and the database.
@@ -782,7 +997,7 @@ python main.py --mode research --scout "query"                    # Pass 0 and 1
 
 The limits are the interesting part:
 
-- **A grant only covers tools with no per-call gate**, which in practice means MCP tools — literally so: **on a stock install with no MCP server connected, the picker is empty.** `shell` and the file tools decide case by case from the actual arguments, so granting the *name* would authorise a call you never saw; nobody ticking a checkbox labelled "shell" is agreeing to every command for the rest of the run. Those fall back to being asked. Everything else is either ungated already or excluded below.
+- **A grant only covers tools with no per-call gate**, which in practice means MCP tools and plugins' tools that are not hazardous — literally so: **on a stock install with no MCP server connected and no plugin, the picker is empty.** `shell` and the file tools decide case by case from the actual arguments, so granting the *name* would authorise a call you never saw; nobody ticking a checkbox labelled "shell" is agreeing to every command for the rest of the run. Those fall back to being asked. Everything else is either ungated already or excluded below.
 - **A grant is per tool, and shows you what each one says it does.** MCP exposes no read-only/write metadata, so nothing can tell you that one granted tool searches a library and another posts to a channel; showing its own description is the whole of informed consent here.
 - **Every tool declares how far approving its *name* goes**, and both places that can pre-grant — an unattended run, and the sign-off when the model spawns a subagent — read the same declaration. They used to keep separate lists, which is how the sign-off ended up offering the two tools below.
 - **`spawn_subagent` and `remember` can never be pre-granted, anywhere.** Approving a spawn *is* the sign-off for the child's entire tool set, so pre-granting it would compound one yes into unbounded delegated authority. A memory outlives the run. An *attended* run can still approve either one live — a per-call human decision, which is what the gate is for.
@@ -820,7 +1035,7 @@ The knobs, all under `compaction` in `settings.json`, each overriding a default 
 | `warning_margin_tokens` | `8000` | How far before the trigger you are warned — room to pin something or wrap up first |
 | `keep_recent_tokens` | `4000` | Most-recent tokens that always stay verbatim |
 | `keep_recent_turns` | `3` | Turn floor beside the token floor — whichever protects more wins, plus the current turn, which never folds |
-| `strength` | `3` | Target compression ratio, 1–5: keep ~40% at 1 down to ~5% at 5 |
+| `strength` | `3` | Target compression ratio, 1–5: keep ~40% at 1 down to ~5% at 5. A summary is never asked for more than half of `max_output_tokens`, because it has to fit one reply |
 | `max_retries` | `2` | Corrective re-asks when a summary misses its target ratio |
 | `strategy` | `"chain"` | Or `"rederive"`, as above |
 
@@ -882,7 +1097,7 @@ Agent frontmatter fields:
 | `approval_overrides` | mapping | `{}` | Can only ever *add* prompts, never remove one |
 | `use_project_context` | bool | `false` | Inject the project's root `AGENTS.md` into the system prompt |
 | `use_memory` | bool | `true` | Inject durable memories (plain chat counts as opted in) |
-| `max_steps` | int ≥ 1 | caller's ceiling | **Replaces** the caller's ceiling rather than narrowing it — a value above `max_iterations` raises it, making this the one frontmatter field that can widen anything; an invalid value is repaired to the default with a warning naming what it read |
+| `max_steps` | int ≥ 1 | caller's ceiling | **Replaces** the caller's ceiling rather than narrowing it — a value above `max_steps` raises it, making this the one frontmatter field that can widen anything; an invalid value is repaired to the default with a warning naming what it read |
 | `spawnable` | bool | `false` for your files | Whether `spawn_subagent` may feed this agent |
 | `spawn_targets` | list | any spawnable agent | Which agents this one may spawn. It only ever narrows, and narrows again for anything it spawns in turn, as described above |
 
@@ -904,12 +1119,14 @@ Configured in `mcp.json`, at `~/.config/venastine/mcp.json` or `.venastine/mcp.j
 
 Tools are namespaced `mcp__<server>__<tool>`. A server that fails to connect is named and skipped, never fatal.
 
+To let the harness read the papers in your own Zotero library, [ZOTERO.md](./docs/ZOTERO.md) gives a tested, read-only entry and how to use it in a research run.
+
 Per-server entry fields:
 
 | Field | Transports | Meaning |
 |---|---|---|
 | `command`, `args` | stdio | Spawn this local process |
-| `env`, `cwd` | stdio | Extra environment variables; working directory |
+| `env`, `cwd` | stdio | Extra environment variables; working directory. On Windows the server also gets `NoDefaultCurrentDirectoryInExePath=1`, so what it starts by name is not looked for in its working directory first; for a server that needs that, give the variable an empty value here |
 | `url` | http, sse | Remote endpoint |
 | `type` | http, sse | `"sse"` selects Server-Sent Events; a bare `url` without `type` is always streamable HTTP |
 | `headers` | http, sse | Extra HTTP headers — `Authorization` is where a hosted server's credential usually rides |
@@ -917,6 +1134,34 @@ Per-server entry fields:
 | `disabled` | both | Load nothing from this entry |
 
 The first connection to a **user-level** server asks once, showing the resolved command line or URL, whether it auto-approves, and the *names* of its env vars and headers — never their values. The acknowledgement is keyed to the entry's contents, so editing a server later re-asks; project-level servers ride the workspace trust prompt instead. Set `VENASTINE_MCP_ACK_FULL=1` to append the raw JSON entry to that prompt, for audits.
+
+### Plugins
+
+A plugin adds skills, agents, tools and settings of its own without touching a file of the harness.
+`/plugin list` browses the marketplace in this repository's [`plugins/`](./plugins/) folder, where
+every plugin is reviewed before it is merged; `/plugin install <id>` installs one after a trust
+modal that shows everything it adds, and `/plugin install --from <folder>` installs one from your
+own computer. `/plugin install --from <git-url> [--path <name.plugin>]` reads one from a Git
+repository's default branch. Both external sources are marked as unreviewed. Everything a plugin
+adds is named after it (`example:checklist`),
+so it can never replace a skill or agent of the harness or one you wrote. Plugins live in
+`~/.config/venastine/plugins/`, load in every project until `/plugin disable` turns one off there,
+and stop loading if a file of theirs changes after install. A plugin's tools run in a container of
+their own (or, with `plugin_tool_isolation: process`, as a process that only Linux can confine),
+with no workspace and no network until a project grants them on first use, and every call asks
+first unless `/plugin approval <id> auto`, which never covers a call the plugin marks hazardous. A
+plugin names every host it contacts and why, though nothing holds it to that list yet, and the
+keys it signs in with are in the encrypted secrets store. Their dependencies are a hashed lock, installed after
+the trust modal. A plugin can also run MCP servers written in Python, listed with every tool
+the model will see in its `mcp.json`, each started on its first call where its tools run;
+servers started by `npx` or `uvx`, and remote ones, are deferred to a later version.
+Every install is scanned first, and the modal lists what the scanner found: code that runs
+what it builds, reaches for credentials or opens a network its plugin said it would not use,
+text that hides itself or tells the model to drop its rules, and, for an external install,
+locked packages with known vulnerabilities or too new to trust. The marketplace's CI runs
+the same scanner on every pull request, then runs each changed plugin where the harness
+would.
+[docs/PLUGINS.md](./docs/PLUGINS.md) is the guide, to using them and to writing one.
 
 ### The TUI
 
@@ -935,6 +1180,7 @@ paths are cached and 200 matches offered; narrow the query when a limit is shown
 | Command | What it does |
 |---|---|
 | `/help` | List every registered command with its usage |
+| `/doctor` | Print the resolved launch, security posture, preset, model/effort/context-window provenance (known vs assumed), per-provider flags with why each exists, tool permissions and approvals now against as shipped, headless-hidden tools and grant flags, sandbox runtimes and backends in plain words, research services, and credential store state. Read-only: zero network calls, zero prompts, no secrets printed; redacted to session facts in shared hosted mode. Runs in a background worker into the transcript so it is selectable and `/copy`-able. Also in the CLI and as `--doctor` before launch |
 | `/theme [name]` | Restyle panels, transcript roles and code blocks — not just borders. Bare shows the current theme and all fourteen names. **Remembered for the next launch**, unless `tui.theme` in settings.json has changed since |
 | `/effort [level\|auto]` | Switch reasoning effort, offering only levels this model accepts (Anthropic's are queried live). Session-only (`tui.effort` persists) |
 | `/thinking [on\|off]` | Show or hide reasoning inline for this session. Session-only (`tui.show_thinking` persists) |
@@ -942,16 +1188,19 @@ paths are cached and 200 matches offered; narrow the query when a limit is shown
 | `/critic [[PROVIDER] name\|off]` | Route the grounding and critic passes (3a, 3b, 6b) to a different model than the generator, so it is not checking its own output for errors. Remembered across launches; not cleared by `/model`, since being a different model is the point. Bare reports what is in force and where it came from |
 | `/embedder [[PROVIDER] name\|off]` | Choose the embedding model that scores how close each source is to the claim it was cited for. The selection is **probed** — one embedding call checks the provider, the slug and the key, and reports the dimension — and only what worked is remembered. Without one, similarity stays the grounding model's own estimate and every run says so |
 | `/providers` | Add, edit or remove a model provider in a form: its base URL, its key (masked; empty keeps the stored one) and its flags. The next request uses the change, with no restart. See [Three credential stores](#three-credential-stores-deliberately-separate) |
-| `/ssh [use NAME]` | Add, edit, delete and switch the SSH backend's saved targets in a form: host, user, port, key file, remote folder, the pinned host key, and the three secrets a target can hold (key passphrase, login password, sudo password), masked and kept in the encrypted secrets store under its master passphrase, which is asked for only when a save or a delete touches one. `use NAME` picks the target SSH commands go to, which the sidebar names while `allow_ssh_backend` is on. The form can fill the address from a `~/.ssh/config` alias, saying what it did not carry, and fetch the host key from the server or copy it from `~/.ssh/known_hosts`, each key shown with its fingerprint and the command that prints the same on the server, for you to confirm. Refused while a turn runs |
+| `/setup` | Open the guided [setup](#the-setup): Quick setup, Full setup, or the settings of another install on this computer |
+| `/ssh [use NAME]` | Add, edit, delete and switch the SSH backend's saved targets in a form: host, user, port, key file, remote folder, the pinned host key, and the three secrets a target can hold (key passphrase, login password, sudo password), masked and kept in the encrypted secrets store under its master passphrase, which is asked for only when a save or a delete touches one. `use NAME` picks the target SSH commands go to, which the sidebar names while `ssh_commands` is on. The form can fill the address from a `~/.ssh/config` alias, saying what it did not carry, and fetch the host key from the server or copy it from `~/.ssh/known_hosts`, each key shown with its fingerprint and the command that prints the same on the server, for you to confirm. Refused while a turn runs |
 | `/submodel [[PROVIDER] name\|off]` | Run spawned subagents on a different model than the session's, so a cheap child need not run on its parent's expensive model. An agent whose own file names a model or a provider keeps its pin, and the compactor, the pipeline reviewer and `/init`'s initializer keep the session model; the command names what it does not reach. Remembered across launches, never in settings.json, and named in the header while set. Also in the CLI |
-| `/research [--attended\|--unattended] [--review\|--no-review] [--grant[=a,b]] [--scout] <query>\|--resume [run-id]` | Run the pipeline live from the TUI. Leading flags compose in any order before the query; bare `--grant` opens the picker, `--grant=a,b` names them (`--grant-tools=` works as an alias); without flags, `research.*` settings apply. `--scout` stops after Pass 1 on the list of sources the draft could not read. `--resume` comes last and picks a failed, abandoned or scouted run up where it stopped; bare, it opens a picker. `--help` (or `-h`) prints the usage and the [question guide](./docs/ASKING.md) in brief instead of starting a run; `--settings`, `--compare`, `--sweep` and `--models` read stored runs (see [Review research settings and compare runs](#review-research-settings-and-compare-runs)), and `--study <run\|status\|packet\|grades\|results> <case-file>` runs or grades a [study](./docs/STUDIES.md) |
+| `/fallback [[PROVIDER] name\|off]` | Set a second model for when a provider stops a reply for its content. The same conversation goes to it once, unchanged, and it answers for the rest of that turn or research pass; the screen says so, and a research report names the pass. Off until you set it. Remembered across launches, never in `settings.json` |
+| `/research [--attended\|--unattended] [--review\|--no-review] [--grant[=a,b]] [--scout] <query>\|--resume [run-id]` | Run the pipeline live from the TUI. Leading flags compose in any order before the query; bare `--grant` opens the picker, `--grant=a,b` names them (`--grant-tools=` works as an alias); without flags, `research.*` settings apply. `--scout` stops after Pass 1 on the list of sources the draft could not read. `--resume` comes last and picks a failed, abandoned or scouted run up where it stopped; bare, it opens a picker. `--help` (or `-h`) prints the usage and the [question guide](./docs/ASKING.md) in brief instead of starting a run; `--settings`, `--compare`, `--sweep` and `--models` read stored runs (see [Review research settings and compare runs](#review-research-settings-and-compare-runs)), and `--study <run\|status\|judge\|packet\|grades\|results> <case-file>` runs or grades a [study](./docs/STUDIES.md) |
 | `/compact [--strength 1-5]` | Fold older turns now instead of waiting for the trigger. Recent turns keep exactly the protection an automatic compaction gives them |
 | `/trigger [tokens\|off]` | Override **when this chat compacts**, for this session only. An absolute prompt size (`80k`), not a margin below the window. A value below the warning margin or the keep-recent floor is refused naming it; a value below the thread's current size is accepted and says a fold is coming |
 | `/window [tokens\|off]` | Set this model's **context window** and remember it, per `(provider, model)` and across launches. It outranks both the provider's own answer and the built-in table, and it moves everything derived from the window: the chat compaction trigger, the research-pass backstop and the summarizer's input budget. Above what the provider reports it warns rather than refusing, because raising it is the point — a gateway or a self-hosted endpoint can report its own default rather than your deployment's |
 | `/usage` | The token counts the provider reported for everything this thread caused since it was opened. A section each for the thread's own calls, its subagents at any depth, the research passes of a `/research` run started from it, and the harness's own runs for it (compaction, the summaries `/summary` and `/ref` make, the research review, `/init`). In each, a block per provider and model with input, cache read, cache write and output, because models are billed at different rates: no figure adds two models together. A count the provider did not send reads "not reported", never 0. `/usage --run <id>` is one stored research run instead, by the id `--resume` lists: each pass, then the run, in the same rows with their calls and time. A bare `/usage --run` opens a picker of stored runs; the CLI lists them. In both shells |
 | `/network` | What each network meter has used against its ceiling over the rolling window, which part is an estimate, and when room returns. Every ceiling is off until you set one in `config.yaml`; see [Budgets and stop conditions](#budgets-and-stop-conditions) |
 | `/classifier [test <command>\|clear]` | The shell's decision model under `shell_approval_mode: classified`: its settings, which `providers.json` entry its key comes from, its thresholds and the verdicts held this session. `test` asks it about a command without running anything, under any mode; `clear` drops the held verdicts so it is asked again |
-| `/config [key] [value]` | Browse and set the harness's own settings without leaving the session. Typing `/config ` lists every one of them, the two tool tables entry by entry, in the same panel the slash commands use, with the values each one takes and the value in the file; completing a key then offers that key's values. A value you have already changed reads `pending restart` until you relaunch, and bare `/config` lists every one of them, old to new — so several settings can be changed in a row and applied together. Bare `/config <key>` explains one, including what outranks it — an environment variable, a `settings.json` key — and containers are listed but edited in the file. A write goes through the whole document's validation first, keeps every comment in `config.yaml`, and offers to relaunch, because values are read once at startup. The authority keys ask first, naming what the key permits: the shell's approval mode and its decision model, the sandbox and backend switches, output redaction, the three model rosters and both tool tables |
+| `/plugin [list\|info\|install\|uninstall\|disable\|enable\|config\|access\|approval] ...` | Plugins: browse the marketplace, see what one holds, install one behind a trust modal (from the marketplace or `--from` a folder or Git URL), remove it, turn it off or on in this project, set its own settings, decide what its tools may touch here, and whether its tool calls ask first. In the TUI, typing `/plugin ` offers the subcommands, then your plugins, then their settings. [docs/PLUGINS.md](./docs/PLUGINS.md) |
+| `/config [key] [value]` | Browse and set the harness's own settings without leaving the session. Typing `/config ` lists every one of them, the two tool tables entry by entry, in the same panel the slash commands use, with the values each one takes and the value in the file; completing a key then offers that key's values. A value you have already changed reads `pending restart` until you relaunch, and bare `/config` lists every one of them, old to new — so several settings can be changed in a row and applied together. Bare `/config <key>` explains one, including what outranks it — an environment variable, a `settings.json` key — and containers are listed but edited in the file. A write goes through the whole document's validation first, keeps every comment in `config.yaml`, and offers to relaunch, because values are read once at startup. The authority keys ask first, naming what the key permits (`sandbox_pass_proxy` warns instead of asking): the shell's approval mode and its decision model, the sandbox and backend switches, output redaction, the three model rosters, the plugin switches and both tool tables |
 | `/claims [run id]` | Open the claims view — tier, grounding status, assumption flags, score breakdown per claim — during a run or afterwards (**ctrl+l**) |
 | `/copy [last\|report\|claims\|conversation\|all] [--file <path>]` | Copy out of the session. Defaults to the last response; `conversation` is the exchange alone — your turns, the answers, the reasoning, the tool calls and the diffs; `all` is everything on screen (the harness's own lines included) plus report plus claims. Clipboard delivery cannot be confirmed, so `--file <path>` is the route that provably worked |
 | `/threads` | Conversations-only picker — research runs' internal threads excluded — most recently active first, capped at 200 with a notice (**ctrl+t**) |
@@ -980,7 +1229,7 @@ The prompt box wraps and grows to four lines as you type, then drops back to one
 
 Type `/` and the commands appear above the prompt — name, description and flags, narrowing as you type and coming back if you delete. Arrow up and down to move the highlight — the list scrolls, so every matching command is reachable, not just the ones on screen; **enter** or **tab** fills the command in **without sending it**, so you can still add arguments, and a second **enter** runs it. **escape** puts the list away. The list is the same one `/help` prints, so nothing can go stale, and the panel's title says how many of the matches fit on screen.
 
-Three behaviours worth knowing: an unknown slash command is an error, never a chat turn — a mistyped command cannot silently burn a request. `/effort` and `/thinking` persist nothing, so make those stick through settings.json or launch flags; `/theme`, `/model`, `/critic` and `/embedder` are the exceptions — they are remembered for the next launch, in files of their own beside settings.json rather than by rewriting it. And the commands that spend money or swap models mid-session (`/compact`, `/summary`, `/research`, `/init`, `/model`, `/critic`, `/embedder`, `/grill-me`) refuse while a turn is still running rather than acting underneath it.
+Three behaviours worth knowing: an unknown slash command is an error, never a chat turn — a mistyped command cannot silently burn a request. `/effort` and `/thinking` persist nothing, so make those stick through settings.json or launch flags; `/theme`, `/model`, `/critic`, `/embedder`, `/submodel` and `/fallback` are the exceptions — they are remembered for the next launch, in files of their own beside settings.json rather than by rewriting it. And the commands that spend money or swap models mid-session (`/compact`, `/summary`, `/research`, `/init`, `/model`, `/critic`, `/embedder`, `/grill-me`) refuse while a turn is still running rather than acting underneath it.
 
 When a subagent is spawned, you are asked which of its approval-gated tools it may use without asking again — per tool, all unticked by default. Running it with none selected is fine, and refusing the spawn entirely is a separate answer from granting it nothing. Before this, approving a spawn authorised the child's whole set.
 
@@ -996,7 +1245,7 @@ The settings file it writes is **every key with a shipped default, at that defau
 
 `/threads` lists your **conversations** — not the ~15 internal threads each research run creates, nor the one every automatic compaction makes — ordered by last activity, so the conversation you were just in stays on top. Each row leads with its first message so you can tell them apart. The list shows the 200 most recently active and says so when it truncates; `/resume <thread-id>` opens any thread by id, however old, and `/new` starts fresh, redrawing the window rather than leaving the previous conversation on screen beneath it. A run's own pass threads are recorded with the run (`output/<run_id>/pass_threads.json`) and can still be opened by id with `--thread`, if you want to see how a particular pass argued.
 
-`/model` switches provider and model, and the pair comes back at the next launch: it is saved in `~/.config/venastine/ui_preferences.json`, beside `settings.json` and never into it. Editing `default_provider` / `default_model` there still wins — the store records what the file said when you chose, so changing it (or adding it, or removing it) re-asserts the file — and `--provider` / `--model` pin one launch without disturbing what is remembered.
+`/model` switches provider and model, and the pair comes back at the next launch: it is saved in `~/.config/venastine/ui_preferences.json`, beside `settings.json` and never into it. Editing `default_provider` / `default_model` there still wins — the store records what the file said when you chose, so changing it (or adding it, or removing it) re-asserts the file — and `--provider` / `--model` pin one launch without disturbing what is remembered. [The setup](#the-setup) saves to the same place, so the newer of the two choices is the one that comes back.
 
 Scroll up and the transcript stays where you put it while output keeps arriving: its bottom border counts the new lines below you, and scrolling back to the bottom or sending anything follows the output again. **Drag over the transcript to select text, and ctrl+c copies it**, the rows as they are drawn. `/copy` copies a whole answer or the conversation as its source text, without scrolling to it. Clipboard delivery uses an escape sequence that some multiplexers drop silently and **cannot be confirmed**, so `--file <path>` is the route that provably worked. Shift+drag still bypasses the mouse capture and lets your terminal select natively.
 
@@ -1023,7 +1272,7 @@ and letting it fall through would approve the next call on the strength of it. T
 answer to the prompt about to appear, and the terminal has been buffering it for you.
 
 **A deadline belongs to a run, not to a question.** An approval asked during an attended research run
-expires after `attended_approval_timeout_s` (600s) and denies that call, because there is a run
+expires after `approval_wait_s` (600s) and denies that call, because there is a run
 waiting on the answer and it has to keep moving. `--init`'s prompts have no run behind them, so they
 wait as long as you need — and they do not print a `(600s)` they would not honour.
 
@@ -1044,6 +1293,7 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 
 | Flag | Effect |
 |---|---|
+| `--version` | Print the harness version and exit |
 | `--thread UUID` | Resume a stored conversation; what you said replays so you can see what you are picking up |
 | `--mode chat\|research` | Which loop to run. Chat is the default |
 | `--tui` | Launch the full-screen interface instead of the line-based CLI |
@@ -1062,9 +1312,12 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 | `--summary [THREAD]` | Print one thread's distilled summary and exit; falls back to `--thread`. A summary still current costs no model call — staleness is detected, not assumed |
 | `--ref THREAD` | Attach another thread's summary to this session at launch. Repeatable up to three; past the cap the extra reference is refused and named, not silently dropped |
 | `--ssh list\|use NAME\|add\|edit NAME\|delete NAME` | Manage the SSH backend's saved targets and exit -- `/ssh` in the TUI. `add` and `edit` ask each field at a terminal, offer an alias from `~/.ssh/config` and the host key fetched from the server or copied from `~/.ssh/known_hosts`, and take secrets only at masked prompts |
-| `--ssh-target NAME` | Send SSH commands to a saved target for this launch only, without remembering it. Refused while `allow_ssh_backend` is off, or with a name that is not saved |
+| `--ssh-target NAME` | Send SSH commands to a saved target for this launch only, without remembering it. Refused while `ssh_commands` is off, or with a name that is not saved |
 | `--trust-project` | Grant workspace trust non-interactively for scripts/CI, printing what it trusts as it does so |
 | `--preset NAME` | Write a preset into `config.yaml`'s security and tool keys and run on it -- `hardened`, `permissive` or `default`; later launches keep it. Refused, with nothing changed and nothing started, when `config.yaml` cannot be written |
+| `--setup` | Open the interface with the guided [setup](#the-setup) over it. Needs a terminal |
+| `--set NAME=VALUE` | Write a setting to `config.yaml` and exit. Repeatable: all of them are written, or none when one is refused. Takes what `/config` takes, and refuses the settings `/config` confirms |
+| `--doctor` | Print the resolved launch, security posture, model/effort/window provenance, provider flags, tool permissions and approvals (now vs as shipped), headless-hidden tools, sandbox/backend availability, research services, and credential store state, then exit. Read-only: creates no `app.db` or `logs/`, makes no network calls, asks no prompts, and starts no MCP servers. Accepts read-only launch-preview flags (`--provider`, `--model`, `--effort`, `--mode`, `--attended`/`--unattended`, `--review`/`--no-review`, `--grant`/`--grant-tools`, `--scout`, `--ssh-target`) |
 | `--init` | Generate this project's documentation set and exit. On a pipe there is no consent route, so it reports what it would write and writes nothing |
 | `--software-project` / `--research-project` | With `--init`: choose the document set without asking. At most one of the two |
 | `--project-config` | With `--init`: create `.venastine/settings.json` and `mcp.json` with default values, plus `agents/` and `skills/`. Without a document-set flag it is the whole command and makes no model call. Refused without `--init`, rather than ignored |
@@ -1076,9 +1329,11 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 - `--tui` with `--resume` — use `/research --resume` inside the TUI.
 - `--tui` with `--mode research` — use `/research` inside the TUI.
 - `--tui` with a positional query — start the TUI and type.
-- `--tui` with `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh`, `--init` or `--project-config` — use the slash command the error names, such as `/memories` or `/init --config`, inside the TUI.
+- `--tui` with `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh`, `--doctor`, `--set`, `--init` or `--project-config` — use the slash command the error names, such as `/memories`, `/doctor` or `/init --config`, inside the TUI.
+- `--doctor` with mutating flags (`--preset`, `--trust-project`) or incompatible standalone commands and session flags (`--thread`, `--ref`, `--resume`, `--memories`, `--forget`, `--summary`, `--secrets`, `--ssh`, `--init`, `--study`, a positional query, etc.) — `--doctor` stays strictly read-only.
 - Any of `--grant`, `--grant-tools`, `--attended`, `--unattended`, `--review`, `--no-review`, `--scout` outside research mode, including under `--tui`.
 - `--attended` with `--unattended`.
+- `--set` with anything else, and `--setup` with anything but `--tui` and `--trust-project`.
 - `--ssh` with `--ssh-target` -- `--ssh` runs by itself.
 - `--ssh-target` naming a target that is not saved, or with a `--preset` (every preset turns the SSH backend off).
 - `--scout` with `--resume` — a resumed run goes on in the mode it was started in.
@@ -1090,14 +1345,14 @@ Everything `python main.py` accepts. Wherever a value can come from more than on
 
 Effort asks a reasoning model how long to think before answering. It rides every chat turn, every research pass, every JSON-retry correction, the reviewer and its re-synthesis — a retry is the same pass continuing, so it inherits the level rather than dropping it.
 
-Where a level comes from, in order: `--effort` > top-level `effort` in `settings.json` > `default_effort` in `config.yaml` (shipped `"high"`). Inside the TUI, `tui.effort` persists separately and wins there. `auto` is the off switch at either layer — with the default now high, `--effort auto` restores send-nothing behaviour.
+Where a level comes from, in order: `--effort` > top-level `effort` in `settings.json` > `effort` in `config.yaml` (shipped `"high"`). Inside the TUI, `tui.effort` persists separately and wins there. `auto` is the off switch at either layer — with the default now high, `--effort auto` restores send-nothing behaviour.
 
 A level is validated against the model that will **receive** it, not the one it was chosen for:
 
 | Provider | Levels | Where the set comes from |
 |---|---|---|
 | Anthropic | `low`, `medium`, `high`, `xhigh`, `max` — whichever the model reports supported | Queried live from the Models API, so newly released Anthropic models need no entry anywhere |
-| OpenAI-compatible | `default_effort_levels` assumed for unknown models (shipped: `low` through `ultra`) | Static table (`model_effort_levels` in `config.yaml`). Known non-reasoning models — gpt-4o family, gpt-3.5 — ship with *empty* lists, meaning "takes no effort parameter": a requested level is dropped cleanly instead of 400ing every call. An unlisted model gets the assumption plus a WARNING naming it. If it then refuses the level with a 400 that mentions reasoning or thinking — a local model that cannot reason does — the same request is sent once more without it; if that succeeds, the model gets no effort for the rest of the session, and a WARNING says which `model_effort_levels` entry makes that permanent |
+| OpenAI-compatible | `low` through `ultra` assumed for unknown models | The harness's own table, `facts.yaml`, with your entries under `models` in `config.yaml` on top. Known non-reasoning models — gpt-4o family, gpt-3.5 — ship with *empty* lists, meaning "takes no effort parameter": a requested level is dropped cleanly instead of 400ing every call. An unlisted model gets the assumption plus a WARNING naming it. If it then refuses the level with a 400 that mentions reasoning or thinking — a local model that cannot reason does — the same request is sent once more without it; if that succeeds, the model gets no effort for the rest of the session, and a WARNING says which `models` entry makes that permanent |
 | Google | Levels map to integer thinking budgets, `low`→2,048 through `max`→dynamic | Mapped at the boundary and sent as `thinking_budget`. On since batch 172, when the `google-genai` pin moved to 2.29.0; an unlisted Gemini model gets the default level set plus a WARNING, like any other unlisted model |
 
 **Seeing the thinking is separate from doing it.** Effort is what makes the model reason; whether the API hands those thoughts back to the client is a different question, and the answer varies by provider. Reasoning streams into the transcript on **Anthropic** and on OpenAI-compatible providers that send it — DeepSeek, Qwen, Z.AI, OpenRouter. It is absent on **OpenAI**, whose Chat Completions endpoint returns no reasoning text at all, and on **Google**, whose request deliberately does not ask for thought summaries: those would be billed as extra output for something the model produces either way. On those two the turn still thinks; you just do not see it. `tui.show_thinking` and `/thinking` control the display, never the reasoning.
@@ -1113,12 +1368,12 @@ Three things can end a turn or pass early:
 | Stop reason | When |
 |---|---|
 | `complete` | The model answered without calling another tool |
-| `max_steps_reached` | Step ceiling hit — 50 by default; an agent's own `max_steps` replaces that number, in either direction |
+| `max_steps_reached` | Step ceiling hit — 250 by default; an agent's own `max_steps` replaces that number, in either direction |
 | `token_budget_exceeded` | Only when `max_token_budget` is configured: cumulative billed spend crossed it |
 
 The CLI names the figures behind an early stop — billed this turn, and the thread's measured context size — rather than a bare reason, because "budget exceeded" invites exactly the misreading that there is a size problem.
 
-Other ceilings worth knowing: the six maths tools run in killable subprocesses under a 20-second wall clock (`tool_compute_timeout_s`) and are told which tool and which limit stopped them; pre-granted tool calls cap at 150 per research run (`max_granted_tool_calls`), degrading to asking when exhausted; subagent nesting stops at depth 2 (`subagent_max_depth`) and at most three subagents of one turn run at once (`subagent_max_parallel`), with anything beyond that running in waves; attended prompts expire after 600 seconds (`attended_approval_timeout_s`), denying that one call while the run continues.
+Other ceilings worth knowing: the six maths tools run in killable subprocesses under a 20-second wall clock (`tool_compute_timeout_s`) and are told which tool and which limit stopped them; pre-granted tool calls cap at 150 per research run (`research_max_granted_calls`), degrading to asking when exhausted; subagent nesting stops at depth 2 (`subagent_max_depth`) and at most three subagents of one turn run at once (`subagent_max_parallel`), with anything beyond that running in waves; attended prompts expire after 600 seconds (`approval_wait_s`), denying that one call while the run continues.
 
 Subagents spawned in one model response run **concurrently**, up to `subagent_max_parallel`. Their answers come back to the model in the order it asked for them however they finish, one approval question reaches you at a time, and the sidebar draws them as a tree rather than a chain. The database runs in SQLite's WAL mode to keep their writes from contending, which means `app.db` is accompanied by `app.db-wal` and `app.db-shm` while the harness is open — both are gitignored, and excluded from `git archive`, because a WAL file holds recently written messages.
 
@@ -1137,7 +1392,7 @@ In the TUI stderr is detached before the screen is taken (anything written there
 | `~/.config/venastine/providers.db` | LLM provider keys, encrypted | one per user; a `providers.json` named by `AGENT_PROVIDERS_FILE` replaces it, in plaintext |
 | `.env` | tool API keys | gitignored |
 | `~/.config/venastine/ssh_targets.json` | the SSH backend's saved targets and which one is active | no secret: a target's secrets are in `secrets.json`. Written by `/ssh` and `--ssh`; `AGENT_SSH_TARGETS_FILE` moves it |
-| `~/.config/venastine/secrets.json` | SSH and WSL passwords and key passphrases, encrypted | sealed under a master passphrase; `AGENT_SECRETS_FILE` moves it |
+| `~/.config/venastine/secrets.json` | SSH and WSL passwords and key passphrases, and plugins' keys, encrypted | sealed under a master passphrase; `AGENT_SECRETS_FILE` moves it |
 | `settings.json` | defaults and modes | unknown keys **raise**; user copy at `~/.config/venastine/settings.json`, project copy at `.venastine/settings.json` (loaded only when trusted). `/init --config` writes a project copy with every defaulted key in it |
 | `mcp.json` | MCP servers | unknown keys ignored; same two locations. `/init --config` writes an empty project copy |
 | `trusted_projects.json` | workspace-trust store | user-level (`~/.config/venastine/`); written by the trust prompt or `--trust-project`, keyed to resolved path + content hash |
@@ -1177,7 +1432,10 @@ Five keys are rejected **by name** — well-formed shapes that will never load, 
 | `shell_approval_mode` | Decides whether shell commands are asked about at all; set `shell_approval_mode` in `config.yaml` instead |
 | `ensemble_models` | A roster chooses which providers N research passes call, so a cloned repository could point them at endpoints you never configured and multiply the run's cost by the length of its list; set `ensemble_models` in `config.yaml` instead |
 | `critic_model` | Names a provider every claim is sent to; use `/critic`, which writes a user-tier store, or set `critic_model` in `config.yaml` |
+| `fallback_model` | Names a provider a whole conversation is sent to when its own provider stops a reply; use `/fallback`, or set `fallback_model` in `config.yaml` |
 | `embedder_model` | Names a provider sent claim text and the text of every page a run fetched; use `/embedder`, or set `embedder_model` in `config.yaml` |
+| `plugins_enabled` / `plugin_marketplace` | Decide whether third-party skills and agents load into the model's instructions at all, and whose repository `/plugin install` calls reviewed |
+| `plugin_tool_isolation` | Decides whether a plugin's code runs in a container of its own or as a process on this computer, which only Linux can hold to its grant |
 | `research.granted_tools` | A persisted grant list could only ever *remove* prompts — standing authorisation carried by any repo you clone. Grants are per-run flags precisely so they cannot be |
 
 #### `config.yaml`-only settings
@@ -1188,36 +1446,53 @@ Deliberately not settings.json keys: editing these means editing the harness's o
 |---|---|---|
 | `preset` | `default` | Which preset the security and tool keys were last set from; `--preset` or `/config preset` writes it with every key it covers, and an edit to one of those keys makes the config `custom` |
 | `critic_model` | `null` | Routes passes 3a/3b/6b to a different `{provider_name, model}` |
+| `fallback_model` | `null` | The `{provider_name, model}` a turn or a research pass goes on with when its provider stops a reply for its content |
 | `ensemble_models` (with `ensemble_mode`) | `null` (off) | Pass-1 roster; fewer than two distinct pairs is refused |
 | `wanted_sources_wait_s` | `0` | How long a research run's question about the sources it could not read waits for an answer; 0 is until answered |
 | `wanted_sources_retry_parallel` | `4` | How many of those sources "try them again" fetches at once |
 | `research_unattended` | `false` | Research runs ask nothing, as `--unattended` does; settings.json `research.unattended` outranks it |
 | `report_style` | `synthesis` | Which file a research run's `report.md` is: the synthesis, or `draft-first`, the annotated draft, with the synthesis kept as `report_synthesis.md`. The shells show the same one |
-| `default_effort` | `high` | Effort when neither flag nor settings speaks |
-| `model_effort_levels` | see file | Per-model level lists for non-Anthropic providers; an entry mapped to an *empty* list means "takes no effort parameter" and drops the level cleanly |
-| `google_thinking_budgets` | low→2,048 … max→dynamic | Google level→thinking-token map |
-| `models_rejecting_sampling_params` | current Anthropic models, and the two Gemini models that ignore them | The Anthropic models 400 on temperature/top_p/top_k and the Gemini ones ignore them; such parameters are dropped with a WARNING rather than sent. OpenAI's reasoning models are handled by effort, not by this list |
-| `model_context_windows` / `default_context_window` | 256k fallback | The **fallback** for the window, not the only source: Anthropic and Google report it on their model endpoints, and the OpenAI-compatible providers that carry it (Groq, Mistral, Together, OpenRouter) are read through one alias sniff. This table answers for the ones that report nothing (OpenAI, DeepSeek, Perplexity). Feeds the research-pass compaction backstop **and** the summarizer's one-call input budget; an unknown model warns once and assumes the default. Keys are stored normalized — no date suffix, no `vendor/` prefix |
+| `synthesis_outline` | `false` | Whether the model writing the synthesis is given the draft's headings, with the claims made under each, and told to follow them. Off until a [study](./docs/STUDIES.md) shows the report is better for it |
+| `plan_wider_queries` | `false` | Whether the plan also writes searches for the same problem in other fields' words, and the draft is told to try them. Off until a study shows it helps |
+| `read_whole_sources` | `false` | Whether the draft is told to read the whole of each source it relies on, asking for a long document's pages together, and to search for a citation rather than write one from memory. Once the draft is written it is asked, once, for the documents it opened and did not finish, and writes the draft again from what it reads. A run then reads more and costs more. Off until a study shows it helps |
+| `read_pages_together` | `false` | Whether the passes that read sources (1, 3a and 6b) are told to ask for all the pages they need of a long document in one reply, not one page a reply. It saves replies, and a pass told this also tends to ask for more pages, so a run is not sure to cost less. Off until a study shows it helps |
+| `recheck_conclusions` | `false` | Whether a conclusion that rests on a weak claim is revised once more. After the usual revisions, a synthesis or speculative claim that uses a `LOW` or `UNVERIFIED` claim as a premise is sent back, told which, to state what it depends on. Its tier is not lowered for the premise. Costs one more revision round in a run that has such a claim. Off until a study shows it helps |
+| `completeness_lineage` | `false` | Whether the pass that looks for gaps is given the run's citation lineage and asked what is missing from it. Does nothing while `scholar_lookup` is off. Off until a study shows it helps |
+| `effort` | `high` | Effort when neither flag nor settings speaks |
+| `models` | empty | Your own facts about models, on top of the harness's (`facts.yaml`), one at a time: `/config models.<model>.<fact> <value>`. The next rows are the facts. `models.default` is for a model nothing matches, and `null` takes a shipped fact out |
+| `models.<model>.effort_levels` | see `facts.yaml` | The levels a model on a non-Anthropic provider takes; an *empty* list means "takes no effort parameter" and drops the level cleanly |
+| `models.default.google_thinking_tokens` | low→2,048 … max→dynamic | Google level→thinking-token map |
+| `models.<model>.sampling_params` | `false` for current Anthropic models, and the two Gemini models that ignore them | Whether the model takes temperature/top_p/top_k. The Anthropic models 400 on them and the Gemini ones ignore them; such parameters are dropped with a WARNING rather than sent. OpenAI's reasoning models are handled by effort, not by this |
+| `models.<model>.similarity` / `.embed_prefixes` | see `facts.yaml` | An embedding model's calibration band, and the prefixes it was trained with |
+| `sites` | empty | Your own trust scores, on top of the harness's: `sites.domains` (a website to a kind of site, or to a score from 0 to 1), `sites.classes` (a kind of site to its score) and `sites.venues` (a kind of publication to its credit) |
+| `models.<model>.context_window` / `default_context_window` | 256k fallback | The **fallback** for the window, not the only source: Anthropic and Google report it on their model endpoints, and the OpenAI-compatible providers that carry it (Groq, Mistral, Together, OpenRouter) are read through one alias sniff. This table answers for the ones that report nothing (OpenAI, DeepSeek, Perplexity). Feeds the research-pass compaction backstop **and** the summarizer's one-call input budget; an unknown model warns once and assumes the default. Keys are stored normalized — no date suffix, no `vendor/` prefix |
 | `shell_approval_mode` | `tiered` | The shell gate: `always` / `tiered` / `classified` / `contained` / `never`; a bad value raises at import. Rejected in settings.json by name, see above |
 | `shell_classifier_*` | unconfigured; thresholds 0.75 / 0.25 / 0.5 / 0.5 | The decision model `classified` asks: style, URL, model, the `providers.json` entry its key comes from, how long to wait, what a failure does, and its four thresholds. All ten are authority keys |
 | `network_allowed_commands` | pip, curl, git, npm, … | Binaries granted network access inside the sandbox. Matched against **every** word of a command that needs a sandbox, so `cd x && pip install .` is recognised and asked about — and against the **first word only** of an inert one, which cannot chain, so `grep pip notes.txt` still runs unprompted. This list is a *lexical* test, so since ROADMAP_v3 §50 the agent can also declare `requires_network: true` on `shell`, `shell_background`, `shell_monitor` and `shell_interactive` for anything the word list cannot see — an inline script that opens a socket, say. The declaration only ever ADDS network access, and the command is then asked about wherever your approval mode would allow a prompt |
-| `inert_commands` | ls, cat, grep, wc, … | Read-only commands eligible to run unprompted under `tiered` — as a plain argument list in the container, or on the host only when no container runtime is available |
-| Sandbox bounds | image `docker.io/library/python:3.13-slim`; 120 s, 2048 MB, 1 CPU core, 200 pids — under Docker, or Podman when Docker cannot run the sandbox. The container's CPU control is a RATE (`--cpus 1`), so `sandbox_cpu_seconds` (30 CPU-s) is a budget the weak fallback enforces instead, and on Unix only | `sandbox_docker_image`, `sandbox_timeout_seconds`, `sandbox_memory_mb`, `sandbox_cpu_seconds`, `sandbox_max_pids` |
+| `read_only_commands` | ls, cat, grep, wc, … | Read-only commands eligible to run unprompted under `tiered` — as a plain argument list in the container |
+| Sandbox bounds | image `docker.io/library/python:3.13-slim`; 120 s, 2048 MB, 1 CPU core, 200 pids — under Docker, or Podman when Docker cannot run the sandbox. The container's CPU control is a RATE (`--cpus 1`), so `host_cpu_s` (30 CPU-s) is a budget the weak fallback enforces instead, and on Unix only | `sandbox_image`, `shell_timeout_s`, `shell_memory_mb`, `host_cpu_s`, `sandbox_max_pids` |
+| `max_read_chars` / `max_tool_output_chars` | 50,000 / 50,000 | The most text one file read gives the model, and one result of any other tool |
+| `tool_compute_memory_mb` | 2048 | Memory for each maths-tool subprocess |
 | Background sessions | 3600 s cap; 4 live; 10 consecutive wakes; first 10,000 + last 190,000 characters of output kept, in memory only | `shell_session_timeout_cap_s`, `shell_session_max_live`, `shell_session_max_consecutive_wakes`, `shell_session_output_head_chars`, `shell_session_output_tail_chars` |
-| `allow_insecure_sandbox_fallback` / `auto_approve_sandbox_fallback` | `false` / `false` | Enable, then de-prompt, the weak host-subprocess fallback |
-| `allow_wsl_backend` / `wsl_distro` | `false` / `''` | Let the agent ask for a command to run in WSL, and which distribution. WSL is not a sandbox — see below |
+| `tools` | see file | One word for each tool: `disabled`, `ask` or `allowed`. The tools that run a shell command take only `disabled` or `allowed`, because `shell_approval_mode` decides when they ask |
+| `host_commands` / `host_fallback` | `disabled` / `false` | Commands on your own shell: `ask` lets the agent request them, `allowed` also skips ordinary approvals, even under `always`. The fallback is for a command that names no backend while no container runtime answers |
+| `host_inherit_environment` / `host_no_limits` | `false` / `false` | Give those commands your environment and PATH; run them without the Unix resource limits |
+| `wsl_commands` / `wsl_distro` | `disabled` / `''` | Let the agent ask for a command to run in WSL, and which distribution. `allowed` also skips ordinary WSL prompts under `tiered`, `classified` and `contained`. WSL is not a sandbox — see below |
 | `sandbox_no_new_privileges` / `sandbox_drop_capabilities` / `sandbox_run_as_user` / `sandbox_read_only_root` | `true` / `false` / `false` / `false` | The container's own flags: no setuid privilege gain, no capabilities, run as you (Docker `--user`, `1000:1000` on Windows; Podman `--userns=keep-id`), and a read-only image with a writable /tmp. Only the first ships on; each of the others was measured to break an ordinary workflow. Authority keys; the first is on the badge while off |
-| `sandbox_drop_mknod_setfcap` / `sandbox_min_free_disk_mb` / `sandbox_max_disk_growth_mb` / `sandbox_max_file_mb` | `true` / `1024` / `0` / `0` | ROADMAP_v3 §140: no device nodes or file capabilities from root in the container; stop a command once a disk it writes to has less than this many MB free (or 1% of its inodes); stop one that has used more than this many MB of a disk; no file a command writes larger than this many MB. `0` turns a bound off. Authority keys; the first two are on the badge while off |
+| `sandbox_drop_mknod_setfcap` / `shell_min_free_disk_mb` / `shell_max_disk_growth_mb` / `shell_max_file_mb` | `true` / `1024` / `0` / `0` | ROADMAP_v3 §140: no device nodes or file capabilities from root in the container; stop a command once a disk it writes to has less than this many MB free (or 1% of its inodes); stop one that has used more than this many MB of a disk; no file a command writes larger than this many MB. `0` turns a bound off. Authority keys; the first two are on the badge while off |
+| `sandbox_pass_proxy` | `false` | Under Podman, give a sandbox command with network access this computer's proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`, `FTP_PROXY`, `NO_PROXY`). Turn it on if networked commands fail behind a proxy; the command and the agent can then read them, a user name and password included. Docker passes none by itself, and its own `proxies` setting names one for its containers. An authority key, on the badge while on; `/config` warns when it is turned on and does not ask |
 | `allow_git_writes` | `false` | Let the agent write the workspace's `.git`: the container mounts it read-write and `write`/`edit` may change it. Off, git's hooks and configuration cannot be planted from inside the sandbox. On the badge while on |
-| `allow_ssh_backend` / `ssh_binary` | `false` / `''` | Let the agent ask for a command to run on the active SSH target, which you save and pick with `/ssh` -- see [SSH targets](#ssh-targets). Nothing runs there unasked, and the target's host key is pinned. `ssh_binary` picks the `ssh` program (empty: the operating system's own). `ssh_host`, `ssh_user`, `ssh_port`, `ssh_identity_file`, `ssh_remote_workspace` and `ssh_host_key` are retired and not read |
+| `ssh_commands` / `ssh_binary` | `disabled` / `''` | Let the agent ask for a command to run on the active SSH target, which you save and pick with `/ssh` -- see [SSH targets](#ssh-targets). Nothing runs there unasked, and the target's host key is pinned. `ssh_commands` takes `disabled` or `ask`. `ssh_binary` picks the `ssh` program (empty: the operating system's own) |
 | `redact_tool_outputs` | `true` | Master switch for output redaction. Never affects input refusals, the depth-cap bound, or the log formatter's own guard |
 | `tool_compute_timeout_s` | 20 | Wall clock per maths-tool subprocess |
-| `max_granted_tool_calls` | 150 | Pre-granted calls per research run before it must ask again |
-| `attended_approval_timeout_s` | 600 | Attended prompt deadline; expiry denies that call while the run continues |
-| `subagent_review` | `false` | Shipped default for the post-pipeline review |
+| `research_max_granted_calls` | 150 | Pre-granted calls per research run before it must ask again |
+| `approval_wait_s` | 600 | Attended prompt deadline; expiry denies that call while the run continues |
+| `research_review` | `false` | Shipped default for the post-pipeline review |
+| `default_provider`, `max_token_budget`, `research_approval_mode`, `confidence_*`, `source_*`, `theme`, `animations`, `show_thinking`, `todo_position` | see file | The harness-wide value of a setting that `settings.json` can override for one project |
 | `max_review_findings` / `max_review_refinements` | 25 / 3 | Consent-fatigue caps on the review stage |
-| `max_pipeline_retries` / `max_json_retries` | 2 / 2 | Revise/re-validate rounds per claim; corrective attempts per malformed pass payload, or per empty Pass 1 or Final synthesis |
-| `max_iterations` | 100 | Step ceiling for a turn or pass absent an agent's own `max_steps` |
+| `research_revision_rounds` / `research_format_retries` | 2 / 2 | Revise/re-validate rounds per claim; corrective attempts per malformed pass payload, or per empty Pass 1 or Final synthesis |
+| `research_claims_per_call` | 20 | Claims Passes 3a, 3b, 4, 6a and 6b ask about in one call; more are batched by first entity, and a batch the output ceiling cuts is asked again in halves, once. 0 is one call per pass |
+| `max_steps` | 250 | Step ceiling for a turn or pass absent an agent's own `max_steps` |
 | `subagent_max_depth` | 2 | `spawn_subagent` nesting limit |
 | `subagent_max_parallel` | 3 | How many subagents of one model response run at once; 1 makes them sequential again |
 | `pin_max_trigger_fraction` | 0.5 | Largest share of the trigger one pin may protect |
@@ -1228,15 +1503,17 @@ Deliberately not settings.json keys: editing these means editing the harness's o
 | `max_catalog_text_chars` | 300 | Cap on an agent/skill `name` + `description` entering system prompts |
 | `init_read_chars` / `init_max_steps` | 20,000 / 12 | `/init` per-read volume; step-ceiling fallback (the initializer agent's own frontmatter sets 12, which wins) |
 | `init_max_hub_chars` / `init_diff_shown_lines` | 1,000,000 / 2,000 | Largest existing `AGENTS.md` `/init` revises (above it, it stops before any model call); most diff lines it prints before asking |
-| `teardown_budget_s` | 10 | Shared wall clock for MCP shutdown, never exceeded; stragglers are named in a WARNING |
+| `plugins_enabled` / `plugin_marketplace` | `true` / `YahyaHammad/Venastine-Research-Harness` | Whether installed plugins load (a hosted deployment loads none), and the GitHub repository whose `plugins/` folder `/plugin` reads. Each plugin's own settings are not here: `/plugin config` |
+| `plugin_tool_isolation` | `container` | Where plugins' tools and MCP servers run: `container` (a plugin's own, the shell's image and limits; needs Docker or Podman) or `process` (Landlock and seccomp on Linux, nothing elsewhere) |
+| `shutdown_wait_s` | 10 | Shared wall clock for MCP shutdown, never exceeded; stragglers are named in a WARNING |
 
 #### Environment variables
 
 | Variable | Default | Controls |
 |---|---|---|
-| `AGENT_MODEL` | `claude-sonnet-5` | Built-in default model (`model_name` in `config.yaml`) — still loses to settings.json and `--model` |
+| `AGENT_MODEL` | `claude-sonnet-5` | Built-in default model (`default_model` in `config.yaml`) — still loses to settings.json and `--model` |
 | `AGENT_PROVIDERS_FILE` | unset: the encrypted store | A plaintext `providers.json` to use instead of the encrypted store — a deployment's or CI's route |
-| `AGENT_SECRETS_FILE` | `~/.config/venastine/secrets.json` | The encrypted store for the shell backends' secrets |
+| `AGENT_SECRETS_FILE` | `~/.config/venastine/secrets.json` | The encrypted store for the shell backends' secrets and plugins' keys |
 | `AGENT_SSH_TARGETS_FILE` | `~/.config/venastine/ssh_targets.json` | The SSH backend's saved targets |
 | `AGENT_ENV_FILE` | the nearest `.env`, from the directory you launched in upward | The tool-key file (`.env`). Provider keys never come from it, and neither does any `AGENT_` or `VENASTINE_` name |
 | `APP_DB_PATH` | `app.db` | SQLite database path |
@@ -1259,7 +1536,7 @@ The encrypted store and a `providers.json` hold the same fields; in the store on
 | `API_KEY` | The credential, stored directly. A local OpenAI-compatible server that needs none can leave it empty: the harness sends a placeholder, because the openai SDK will not build a client with an empty key |
 | `is_v1_compatible` | `true` routes the provider through the OpenAI-compatible translation |
 | `supports_stream_usage` | Promises streamed responses carry token usage. If a stream then ends with none, the harness **raises** rather than accounting zero tokens — a silent zero would disable the budget stop condition while looking healthy. Endpoints that don't return streaming usage ship with `false` |
-| `echoes_reasoning` | Opt in to sending this provider's own reasoning back on the next request (§44). Read on OpenAI-compatible entries only, so the example sets it `false` on each of those and leaves it off ANTHROPIC and GOOGLE. Off everywhere by default: there is no standard for it the way there is for receiving reasoning — DeepSeek documents that `reasoning_content` must not be supplied on input and returns a 400, while OpenRouter accepts it for some models and ignores it for others. Anthropic needs no flag; its thinking blocks are signed and are echoed to the model that produced them automatically |
+| `echoes_reasoning` | Opt in to sending this provider's own reasoning back on the next request (§44). Read on OpenAI-compatible entries only, so the example sets it `false` on each of those and leaves it off ANTHROPIC and GOOGLE. Off everywhere by default: there is no standard for it the way there is for receiving reasoning. One provider may refuse `reasoning_content` on input, another may ignore it, and another may refuse a tool call that comes back without it, with a 400 that names the field. If you see that one, turn this on: the error says where. Anthropic needs no flag; its thinking blocks are signed and are echoed to the model that produced them automatically |
 | `accepts_images` | Opt in to delivering images that `view_image` attaches (ROADMAP_v3 §81). It must be JSON `true`; a quoted `"true"` does not count. It needs setting per endpoint because whether a request with an image succeeds depends on the endpoint and often the model, and sending one to a model without vision fails the request. The example sets it `true` for ANTHROPIC and GOOGLE, the two providers where every chat model accepts images, and `false` on every other entry. For an OpenAI-compatible endpoint serving a vision model, add it yourself; the image then travels in a harness message after the tool results, because that API's tool messages carry text only. On GOOGLE the image travels the same way, after the function responses, and a GIF becomes a note there rather than an image. A provider without the flag gets a note saying the image was not sent, and `view_image` is not offered to it at all |
 
 `mcp.json` entries are tabulated under [MCP servers](#mcp-servers).
@@ -1268,28 +1545,11 @@ The encrypted store and a `providers.json` hold the same fields; in the store on
 
 ## Status
 
-**Built:** ROADMAP.md §1–§12 (§10's ensemble mode rebuilt by its revisit — diversity now comes from a roster of different models) and ROADMAP_v2.md §13 (streaming loop), §14 (config loader + workspace trust), §15 (permissions), §16 (TUI), §17 (MCP), §18 (agents), §19 (skills), §20 (post-pipeline review), §21a (compaction + `pin`), §21b (durable memory), §22 (live pipeline progress), §25 (authorised tool use in the pipeline), §26 (research legibility: per-pass tool calls, code-stage announcements, the claims view, role colour, `/copy`), §27 (thread legibility: transcript replay on resume, a conversations-only thread picker), §21c (session summaries and cross-thread referencing — §21 is now complete), §24 (`/init`), §23 (interactive tools: the response channel, per-tool subagent sign-off, `ask_user`, and the todo list), §28 (the shell capability classifier).
+[docs/STATUS.md](./docs/STATUS.md) says which roadmap sections are built and which are left, which
+`TECHNICAL_DEBT.md` items are open, and where the code audits stand. The test suite holds that page
+to the roadmaps and the debt register, so it cannot fall behind them unnoticed.
 
-**Remaining:** nothing in `ROADMAP.md` or `ROADMAP_v2.md`, and §10's revisit is now closed. `ROADMAP_v3.md` §49–§59, §61–§93, §95–§108, §110, §111, §113, §115 (ME1, ME2, and ME3's runner, agent baseline and blind grading), §116 (QA1, QA2, QA4), §117, §118, §119, §120, §121, §122, §123, §124, §125, §126, §127, §128, §129, §130, §131, §132, §133, §134, §135, §136, §137, §138, §139, §140, §141, §142, §143, §144, §145, §146, §147, §148 and §150 are built. The sections still to build are §60 (Unified Harness Protocol compliance), specified and awaiting detailed design, and §149 (SSH targets saved, switched and unlocked from `/ssh`), designed with the owner in batch 338. §115's ME3 (batch 326) adds [studies](./docs/STUDIES.md): `--study` and `/research --study` run your own case file, each question answered by the pipeline and by one agent given the same model, tools and token budget, write a packet a grader can be sent with which answer came from where kept back, read the grades back and report them by arm, keeping the held-out cases back until asked and recording each time they are shown; §114, the falsification pass, waits on it. §116 (batch 325) adds [ASKING.md](./docs/ASKING.md), a guide to asking it a research question that `/research --help` prints in brief instead of starting a run on "--help"; `--model-table` and `/research --models`, which show how each run setup has done in the runs on your machine, because the project ships no table naming models; and every message that mentions the host fallback says what it does before naming the setting that allows it. §106 (batch 324) has a research run read each page once: the run keeps the whole text of every page it fetches, so a quote from a part the model never paged to is checked against it, and `quote_verified: false` now means the run held the whole page; a later pass that opens the page again reads the run's copy, which says how old it is, and `fresh: true` fetches it live, keeping both versions if it changed; and the similarity windows are chosen from the whole page instead of its first 9,000 characters. §132 (batch 307) gives the container `no-new-privileges` and three stricter flags you can turn on (`sandbox_drop_capabilities`, `sandbox_run_as_user`, `sandbox_read_only_root`; each ships off because each was measured to break an ordinary workflow), and covers a `.venastine/` in the workspace with an empty read-only directory, so a command can no longer read it. §131 (batch 306) tightens four boundary checks: a command with a line break in it, or any whitespace but space and tab, is no longer auto-approved as read-only; a workspace that contains `~/.config/venastine` is refused; an MCP tool's arguments may not name a cloud metadata service or a link-local address; and the comments on the routes that hand a command to a shell say one reads it. §130 (batch 305) makes the provider store's launch survive one bad row, two first launches at once, a create killed part way and a file with a BOM, never raise, and import only a `providers.json` whose every entry is a provider's. §129 (batch 304) writes every research artifact by replacing its name, so a link the agent planted under `output/` is replaced rather than written through, refuses a run folder that is a link and reads nothing from a `supplied/` folder that is one, and renders report.pdf without fetching anything the report names. §128 (batch 303) makes the sidebar's context figure follow a compaction the moment it finishes, as an estimate marked as one until the next call measures it, and says the new size in the compaction's own line; a provider that reports no usage no longer leaves an earlier provider's figure in place. §127 (batch 302) raises the step ceiling, `max_iterations`, from 50 to 100 for chat turns and research passes alike, and the output ceiling, `max_tokens`, from 16,000 to 32,000; a model that refuses the larger ceiling -- one capped lower, or a server whose window must hold the prompt and the ceiling together -- is sent what fits once, so nothing that answered at 16,000 is refused at 32,000, and a reply the ceiling cut names the figure it was sent. §126 (batch 301) makes a stream request that brings back no reply an error that says what came back: an answer that is not an event stream and held no reply (a filter in front of an OpenAI-compatible provider answered 200 with JSON whenever a thread held an XML external entity, and that turn and every one after it ended in silence), a stream that delivered nothing, or a reply the provider withheld for its content. Nothing that streams today is refused. A reply that arrives with no text, no reasoning and no tool call is asked about once, and both shells show it. §111 (batch 300) records what each claim rests on and draws it, with the sources beneath, in `claim_graph.html`, showing a claim tiered above its weakest premise and scoring nothing. §124 (batch 298) keeps provider keys in an encrypted store instead of a plaintext `providers.json`, unlocked by your OS keystore, or by a passphrase where there is none, and moves an old file into it at launch. §123 (batch 297) makes the folder you launch from the workspace, refuses a home folder or a drive root as one, keeps the project's `.git` read-only to the agent unless `allow_git_writes` is on, and says once at the first launch that a subfolder made for the agent is the narrower choice. §122 (batch 295) keeps three things right when two happen at once: two processes compacting one conversation can no longer move its summary back, a second first launch of the npm package waits for the first instead of deleting the environment it is building, and a release that covers several merged pull requests takes the largest version part any of them asked for. §121 (batch 294) keeps the session sidebar on the newest state, so a session that ends the moment it starts is no longer left there as running, and keeps a start that failed within the same twenty finished rows as any other session. §120 (batch 293) connects your MCP servers at once, so servers that never answer no longer cost the others their connection or switch MCP off for the session; closes a server whose tool listing fails straight away; and keeps MCP's shutdown inside `teardown_budget_s`. §119 (batch 292) finishes an update's settings merge that stopped part way without losing the values you set, and writes a `/config` change you confirmed onto the file as it is then, so an edit saved while the confirmation was open is kept. §118 (batch 291) retries a turn whose reasoning-effort resend timed out or dropped, where it used to fail on the model's refusal, and closes an OpenAI-compatible stream the moment a turn is stopped, so the server is no longer left sending the rest of the answer. §117 (batch 290) keeps a research run going when the model sends a number with no finite value or a citation the harness cannot parse: `NaN`, `Infinity` or an overlong integer no longer earns a source full credit, tiers a claim HIGH or crashes a pass -- a source's score treats it as unusable and a critic's severity is asked for again -- and a URL with a port like `:abc` is kept and matches nothing. §104 (batch 289) reports a reply the model's output ceiling cut off instead of treating it as finished: a research pass whose JSON answer was cut fails at once, saying to raise `max_tokens` in config.yaml, rather than asking for the same answer twice more at the same size, a resumed one asks once for the whole answer, and a chat turn's stopped-early line names the ceiling. §107 (batch 288) gives each answer from OpenAlex its own rule in the scholarly lookup: a DOI it does not index is asked once and no longer switches the lookup off for the run, a rate limit waits its `Retry-After`, other failures back off, and a spent daily budget ends the lookups with a line saying when it resets; an `OPENALEX_API_KEY` raises that budget and is sent only to OpenAlex. §113 (batch 286) records the sources a research run could not read, asks you about them after Pass 1 and after Pass 3a, and redrafts or grounds again with files you put in the run's `supplied/` folder; `--unattended` turns every question off. Batch 287 adds `--scout`, which stops after Pass 1 on that list and is resumed for the rest, matches a supplied file to the address it stands for, fetches the retries side by side, and says a 404's address may be wrong. §110 (batch 285) writes every research run's draft with each claim's id and tier marked where it was made, and `report_style: draft-first` makes that the report. §102 (batch 284) reports a model call that never answers within minutes, not after an hour. The SDKs no longer retry inside the harness. Every provider, Google included, waits `model_call_read_timeout_s` for each byte. A stop is never retried past, and a chat turn waiting on the model says so in both shells. §108 is complete since batch 283, which keeps each research run's calls, tokens and time on its record. §56 lets a decision model approve a single contained shell command under the opt-in `classified` mode; §54 completes project file/folder mentions without loading contents; §58 supplies a short harness identity that follows the current model; §83's final live checks are confirmed, and the ChatGPT header distinguishes a selected provider from an active sign-in. `TECHNICAL_DEBT.md` items 14, 17, 18, 21, 102, 116, 118, 119, 120, 121, 123 and 124 are open, and so is the secrets half of item 97. The two checks recorded against §10 are answered from the providers' documentation in `ROADMAP_v3.md` §87: the default `temperature` on OpenAI and Google is 1.0, and OpenAI's reasoning models refuse one whenever reasoning effort is not `none`, which the guard now follows.
-
-**And both audits are closed.** Both roadmaps being built is not the same as the code
-being clean, and saying only the first would be the "built and runs are different claims"
-mistake this project keeps recording against itself, so the audits get their own line.
-**Audit Pass 1** (tracker `#15`) is **154 issues, all closed**: 130 findings (8 `S1`, plus 4
-filed as `S0` before the issue forms; 30 `S2`, 79 `S3` and 9 `S4`), 22 unit reviews, one
-enhancement and the tracker. **The review marathon** (`docs/REVIEW_MARATHON.md`) filed the
-findings it deferred as 59 more issues, `#203`–`#261` under tracker `#262`: 17 `S3` and
-42 `S4`, **all closed**. The last finding of either closed on 2026-11-04. Both were worked in
-numbered fix batches, each recorded in `DEVLOG.md` and `tests/BREAKING_CHANGES.md` with what
-was measured and what would break the fix.
-
-**#157 — `shell`'s unbounded auto-approval — is closed** by batch 8 and ROADMAP_v2 §28; the
-classifier is described under *Security model* above. If you have a fork or a local config,
-note that shell approval is governed solely by `shell_approval_mode` -- `tool_approvals`
-deliberately has no `shell` key, so an old file carrying one is refused at startup
-naming the key — see `tests/BREAKING_CHANGES.md` §24.
-
-Run the test suite with `pytest` — 13870 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Eight further tests are marked `integration` and excluded by default: three spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, and three run the installers' uv path against a real uv (`pytest -m integration`).
+Run the test suite with `pytest` — 17947 tests, fully offline, no API keys needed. Since batch 243 the suite holds itself to that: a test that asks DNS for a name, or writes into your home folder, fails by name, and every test process runs with HOME pointing at a throwaway folder of its own. The suite's own packages are `requirements-test.txt`, separate from `requirements.txt` since batch 136: they used to be in the shipped dependency list, so installing the harness also installed a test runner. It runs in parallel by default (`pytest-xdist`, 70% of your cores): **1:26 on a 16-core machine, against 9:06 single-process.** `pytest -n0` forces the old serial run, which is what you want under a debugger or when something is parsing the output. Seventeen further tests are marked `integration` and excluded by default. Six spawn a real stdio MCP server, one runs an external program through the host fallback shell, one builds the hosted bundle's Docker image, three run the installers' uv path against a real uv, three run the pinned Zotero server against a stand-in for Zotero. The last three run a plugin's tool, a plugin's MCP server and the marketplace's checks of a plugin in a real container (`pytest -m integration`).
 
 ## Documentation
 
@@ -1299,13 +1559,15 @@ For using it:
 
 - **[STUDIES.md](./docs/STUDIES.md)** — running a study: your own questions, each answered by the pipeline and by one agent on the same budget, graded blind.
 - **[ASKING.md](./docs/ASKING.md)** — how to ask it a research question: what it is good at, what a question that works well names, a worked example, and choosing a model, effort and context window.
+- **[ZOTERO.md](./docs/ZOTERO.md)** — reading the papers in your own Zotero library, in chat and in a research run.
 
 For working on the code:
 
 - **[AGENTS.md](./AGENTS.md)** — the agent-context file, and the place to start. `CLAUDE.md` and `QWEN.md` are pointers to it so a tool looking for a particular filename finds one without the guidance being duplicated.
 - **[ARCHITECTURE.md](./docs/ARCHITECTURE.md)** — file-by-file contracts, what belongs where, and the known gotchas. Read before changing anything non-trivial, especially around persistence (`database.py` / `storage.py` / `core/memory.py` are three distinct and easily confused responsibilities).
-- **[ROADMAP.md](./docs/ROADMAP.md)**, **[ROADMAP_v2.md](./docs/ROADMAP_v2.md)** and **[ROADMAP_v3.md](./docs/ROADMAP_v3.md)** — implementation specs plus the locked Design Decisions Record that most of the reasoning above traces back to. Section numbers run on across the three: v3 opens at §49.
-- **[DEVLOG.md](./docs/DEVLOG.md)** — what was followed, what was deviated from, and why.
+- **[PLUGINS.md](./docs/PLUGINS.md)** — using plugins, and the format and guide for writing one.
+- **[ROADMAP.md](./docs/ROADMAP.md)**, **[ROADMAP_v2.md](./docs/ROADMAP_v2.md)**, **[ROADMAP_v3.md](./docs/ROADMAP_v3.md)** and **[ROADMAP_v4.md](./docs/ROADMAP_v4.md)** — implementation specs plus the locked Design Decisions Record that most of the reasoning above traces back to. Section numbers run on across the four: v3 opens at §49 and v4 at §151.
+- **[docs/devlog/](./docs/devlog/)** — why each change was made and what was rejected, one file per pull request in the folder of whoever opened it. **[DEVLOG.md](./docs/DEVLOG.md)** is the same record up to pull request #394.
 
 ### Contributing and policies
 

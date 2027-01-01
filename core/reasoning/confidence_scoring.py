@@ -277,7 +277,13 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
                           else round(max(w["source_quality_floor"], quality), 4))
     grounding_weight = w["grounding_weights"].get(status, 0.0)
     grounding_component = grounding_weight * quality_multiplier
-    critic_component = 1.0 - claim.critic_severity
+    # The boundary refuses a severity outside 0 to 1 and asks again, so this
+    # is B9's last resort for one that got here by another path: the nearest
+    # end, or the harshest for a value that is no number at all, and the
+    # breakdown says what arrived.
+    reported = finite_number(claim.critic_severity)
+    severity = 1.0 if reported is None else min(1.0, max(0.0, reported))
+    critic_component = 1.0 - severity
     assumption_penalty = w["assumption_flag_penalty"] * len(claim.assumption_flags)
 
     # None when ensemble mode is off -- and (B7) also when ensemble mode is
@@ -295,10 +301,10 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
         # it fired, because a numerator above the denominator is itself
         # evidence that Pass 2 misread the candidate labelling, and
         # clamping silently would hide the evidence along with the bug.
-        reported = len(set(claim.asserted_by_candidates)) / ensemble_n
-        consistency_score = min(1.0, reported)
-        if reported > 1.0:
-            consistency_reported = round(reported, 4)
+        share = len(set(claim.asserted_by_candidates)) / ensemble_n
+        consistency_score = min(1.0, share)
+        if share > 1.0:
+            consistency_reported = round(share, 4)
 
     if claim_type != "factual":
         # Cap applies to the critic component BEFORE subtracting the
@@ -410,6 +416,9 @@ def score_claim(claim: Claim, ensemble_n: int = 0,
             breakdown["consistency_reported"] = consistency_reported
     if unrecognised_status is not None:
         breakdown["unrecognised_grounding_status"] = unrecognised_status
+    if severity != reported:
+        breakdown["out_of_range_critic_severity"] = (
+            "not a number" if reported is None else reported)
     if unrecognised_type is not None:
         breakdown["unrecognised_type"] = unrecognised_type
     if workspace_only:

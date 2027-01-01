@@ -14,6 +14,8 @@ tools use.
 from __future__ import annotations
 
 import logging
+import re
+from datetime import datetime
 from typing import Optional
 
 # TECHNICAL_DEBT 18, batch 116. This feed is attacker-influenced -- arXiv
@@ -29,7 +31,7 @@ from typing import Optional
 import defusedxml.ElementTree as ET
 import httpx
 from defusedxml import DefusedXmlException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from tools.builtin import _net_common, _pace
 from tools.builtin._net_common import MAX_URL_CHARS, ThirdPartyText, TTLCache
@@ -175,6 +177,14 @@ class ArxivSearchParams(BaseModel):
         "relevance",
         description="How to sort results: 'relevance', 'lastUpdatedDate', or 'submittedDate'",
     )
+    submitted_from: Optional[str] = Field(
+        None,
+        description="Optional earliest submission date (YYYY-MM-DD, GMT).",
+    )
+    submitted_to: Optional[str] = Field(
+        None,
+        description="Optional latest submission date (YYYY-MM-DD, GMT).",
+    )
 
     @field_validator("keywords")
     @classmethod
@@ -191,32 +201,45 @@ class ArxivSearchParams(BaseModel):
             raise ValueError(f"sort_by must be one of {_VALID_SORT_BY}")
         return value
 
+    @field_validator("submitted_from", "submitted_to")
+    @classmethod
+    def validate_date(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError("date must be in YYYY-MM-DD format")
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(f"invalid calendar date: {value}") from None
+        return value
+
+    @model_validator(mode="after")
+    def validate_date_order(self) -> ArxivSearchParams:
+        if (self.submitted_from is not None and self.submitted_to is not None
+                and self.submitted_from > self.submitted_to):
+            raise ValueError("submitted_from must not be after submitted_to")
+        return self
+
 
 TOOL_SCHEMA = {
     "name": "arxiv_search",
     "description": (
-        "Search arXiv for academic papers by keyword and optional subject "
-        "category. Returns titles, authors, abstracts, publish dates, and "
-        "PDF links -- use this to ground claims in published research."
+        "Search arXiv for academic papers by keyword, optional subject "
+        "category, and optional submission date range (submitted_from / "
+        "submitted_to in YYYY-MM-DD GMT). Returns titles, authors, "
+        "abstracts, publish dates, and PDF links -- use this to ground claims "
+        "in published research."
     ),
     "input_schema": ArxivSearchParams.model_json_schema(),
 }
 
 
-class ArxivSearchError(Exception):
-    """No longer raised by this module -- exhausted retries return an
-    error dict instead, so a transient network failure cannot fail a
-    ten-pass research run. Kept because it is part of this module's
-    public surface and something outside the repo may catch it."""
-
-
 class _FeedTooLarge(Exception):
     """The feed passed MAX_FEED_BYTES and was dropped UNREAD.
 
-    PRIVATE, and it never escapes `run()`. Deliberately not
-    `ArxivSearchError`: that one is documented above as part of this
-    module's public surface and as no longer raised, and quietly starting
-    to raise it again would make that docstring false.
+    PRIVATE, and it never escapes `run()`.
 
     A separate exception rather than a sentinel return because the two
     outcomes are not the same shape -- every other path returns a feed to
@@ -228,16 +251,24 @@ class _FeedTooLarge(Exception):
 
 # ---- Query construction -----------------------------------------------------
 
-def _build_search_query(keywords: str, category: Optional[str]) -> str:
+def _build_search_query(
+    keywords: str,
+    category: Optional[str],
+    submitted_from: Optional[str] = None,
+    submitted_to: Optional[str] = None,
+) -> str:
     """
     arXiv's query syntax uses field prefixes (ti:, abs:, au:, cat:, all:)
     combined with AND/OR/ANDNOT. `all:` searches title, abstract, and
     author. httpx handles URL-encoding the spaces/quotes once this string
     is passed as a params value, so no manual encoding is needed here.
     """
-    if category:
-        return f"cat:{category} AND all:{keywords}"
-    return f"all:{keywords}"
+    base = f"cat:{category} AND all:{keywords}" if category else f"all:{keywords}"
+    if submitted_from is None and submitted_to is None:
+        return base
+    start_bound = f"{submitted_from.replace('-', '')}0000" if submitted_from else "199101010000"
+    end_bound = f"{submitted_to.replace('-', '')}2359" if submitted_to else "299912312359"
+    return f"({base}) AND submittedDate:[{start_bound} TO {end_bound}]"
 
 
 # ---- Provider call ----------------------------------------------------------
@@ -548,7 +579,8 @@ def run(params: dict) -> dict:
     # between the two tools, arriving instead between two pages of one
     # query, and silent in exactly the same way.
     cache_key = (f"{parsed.keywords}|{parsed.category}|{parsed.max_results}"
-                 f"|{parsed.sort_by}|{parsed.start}")
+                 f"|{parsed.sort_by}|{parsed.start}"
+                 f"|{parsed.submitted_from}|{parsed.submitted_to}")
 
     cached = _cache.get(cache_key)
     total: Optional[int] = None
@@ -556,7 +588,12 @@ def run(params: dict) -> dict:
         logger.info("arxiv_search cache hit for %r", parsed.keywords)
         results, total = cached
     else:
-        search_query = _build_search_query(parsed.keywords, parsed.category)
+        search_query = _build_search_query(
+            parsed.keywords,
+            parsed.category,
+            parsed.submitted_from,
+            parsed.submitted_to,
+        )
         last_exc: Optional[Exception] = None
         results = []
         for attempt in range(MAX_RETRIES + 1):

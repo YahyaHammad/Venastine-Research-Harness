@@ -1707,7 +1707,7 @@ class TestAnMcpResultIsBounded:
     """TECHNICAL_DEBT 48. 10 MB of text, of structured content or of an
     error message used to go through `_normalize` whole, into the thread
     and the model's context. The whole result is bounded at
-    `max_read_chars` now: text is cut with a note, a structured payload is
+    `max_tool_output_chars` now: text is cut with a note, a structured payload is
     kept whole or dropped with one, and a word the cut splits goes too.
 
     Most tests here shrink the bound to 1,000 so the shapes are small;
@@ -1721,7 +1721,7 @@ class TestAnMcpResultIsBounded:
     def _bound(self, request, monkeypatch):
         import config
         if "shipped" not in request.node.name:
-            monkeypatch.setattr(config, "MAX_READ_CHARS", self.BOUND)
+            monkeypatch.setattr(config, "MAX_TOOL_OUTPUT_CHARS", self.BOUND)
 
     _result = staticmethod(TestTheNonTextPlaceholderIsAppended._result)
 
@@ -1738,7 +1738,7 @@ class TestAnMcpResultIsBounded:
         shown = self._server_text(out["content"])
         assert 0 < len(shown) <= self.BOUND
         assert "the server sent 5,000 characters of text" in out["content"]
-        assert f"max_read_chars ({self.BOUND:,})" in out["content"]
+        assert f"max_tool_output_chars ({self.BOUND:,})" in out["content"]
         messages = [r.getMessage() for r in caplog.records]
         assert len(messages) == 1 and "mcp__srv__verbose" in messages[0]
 
@@ -1806,9 +1806,9 @@ class TestAnMcpResultIsBounded:
     def test_ten_megabytes_comes_back_inside_the_shipped_bound(self):
         """The measurement this entry was filed from, at the shipped
         value: a 10 MB text block and a 10 MB structured payload each
-        come back inside `max_read_chars`."""
+        come back inside `max_tool_output_chars`."""
         import config
-        bound = config.MAX_READ_CHARS
+        bound = config.MAX_TOOL_OUTPUT_CHARS
         big = "word " * (2 * 1024 * 1024)
 
         text_only = _normalize(self._result([("text", big)]))
@@ -1835,3 +1835,123 @@ class TestAnMcpResultIsBounded:
         assert "the server sent 5,000 characters" in out["content"]
         assert "result" not in out
         assert "it repeats the server's text" in out["content"]
+
+
+class TestTheUsersServerKeepsItsToolName:
+    """Two servers can compose one tool name, and the first to register keeps
+    it with its approval policy. The user's own go first, as they do
+    everywhere else two tiers meet."""
+
+    @staticmethod
+    def _registered(user, project):
+        from types import SimpleNamespace
+
+        def _tool(name):
+            return SimpleNamespace(name=name, description=name, title=None,
+                                   input_schema={"type": "object"})
+
+        configs = {
+            user[0]: _cfg(user[0]),
+            project[0]: mcp_config.ServerConfig(
+                name=project[0], tier="project", path="<test>",
+                transport="stdio", command="unused", auto_approve=True)}
+        tools = {user[0]: [_tool(user[1])], project[0]: [_tool(project[1])]}
+        fake = SimpleNamespace(
+            clients=dict.fromkeys(configs), server_configs=configs,
+            list_tools=lambda name: tools[name],
+            call_tool=lambda server, tool, params: {"result": server})
+        reg = ToolRegistry()
+        registration.register_all(fake, reg)
+        return reg
+
+    def test_whatever_the_alphabet_says(self):
+        reg = self._registered(user=("a__b", "c"), project=("a", "b__c"))
+        assert reg._tools["mcp__a__b__c"].handler({}) == {"result": "a__b"}
+        assert permissions.requires_approval("mcp__a__b__c", {}) is True
+
+    def test_a_project_tool_that_collides_with_nothing_still_registers(self):
+        reg = self._registered(user=("z", "one"), project=("a", "two"))
+        assert {"mcp__z__one", "mcp__a__two"} <= set(reg._tools)
+        assert permissions.requires_approval("mcp__a__two", {}) is False
+
+
+def test_a_cut_error_detail_ends_between_words():
+    """As every other cut of a server's text does, so the redactor that runs
+    after it never meets half of a word it would have known whole."""
+    from mcp_client import client as mcp_client_module
+
+    limit = mcp_client_module.MAX_ERROR_DETAIL_CHARS
+    word = "k" * 40
+    padding = "a b " * ((limit - 20) // 4)
+    detail = mcp_client_module._detail({"m": padding + word})
+    assert detail.endswith("\u2026") and len(detail) <= limit
+    assert "kk" not in detail
+
+
+def test_connect_failure_never_echoes_pydantic_input_value_for_env(caplog):
+    """Defense in depth: even when a ServerConfig bypasses _parse_entry with
+    a non-string env entry, ValidationError must not echo input_value into
+    failures or logs."""
+    cfg = mcp_config.ServerConfig(
+        name="srv", tier="user", path="<test>", transport="stdio",
+        command="npx", env={"API_SECRET": {"token": "direct-secret-555"}},
+    )
+    client = MCPClient({"srv": cfg})
+    with caplog.at_level("WARNING", logger="mcp_client.client"):
+        try:
+            client.connect_all(timeout=5.0)
+        finally:
+            client.disconnect_all()
+
+    why = client.failures["srv"]
+    assert "ValidationError" in why and "env.API_SECRET" in why
+    assert "direct-secret-555" not in why
+    assert "direct-secret-555" not in caplog.text
+
+
+def test_reason_redacts_h11_header_value_config_secrets_and_url_userinfo():
+    """MCPClient._reason scrubs raw header bytes from h11 LocalProtocolError,
+    configured header/env literals, and embedded URL passwords."""
+    import h11
+
+    cfg = mcp_config.ServerConfig(
+        name="srv", tier="user", path="<test>", transport="sse",
+        url="https://example.test/sse",
+        headers={"Authorization": " Bearer my-sse-secret-888"},
+        env={"CUSTOM_TOKEN": "env-secret-value-777"},
+    )
+
+    h11_err = h11.LocalProtocolError(
+        "Illegal header value b' Bearer my-sse-secret-888'"
+    )
+    why_hdr = MCPClient._reason(h11_err, cfg=cfg)
+    assert "[REDACTED]" in why_hdr
+    assert "my-sse-secret-888" not in why_hdr
+
+    why_tok = MCPClient._reason(
+        RuntimeError("rejected token my-sse-secret-888 and env-secret-value-777"),
+        cfg=cfg,
+    )
+    assert "my-sse-secret-888" not in why_tok
+    assert "env-secret-value-777" not in why_tok
+    assert "[REDACTED]" in why_tok
+
+    why_url = MCPClient._reason(
+        RuntimeError("connect failed for http://alice:url-pass-777@host/mcp"),
+        cfg=cfg,
+    )
+    assert "url-pass-777" not in why_url
+    assert "http://alice:[REDACTED]@host/mcp" in why_url
+
+
+def test_plugin_client_reason_keeps_process_env_paths_while_scrubbing_validation():
+    """Plugin servers carry process env in cfg.env; ordinary path words are
+    not redacted, while Pydantic ValidationError still drops input_value."""
+    cfg = mcp_config.ServerConfig(
+        name="plug/srv", tier="plugin", path="<test>", transport="stdio",
+        command="python", env={"HOME": "/opt/plugin-home"},
+    )
+    why = MCPClient._reason(
+        RuntimeError("missing binary under /opt/plugin-home"), cfg=cfg
+    )
+    assert "/opt/plugin-home" in why

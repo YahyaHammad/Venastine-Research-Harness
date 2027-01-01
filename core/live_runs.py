@@ -72,7 +72,7 @@ ENDED = "ended"
 
 
 def duration(seconds) -> str:
-    """A whole-second duration in few columns: `45s`, `6m40s`, `1h02m`.
+    """A whole-second duration in few columns: `45s`, `6m40s`, `1h02m`, `2d04h`.
 
     WHOLE SECONDS, unlike the completion line's `took 12.3s`: these figures
     are redrawn every tick in the sidebar and printed by the CLI as it
@@ -85,7 +85,10 @@ def duration(seconds) -> str:
     if minutes < 60:
         return f"{minutes}m{secs:02d}s"
     hours, minutes = divmod(minutes, 60)
-    return f"{hours}h{minutes:02d}m"
+    if hours < 24:
+        return f"{hours}h{minutes:02d}m"
+    days, hours = divmod(hours, 24)
+    return f"{days}d{hours:02d}h"
 
 
 #: A stream silent this long is said to be, on a chat turn's border
@@ -393,12 +396,7 @@ class Registry:
                 run.tools = tuple(str(name) for name in names if name)
 
     def tools_done(self, key: str) -> None:
-        with self._lock:
-            run = self._live.get(key)
-            if run is not None:
-                run.phase, run.since, run.last_byte = (
-                    WAITING, self._clock(), None)
-                run.tools = ()
+        self.call_started(key)
 
     @contextmanager
     def watching(self, memory, exclude=(), phase_only=()):

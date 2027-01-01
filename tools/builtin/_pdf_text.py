@@ -10,7 +10,7 @@ Llama 2 report -- each checked for whole running sentences:
 
   * pypdf 6.21.4: every probe sentence intact on Attention and BERT; 0.8%
     of words run together on Llama 2; 1.2 s, 0.5 s and 4.2 s. 4.1 MB, no
-    dependencies.
+    dependencies. (7.4.2, the pin since batch 360, runs fewer together.)
   * markitdown 0.1.9 [pdf]: words run together on every paper (22% on
     Llama 2), and BERT's two columns came out as a Markdown table of word
     fragments. 188 MB of dependencies, onnxruntime and numpy among them.

@@ -526,6 +526,11 @@ def _sections(ledger):
     return {source: dict(blocks) for source, blocks in sections.items()}
 
 
+def _calls(ledger):
+    sections, _runs = ledger.snapshot()
+    return sum(t.calls for blocks in sections.values() for _pair, t in blocks)
+
+
 class TestTheLoopRecordsEveryCall:
     """§97 UF9. `_run` records each call ONCE, into the ledger the shell
     is counting, under its (provider, model), with the coerced counts left
@@ -744,7 +749,7 @@ class TestUsageInEachShell:
         session.thread_id = second        # /resume, /threads
         with session.counting():
             usage_view.record("ANTHROPIC", "m", {"input_tokens": 5})
-        assert session.usage.calls == 1
+        assert _calls(session.usage) == 1
         assert session.usage_thread == second
 
     def test_a_line_on_no_thread_adopts_the_thread_it_creates(self):
@@ -759,7 +764,7 @@ class TestUsageInEachShell:
         assert session.usage_thread == created
         with session.counting():
             usage_view.record("ANTHROPIC", "m", {"input_tokens": 1})
-        assert session.usage.calls == 2
+        assert _calls(session.usage) == 2
 
     def test_a_line_that_raises_keeps_what_it_counted(self):
         """§97's gap register said a CLI turn that raises was missing from
@@ -773,7 +778,7 @@ class TestUsageInEachShell:
             raise RuntimeError("the turn failed")
         with session.counting():
             pass
-        assert session.usage.calls == 1
+        assert _calls(session.usage) == 1
 
     def test_the_cli_command_prints_the_shared_report(self, capsys):
         from cli_commands import ChatSession, _cmd_usage
@@ -921,7 +926,7 @@ class TestUsageInEachShell:
             app.run_worker(work, thread=True, exit_on_error=False,
                            name="probe")
             assert await settle(pilot, done.is_set)
-            assert ledger.calls == 1 and app._usage is ledger
+            assert _calls(ledger) == 1 and app._usage is ledger
 
     @pytest.mark.asyncio
     async def test_a_new_thread_starts_a_new_ledger_and_late_calls_keep_theirs(
@@ -951,7 +956,7 @@ class TestUsageInEachShell:
             assert app._usage is not before
             release.set()
             assert await settle(pilot, done.is_set)
-            assert before.calls == 1 and app._usage.calls == 0
+            assert _calls(before) == 1 and _calls(app._usage) == 0
 
     @pytest.mark.asyncio
     async def test_a_memory_rebuilt_for_the_same_thread_keeps_its_ledger(

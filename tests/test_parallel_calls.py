@@ -875,7 +875,7 @@ class TestTheGrantBudgetHolds:
             f"{sum(taken)} calls were authorized against a ceiling of "
             f"{limit}; the budget overshot")
         assert budget.used == limit
-        assert budget.exhausted is True
+        assert budget.take() is False
 
     def test_the_decision_and_the_increment_are_both_guarded(self):
         """Structurally. Guarding only the increment keeps the overshoot,

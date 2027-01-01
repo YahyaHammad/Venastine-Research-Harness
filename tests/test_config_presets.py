@@ -57,17 +57,24 @@ def _shipped() -> dict:
 #: real binding below, so a wrong entry fails rather than vouching for itself.
 _POSTURE_KEYS = {
     "shell_approval_mode": "shell_approval_mode",
-    "allow_insecure_fallback": "allow_insecure_sandbox_fallback",
-    "auto_approve_fallback": "auto_approve_sandbox_fallback",
-    "allow_wsl_backend": "allow_wsl_backend",
-    "allow_ssh_backend": "allow_ssh_backend",
+    "allow_insecure_fallback": "host_fallback",
+    "host_inherit_environment": "host_inherit_environment",
+    "host_no_limits": "host_no_limits",
     "allow_git_writes": "allow_git_writes",
     "redact_tool_outputs": "redact_tool_outputs",
+    "sandbox_pass_proxy": "sandbox_pass_proxy",
     # ROADMAP_v3 §142 (LE5).
     "file_link_escape": "file_link_escape",
     "file_outside_warning": "file_outside_warning",
     # ROADMAP_v3 §143 (HK2).
     "file_hook_write": "file_hook_write",
+}
+#: ROADMAP_v4 §177 (CV5). Two fields for one key: its word is `disabled` for
+#: neither, `ask` for the first and `allowed` for both.
+_WORD_KEYS = {
+    "host_commands": ("allow_host_backend", "auto_approve_host_commands"),
+    "wsl_commands": ("allow_wsl_backend", "auto_approve_wsl_commands"),
+    "ssh_commands": ("allow_ssh_backend",),
 }
 _HARDENING_KEYS = {
     "no_new_privileges": "sandbox_no_new_privileges",
@@ -77,9 +84,9 @@ _HARDENING_KEYS = {
     "drop_mknod_setfcap": "sandbox_drop_mknod_setfcap",
 }
 _DISK_KEYS = {
-    "min_free_mb": "sandbox_min_free_disk_mb",
-    "max_growth_mb": "sandbox_max_disk_growth_mb",
-    "max_file_mb": "sandbox_max_file_mb",
+    "min_free_mb": "shell_min_free_disk_mb",
+    "max_growth_mb": "shell_max_disk_growth_mb",
+    "max_file_mb": "shell_max_file_mb",
 }
 #: Posture fields no preset sets, and why. `redact_off_env` is the
 #: environment's, not a key; the classifier is `OUTSIDE_PRESETS`' first row.
@@ -161,6 +168,8 @@ class TestEveryKnobIsPlaced:
     def test_every_posture_field_maps_to_a_preset_key(self):
         fields = {f.name for f in dataclasses.fields(posture.Posture)}
         assert fields == (set(_POSTURE_KEYS) | _POSTURE_OUTSIDE
+                          | {field for pair in _WORD_KEYS.values()
+                             for field in pair}
                           | {"container_hardening", "disk_bounds"}), (
             "the posture has a field this test does not place: map it to "
             "the config.yaml key it is bound from, and make that key a "
@@ -170,7 +179,7 @@ class TestEveryKnobIsPlaced:
         assert {f.name for f in dataclasses.fields(
             posture.DiskBounds)} == set(_DISK_KEYS)
         mapped = (set(_POSTURE_KEYS.values()) | set(_HARDENING_KEYS.values())
-                  | set(_DISK_KEYS.values()))
+                  | set(_DISK_KEYS.values()) | set(_WORD_KEYS))
         assert mapped == set(config_schema.PRESET_SCALARS)
 
     def test_the_map_above_is_the_binding_posture_really_makes(
@@ -179,11 +188,11 @@ class TestEveryKnobIsPlaced:
         key moved on `config` moves exactly the field it names."""
         default = config_schema.PRESETS["default"]
         for field, key in _HARDENING_KEYS.items():
-            monkeypatch.setattr(config, key.upper(), not default[key])
+            monkeypatch.setattr(config, config_schema.constant_name(key), not default[key])
             assert getattr(posture.hardening_from_config(), field) is \
                 (not default[key]), key
         for field, key in _DISK_KEYS.items():
-            monkeypatch.setattr(config, key.upper(), 777)
+            monkeypatch.setattr(config, config_schema.constant_name(key), 777)
             assert getattr(posture.disk_bounds_from_config(), field) == 777
         for field, key in _POSTURE_KEYS.items():
             if key == "shell_approval_mode":
@@ -194,15 +203,21 @@ class TestEveryKnobIsPlaced:
                              if other != default[key])
             else:
                 value = not default[key]
-            monkeypatch.setattr(config, key.upper(), value)
+            monkeypatch.setattr(config, config_schema.constant_name(key), value)
             assert posture.config_fields()[field] == value, key
+        for key, fields in _WORD_KEYS.items():
+            for field, constant in zip(fields,
+                                       config_schema.constant_names(key)):
+                assert posture.config_fields()[field] is False
+                monkeypatch.setattr(config, constant, True)
+                assert posture.config_fields()[field] is True, key
 
     def test_every_tool_that_ships_off_is_a_preset_leaf(self):
         """A tool that ships off reads, writes or runs something here; the
         presets decide each of them, so a new one has to be placed."""
-        shipped = _shipped()["tool_permissions"]
-        off = {f"tool_permissions.{tool}" for tool, on in shipped.items()
-               if not on}
+        shipped = _shipped()["tools"]
+        off = {f"tools.{tool}" for tool, word in shipped.items()
+               if word == "disabled"}
         assert off <= set(config_schema.PRESET_TOOL_LEAVES), sorted(
             off - set(config_schema.PRESET_TOOL_LEAVES))
 
@@ -255,10 +270,8 @@ class TestEveryKnobIsPlaced:
             "sandbox_drop_capabilities": True,
             "sandbox_run_as_user": True,
             "sandbox_read_only_root": True,
-            "sandbox_max_disk_growth_mb": 4096,
-            "sandbox_max_file_mb": 1024,
-            "tool_approvals.write": True,
-            "tool_approvals.edit": True,
+            "shell_max_disk_growth_mb": 4096,
+            "shell_max_file_mb": 1024,
             # ROADMAP_v3 §142 (LE5), the owner's choice.
             "file_link_escape": "refuse",
             "file_outside_warning": True,
@@ -281,10 +294,11 @@ class TestEveryKnobIsPlaced:
         """CP6, the one thing the request named, and the backends that are
         not sandboxes at all."""
         permissive = config_schema.PRESETS["permissive"]
-        for key in ("allow_insecure_sandbox_fallback",
-                    "auto_approve_sandbox_fallback",
-                    "allow_wsl_backend", "allow_ssh_backend"):
+        for key in ("host_fallback", "host_inherit_environment",
+                    "host_no_limits"):
             assert permissive[key] is False, key
+        for key in _WORD_KEYS:
+            assert permissive[key] == "disabled", key
         assert permissive["redact_tool_outputs"] is True
         default = config_schema.PRESETS["default"]
         for name in config_schema.PRESET_LEAVES:
@@ -298,7 +312,7 @@ class TestEveryKnobIsPlaced:
         assert moved == {
             "shell_approval_mode": "contained",
             "allow_git_writes": True,
-            **{f"tool_permissions.{tool}": True for tool in (
+            **{f"tools.{tool}": "allowed" for tool in (
                 "read", "view_image", "write", "edit", "shell",
                 "shell_background", "shell_monitor", "shell_interactive",
                 "shell_input")},
@@ -330,9 +344,7 @@ class TestTheGuardBites:
 def _document(base: str, **changes) -> dict:
     """A raw document holding `base`'s values, with dotted `changes`."""
     document = _shipped()
-    document = {**document,
-                "tool_permissions": dict(document["tool_permissions"]),
-                "tool_approvals": dict(document["tool_approvals"])}
+    document = {**document, "tools": dict(document["tools"])}
     values = {**config_schema.PRESETS[base],
               **{name.replace("__", "."): value
                  for name, value in changes.items()}}
@@ -356,19 +368,20 @@ class TestTheStateIsWorkedOutFromTheValues:
 
     def test_one_edit_makes_it_custom_from_its_base(self):
         state = config_schema.preset_state(
-            _document("hardened", tool_permissions__shell=True))
+            _document("hardened", tools__shell="allowed"))
         assert state.name == config_schema.CUSTOM
-        assert state.differs == ("tool_permissions.shell",)
+        assert state.differs == ("tools.shell",)
         assert state.describe() == (
-            "custom (from hardened: 1 key differs -- tool_permissions.shell)")
+            "custom (from hardened: 1 key differs -- tools.shell)")
 
     def test_a_long_list_is_cut(self):
         state = config_schema.preset_state(_document(
             "default", **{name.replace(".", "__"): value for name, value in
                           config_schema.PRESETS["hardened"].items()}))
-        # 11 since batch 331: `file_hook_write` (ROADMAP_v3 §143, HK2).
-        assert len(state.differs) == 11
-        assert state.describe().endswith(", and 7 more)")
+        # 9 since ROADMAP_v4 §177: a tool's word holds no answer for a tool
+        # that is off, so write and edit are not in it.
+        assert len(state.differs) == 9
+        assert state.describe().endswith(", and 5 more)")
 
     def test_the_validated_config_answers_as_the_document_does(self):
         cfg = config_schema.validate(_document(
@@ -458,14 +471,14 @@ class TestApplyingAPresetWritesEveryKey:
         path = _copy_config(tmp_path, monkeypatch)
         proposal = config_edit.propose("preset", "hardened")
         text = path.read_text(encoding="utf-8")
-        assert text.count("\nmax_tokens: 32000\n") == 1
-        path.write_text(text.replace("\nmax_tokens: 32000\n",
-                                     "\nmax_tokens: 31000\n"),
+        assert text.count("\nmax_output_tokens: 32000\n") == 1
+        path.write_text(text.replace("\nmax_output_tokens: 32000\n",
+                                     "\nmax_output_tokens: 31000\n"),
                         encoding="utf-8")
         written = config_edit.commit(proposal)
         assert written is not proposal
         result = config_schema.load(path=str(path))
-        assert result.max_tokens == 31000
+        assert result.max_output_tokens == 31000
         assert config_schema.preset_state(result).name == "hardened"
 
 
@@ -476,10 +489,10 @@ class TestConfigSaysWhatThePresetSays:
             self, tmp_path, monkeypatch):
         _copy_config(tmp_path, monkeypatch)
         config_edit.commit(config_edit.propose("preset", "hardened"))
-        config_edit.commit(config_edit.propose("tool_permissions.read", True))
+        config_edit.commit(config_edit.propose("tools.read", "ask"))
         lines = config_edit.explain("preset")
         assert ("This config is custom (from hardened: 1 key differs -- "
-                "tool_permissions.read).") in lines
+                "tools.read).") in lines
         assert any(line.startswith("  hardened: shell_approval_mode always")
                    for line in lines)
         assert "  default: the values config.yaml ships with" in lines
@@ -501,7 +514,7 @@ class TestConfigSaysWhatThePresetSays:
             self, tmp_path, monkeypatch):
         _copy_config(tmp_path, monkeypatch)
         assert not any("reset" in line.lower() or "Preset:" in line
-                       for line in config_edit.explain("max_tokens"))
+                       for line in config_edit.explain("max_output_tokens"))
 
 
 # ---------------------------------------------------------------------------
@@ -511,8 +524,7 @@ class TestConfigSaysWhatThePresetSays:
 def _without(document: dict, name: str) -> dict:
     """`document` as an older release shipped it, before `name` existed."""
     table, leaf = name.split(".", 1) if "." in name else (None, name)
-    copy = {**document, "tool_permissions": dict(document["tool_permissions"]),
-            "tool_approvals": dict(document["tool_approvals"])}
+    copy = {**document, "tools": dict(document["tools"])}
     if table:
         del copy[table][leaf]
     else:
@@ -524,13 +536,13 @@ class TestAnUpdateCarriesThePreset:
 
     def test_a_key_the_release_adds_takes_the_base_preset_s_value(self):
         theirs = _shipped()
-        was = _without(_without(theirs, "tool_approvals.edit"),
-                       "sandbox_max_file_mb")
+        was = _without(_without(theirs, "file_hook_write"),
+                       "shell_max_file_mb")
         base, filled = config_update.preset_fill(
             {"preset": "hardened"}, was, theirs)
         assert base == "hardened"
-        assert filled == {"tool_approvals.edit": True,
-                          "sandbox_max_file_mb": 1024}
+        assert filled == {"file_hook_write": "refuse",
+                          "shell_max_file_mb": 1024}
 
     @pytest.mark.parametrize("mine", [{"preset": "default"}, {},
                                       {"preset": "nonsense"}])
@@ -538,7 +550,7 @@ class TestAnUpdateCarriesThePreset:
             self, mine):
         theirs = _shipped()
         assert config_update.preset_fill(
-            mine, _without(theirs, "tool_approvals.edit"), theirs) == ("", {})
+            mine, _without(theirs, "tools.edit"), theirs) == ("", {})
 
     def test_the_adoption_fallback_fills_nothing(self):
         assert config_update.preset_fill(
@@ -547,14 +559,14 @@ class TestAnUpdateCarriesThePreset:
     def test_the_report_names_them_apart_from_the_user_s_own(self):
         report = config_update.Report(
             action="updated", detail="0.3.42 -> 0.3.43",
-            preset_filled=[("sandbox_max_file_mb", 1024)],
-            preset_base="hardened", added=["sandbox_max_file_mb"])
+            preset_filled=[("shell_max_file_mb", 1024)],
+            preset_base="hardened", added=["shell_max_file_mb"])
         assert not report.quiet
         lines = report.lines()
         assert ("  preset  : 1 new setting(s) set as the hardened preset "
                 "sets them") in lines
-        assert "    sandbox_max_file_mb = 1024   [AUTHORITY]" in lines
-        assert any(line.endswith("unless the preset set them")
+        assert "    shell_max_file_mb = 1024   [AUTHORITY]" in lines
+        assert any("unless the preset set them: shell_max_file_mb" in line
                    for line in lines)
 
 
@@ -590,10 +602,10 @@ class TestWhatALaunchSays:
 
     def test_custom_names_its_base_its_keys_and_the_way_back(self):
         line = presets.launch_line(config_schema.PresetState(
-            base="hardened", differs=("tool_permissions.shell",)))
+            base="hardened", differs=("tools.shell",)))
         assert line == (
             "[preset] custom (from hardened: 1 key differs -- "
-            "tool_permissions.shell). config.yaml is run as it stands; "
+            "tools.shell). config.yaml is run as it stands; "
             "--preset hardened puts every one of those keys back.")
 
     def test_the_shipped_config_launches_as_default(self):
@@ -688,14 +700,35 @@ class TestAFailedCommandNamesTheProtection:
             assert presets.failure_hints("Operation not permitted",
                                          "container")
 
-    def test_the_file_cap_reaches_the_host_fallback_and_says_its_size(self):
+    def test_the_file_cap_reaches_the_host_fallback_and_says_its_size(self, monkeypatch):
+        monkeypatch.setattr("security.sandbox.platform.system", lambda: "Linux")
         with posture.override_for_tests(
                 disk_bounds=posture.DiskBounds(max_file_mb=1024)):
             (hint,) = presets.failure_hints("File size limit exceeded",
                                             "host")
-        assert "sandbox_max_file_mb is 1,024" in hint
+        assert "shell_max_file_mb is 1,024" in hint
         assert "no file a command writes may grow past 1,024 MB" in hint
-        assert "set sandbox_max_file_mb: 0 in config.yaml" in hint
+        assert "set shell_max_file_mb: 0 in config.yaml" in hint
+
+    def test_windows_host_never_claims_a_unix_file_cap(self, monkeypatch):
+        monkeypatch.setattr("security.sandbox.platform.system", lambda: "Windows")
+        with posture.override_for_tests(
+                disk_bounds=posture.DiskBounds(max_file_mb=1024)):
+            assert not presets.failure_hints("File size limit exceeded", "host")
+            assert presets.failure_hints("File size limit exceeded", "container")
+
+    def test_the_file_cap_is_not_blamed_on_unisolated_host_fallback(self):
+        with posture.override_for_tests(
+                allow_host_backend=True, allow_insecure_fallback=True,
+                host_inherit_environment=True, host_no_limits=True,
+                disk_bounds=posture.DiskBounds(
+                    max_file_mb=1024, max_growth_mb=4096)):
+            assert presets.failure_hints("File size limit exceeded",
+                                         "host") == []
+            assert presets.failure_hints("File size limit exceeded",
+                                         "container")
+            assert presets.failure_hints(
+                "shell_max_disk_growth_mb", "host")
 
     def test_a_value_set_by_hand_names_no_preset(self, monkeypatch):
         monkeypatch.setattr(presets, "state", lambda: config_schema.PresetState(
@@ -742,9 +775,9 @@ class TestAFailedCommandNamesTheProtection:
             command="curl -O big.iso", shape=KILLED, kill_reason=KILL_DISK,
             kill_detail="it used 4.1 GB of the disk holding the workspace "
                         "since it started, more than "
-                        "sandbox_max_disk_growth_mb (4,096 MB)",
+                        "shell_max_disk_growth_mb (4,096 MB)",
             ran_on="container", output_tail="")
         with posture.override_for_tests(
                 disk_bounds=posture.DiskBounds(max_growth_mb=4096)):
             text, _ = sw.build_wake([event])
-        assert "set sandbox_max_disk_growth_mb: 0 in config.yaml" in text
+        assert "set shell_max_disk_growth_mb: 0 in config.yaml" in text

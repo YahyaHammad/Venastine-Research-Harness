@@ -82,7 +82,10 @@ def _config(home, text: str, name: str = "config"):
 def _resolve(home, name: str, text: str = None) -> ssh_targets.Alias:
     if text is not None:
         _config(home, text)
-    return ssh_targets.resolve_alias(name)
+    path = ssh_targets.ssh_config_path()
+    reader = ssh_targets._ConfigReader(name, os.path.dirname(path), {})
+    reader.read(path)
+    return ssh_targets._alias(reader, name)
 
 
 # ===========================================================================

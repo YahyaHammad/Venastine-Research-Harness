@@ -12,7 +12,7 @@ Respond with ONLY this JSON structure:
 ```json
 {
   "grounding": [
-    {"claim_id": "c001", "sources": [{"url": "...", "quote": "...", "similarity_score": 0.0, "authority_adjustment": 0.0, "authority_reason": "..."}], "status": "grounded"}
+    {"claim_id": "c001", "sources": [{"url": "...", "quote": "...", "support": "supports", "similarity_score": 0.0, "authority_adjustment": 0.0, "authority_reason": "..."}], "status": "grounded"}
   ],
   "critic": [
     {"claim_id": "c001", "fallacies": ["..."], "contradictions": ["..."], "severity": 0.0}

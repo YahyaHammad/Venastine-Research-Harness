@@ -73,8 +73,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # first release to allow pillow 13, which fixes the advisories 12.3.0 had.
 # Re-measured with uv 0.13.4 on 2026-11-15: `gr.Server` is unchanged, that
 # line resolves with 6.32.0 in it (pillow 13.0.0), and pip-audit finds
-# nothing in what it resolves.
-GRADIO_VERSION = "6.32.0"
+# nothing in what it resolves. 6.33.1, 2026-12-24: the first release on
+# meteorjson, Trail of Bits' maintained fork of orjson, because the deploy's
+# audit refuses orjson 3.13.0 and no fixed release of it exists. The fork is
+# kept until 2027-05-31, so look at what Gradio uses by then. Re-measured the
+# same day: that line still resolves, nothing else in either set moves, and
+# the bridge answers every path and opens a session as it did on 6.32.0.
+GRADIO_VERSION = "6.33.1"
 # ModelScope's image is ours, and app.py imports `spaces`; off ZeroGPU it is
 # a no-op. The version a Hugging Face ZeroGPU build installed on 2026-10-20.
 SPACES_VERSION = "0.51.3"

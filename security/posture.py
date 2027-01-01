@@ -100,6 +100,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import config
+from security import hosted
 
 # ---------------------------------------------------------------------------
 # ---- The posture ----------------------------------------------------------
@@ -272,7 +273,7 @@ class Posture:
     # Together these two are unbounded code on the host; SECURITY.md
     # records that it is not defended against because it cannot be.
     allow_insecure_fallback: bool
-    auto_approve_fallback: bool
+    auto_approve_host_commands: bool
     # ROADMAP_v3 §49 slice 3 (SS35). Whether a command may run in WSL at
     # all. Frozen here rather than read live for the reason the whole
     # module exists, and the reason it belongs here rather than beside
@@ -320,18 +321,52 @@ class Posture:
     # ROADMAP_v3 §140 (CD6). How much disk a command may use. Defaulted for
     # the same reason as the line above.
     disk_bounds: DiskBounds = DiskBounds()
+    # Whether a networked command in a Podman container gets this computer's
+    # proxy settings. Frozen with the rest, because it decides what a command
+    # can read; `sandbox._proxy_flags` is what reads it. Defaulted to the
+    # shipped value for the classifier's reason.
+    sandbox_pass_proxy: bool = False
     # ROADMAP_v3 §142 (LE2). "ask" or "refuse": what read, view_image, write
     # and edit do with a path that is inside the workspace as written and
     # outside it once its links are followed. Defaulted to the shipped value
     # for the classifier's reason; `_from_config` always supplies it.
-    file_link_escape: str = "ask"
+    file_link_escape: str = LINK_ESCAPE_ASK
     # ROADMAP_v3 §142 (LE4). Whether every file prompt about a path outside
     # the workspace carries the warning, link or not.
     file_outside_warning: bool = False
     # ROADMAP_v3 §143 (HK2). "ask" or "refuse": what write and edit do with
     # a file git runs on this machine (security/git_hooks.py). Defaulted to
     # the shipped value for the classifier's reason.
-    file_hook_write: str = "ask"
+    file_hook_write: str = HOOK_WRITE_ASK
+    allow_host_backend: bool = False
+    auto_approve_wsl_commands: bool = False
+    host_inherit_environment: bool = False
+    host_no_limits: bool = False
+
+    @property
+    def host_selectable(self) -> bool:
+        """Hosted mode can only narrow the bounds written by the bridge."""
+        return self.allow_host_backend and not hosted.is_hosted()
+
+    @property
+    def host_fallback_active(self) -> bool:
+        return (self.allow_host_backend and self.allow_insecure_fallback
+                and not hosted.is_shared())
+
+    @property
+    def host_active(self) -> bool:
+        """Whether any command can run on this machine's own shell."""
+        return self.host_selectable or self.host_fallback_active
+
+    @property
+    def host_environment_active(self) -> bool:
+        """ROADMAP_v4 §177 (CV6). Whether one gets your environment."""
+        return self.host_inherit_environment and self.host_active
+
+    @property
+    def host_no_limits_active(self) -> bool:
+        """CV6. Whether one runs without the Unix resource limits."""
+        return self.host_no_limits and self.host_active
 
     def unsafe_reasons(self) -> list[tuple[str, str]]:
         """Every active posture that weakens the shipped defaults, as
@@ -360,8 +395,8 @@ class Posture:
             reasons.append((
                 "shell: never ask",
                 "shell_approval_mode is 'never' -- no shell command is "
-                "ever asked about, including one that reads outside the "
-                "workspace on the host"))
+                "ever asked about, host execution requires "
+                "host_commands to be allowed"))
         elif self.shell_approval_mode == "contained":
             # §48 (CE4). Not a network or host-read weakening -- both still
             # ask -- but anything the container confines runs unasked,
@@ -372,8 +407,8 @@ class Posture:
                 "shell: contained",
                 "shell_approval_mode is 'contained' -- a command that runs "
                 "in the container without network runs without asking, "
-                "including code the agent wrote itself; host reads and "
-                "network commands still ask"))
+                "including code the agent wrote itself; network commands in "
+                "the container still ask"))
         elif self.shell_approval_mode == "classified":
             # ROADMAP_v3 §56 (JV11, JV12). The first layer in the harness
             # that WIDENS rather than tightens, by design -- so it is on the
@@ -388,61 +423,61 @@ class Posture:
                 "shell_approval_mode is 'classified' -- a decision model "
                 f"({who}) decides whether a single command that runs in the "
                 "container, and that tiered would ask about, runs without "
-                "asking; compound commands, host reads, the host fallback, "
-                "WSL and SSH still ask"))
-        # §48 (CE6). Under "always" the pair is NOT "no ask": the mode check
-        # returns before the fallback opt-in is ever read, so every command
-        # asks, the host fallback included. Measured, and the badge said
-        # otherwise -- so under "always" the pair reports as the fallback
-        # alone, which is what it actually is.
-        if (self.allow_insecure_fallback and self.auto_approve_fallback
-                and self.shell_approval_mode != "always"):
+                "asking; the classifier never decides compound commands, host, "
+                "WSL or SSH approvals"))
+        if self.host_selectable or self.host_fallback_active:
+            direct = ("The agent can select your native shell even with a "
+                      "container available. " if self.host_selectable else "")
+            fallback = ("With no runtime, commands omitting the backend can "
+                        "run on the host. " if self.host_fallback_active else "")
+            if self.auto_approve_host_commands:
+                label = "host shell, no ask"
+                consent = ("Ordinary commands run without asking, even under "
+                           "always.")
+            elif self.shell_approval_mode == "never":
+                label = "host: blocked"
+                consent = ("Host commands are blocked because mode 'never' "
+                           "cannot request approval.")
+            else:
+                label = "host backend" if self.host_selectable else "host shell fallback"
+                consent = "Each host command requires approval."
+            reasons.append((label, f"host_commands is {'allowed' if self.auto_approve_host_commands else 'ask'}. "
+                            + direct + fallback
+                            + "Host code runs as you with no filesystem or "
+                            "network isolation. " + consent))
+        elif self.allow_insecure_fallback and not self.allow_host_backend:
             reasons.append((
-                "host shell, no ask",
-                "allow_insecure_sandbox_fallback and "
-                "auto_approve_sandbox_fallback are both on -- unprompted "
-                "arbitrary code on the host, with your own file access, "
-                "including writes into this harness's own source"))
-        elif self.allow_insecure_fallback:
+                "fallback inactive",
+                "host_fallback needs explicit host consent. "
+                "Host commands run as you with full file and network access. "
+                "Review host_commands before opting in."))
+        if self.host_environment_active:
             reasons.append((
-                "host shell fallback",
-                "allow_insecure_sandbox_fallback is on -- if no container "
-                "runtime (Docker or Podman) can run the sandbox, commands "
-                "run on the host with no filesystem or network isolation"))
-        # ROADMAP_v3 §49 slice 3 (SS41). Reported when it is ENABLED rather
-        # than when it is used: the badge describes what this process may
-        # do, and a user reading it after a WSL command has already run has
-        # read it too late. It is its own pair rather than folded into the
-        # fallback's, because the two are different weakenings -- the
-        # fallback is the host when there is no container, and this is a
-        # Linux userland the agent can ask for while one is running.
+                "host: your env",
+                "host_inherit_environment is on. Host commands inherit your "
+                "environment and PATH, including possible credentials."))
+        if self.host_no_limits_active:
+            reasons.append((
+                "host: no limits",
+                "host_no_limits is on. Host commands run without Unix CPU, "
+                "memory or file-size limits."))
         if self.allow_wsl_backend:
-            # ROADMAP_v3 §49 slice 5b (SS65). The last clause used to read
-            # "Only a read-only command inside the workspace runs there
-            # without asking" unconditionally, and that is FALSE when the
-            # fallback opt-in is on -- measured against the real gate, where
-            # `rm -rf /home` on WSL answers asks=False, because WSL is
-            # UNCONTAINED and the opt-in sits above the capability rule.
-            # A badge that overstates what asks is worse than no badge, and
-            # this is §48 (CE6)'s correction applied to a second pair.
-            if (self.auto_approve_fallback
-                    and self.shell_approval_mode not in ("always", "never")):
-                asking = ("auto_approve_sandbox_fallback is on as well, so "
-                          "NOTHING there asks first -- that opt-in answers "
-                          "for the whole backend, not only for the host "
-                          "fallback it is named after. Running as root is "
-                          "the one exception and always asks")
+            if self.shell_approval_mode == "always":
+                asking = "Every WSL command asks first."
+            elif self.shell_approval_mode == "never":
+                asking = "No WSL command asks first."
+            elif self.auto_approve_wsl_commands:
+                asking = ("Ordinary WSL commands run without asking. Root "
+                          "still asks.")
             else:
                 asking = ("Only a read-only command inside the workspace "
-                          "runs there without asking, and a command that "
-                          "runs as root always asks")
+                          "runs without asking. Root still asks.")
             reasons.append((
                 "wsl backend",
-                "allow_wsl_backend is on -- the agent can ask for a command "
-                "to run in WSL, which is not a sandbox: it reaches this "
-                "harness's own config and authority files, has no memory or "
-                "process limits, and can start Windows programs with your "
-                "full authority. " + asking))
+                f"wsl_commands is {'allowed' if self.auto_approve_wsl_commands else 'ask'}. "
+                "WSL reaches your files and network "
+                "without isolation or resource limits and can start Windows "
+                "programs with your full authority. " + asking))
         # SS55. A THIRD pair, not a widening of the WSL one, because the
         # three weakenings are different: the fallback is the host when
         # there is no container, WSL is a Linux userland beside a running
@@ -451,7 +486,7 @@ class Posture:
         if self.allow_ssh_backend:
             reasons.append((
                 "ssh backend",
-                "allow_ssh_backend is on -- the agent can ask for a command "
+                "ssh_commands is ask -- the agent can ask for a command "
                 "to run on the active SSH target (chosen with /ssh), which "
                 "this harness cannot inspect: no isolation, no memory or "
                 "process limits, "
@@ -492,9 +527,16 @@ class Posture:
         if self.disk_bounds.min_free_mb <= 0:
             reasons.append((
                 "no disk floor",
-                "sandbox_min_free_disk_mb is 0 -- a command can fill the "
+                "shell_min_free_disk_mb is 0 -- a command can fill the "
                 "disk it writes to, this harness's own database's included, "
                 "and nothing stops it before its timeout"))
+        if self.sandbox_pass_proxy:
+            reasons.append((
+                "proxy in sandbox",
+                "sandbox_pass_proxy is on -- under Podman, a sandbox command "
+                "with network access gets this computer's proxy settings, "
+                "and the agent can read them, a user name and password in "
+                "them included"))
         if not self.redact_tool_outputs:
             reasons.append((
                 "no redaction",
@@ -525,8 +567,10 @@ def _from_config() -> Posture:
     touches either."""
     return Posture(
         shell_approval_mode=config.SHELL_APPROVAL_MODE,
+        allow_host_backend=bool(config.ALLOW_HOST_BACKEND),
+        auto_approve_wsl_commands=bool(config.AUTO_APPROVE_WSL_COMMANDS),
         allow_insecure_fallback=bool(config.ALLOW_INSECURE_SANDBOX_FALLBACK),
-        auto_approve_fallback=bool(config.AUTO_APPROVE_SANDBOX_FALLBACK),
+        auto_approve_host_commands=bool(config.AUTO_APPROVE_HOST_COMMANDS),
         allow_wsl_backend=bool(config.ALLOW_WSL_BACKEND),
         allow_ssh_backend=bool(config.ALLOW_SSH_BACKEND),
         allow_git_writes=bool(config.ALLOW_GIT_WRITES),
@@ -535,9 +579,12 @@ def _from_config() -> Posture:
         shell_classifier=classifier_from_config(),
         container_hardening=hardening_from_config(),
         disk_bounds=disk_bounds_from_config(),
+        sandbox_pass_proxy=bool(config.SANDBOX_PASS_PROXY),
         file_link_escape=str(config.FILE_LINK_ESCAPE),
         file_outside_warning=bool(config.FILE_OUTSIDE_WARNING),
         file_hook_write=str(config.FILE_HOOK_WRITE),
+        host_inherit_environment=bool(config.HOST_INHERIT_ENVIRONMENT),
+        host_no_limits=bool(config.HOST_NO_LIMITS),
     )
 
 

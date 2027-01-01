@@ -89,12 +89,6 @@ class SearchResult(BaseModel):
     title_truncated: bool = False
 
 
-class WebSearchError(Exception):
-    """No longer raised by this module -- exhausted retries return an
-    error dict instead, so a transient search outage cannot fail a
-    ten-pass research run. Kept as part of this module's public surface."""
-
-
 # ---- Policy / tuning knobs -------------------------------------------------
 
 MAX_SNIPPET_CHARS = 300

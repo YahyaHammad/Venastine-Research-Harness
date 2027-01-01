@@ -32,8 +32,14 @@
 
 name: tests
 
+# Pull requests and `main`, not every branch push: with both, a commit on a
+# pull request's branch ran every job twice, and the two runs shared the
+# account's queue. A branch is checked from the moment it has a pull request,
+# a draft one included, and a push to `main` is what the demo's deploy waits
+# for (scripts/deploy_gate.py).
 on:
   push:
+    branches: [main]
   pull_request:
 
 # Least privilege: this workflow only reads the checkout.
@@ -46,6 +52,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ROADMAP_v4 §166 (PN32): a change whose every file is under plugins/
+  # runs none of this workflow's other jobs -- they show as skipped, which
+  # GitHub counts as passing -- and plugins.yml tests it instead. A job
+  # that decides, never a path filter on the trigger: deploy_gate.py
+  # refuses one, since a push could then leave this workflow unrun and the
+  # demo's gate would wait for it forever. Standard library and git only.
+  changes:
+    name: gate-core-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.changes.outputs.core }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          # A pull request's merge commit and its base, or a push's tip.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Which side the change touches
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: python3 scripts/plugin_ci.py changes
+
   # Fast gate (~10s): doc drift fails here instead of after the full
   # 15-minute suite below. Same fresh-clone steps, same `python -m pytest`
   # rule (see the comment on the full job).
@@ -56,6 +88,8 @@ jobs:
   # two tests at 09:53. test_docs_consistency.py collects the suite in a
   # subprocess for this shape alone; ~4.6s of the runtime below is that.
   docs-consistency:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -94,6 +128,8 @@ jobs:
         run: python -m pytest tests/test_docs_consistency.py -q -n0
 
   pytest:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     # Measured at ~15 min on ~4200 tests (DEVLOG Batch 75); 15 left no
     # headroom and a loaded runner read as a hang.
@@ -120,44 +156,34 @@ jobs:
       # pytest on PATH from a separate tool install runs in its own
       # environment and sees none of the project's dependencies.
       #
-      # NO `-n` HERE, AND THAT WAS MEASURED RATHER THAN ASSUMED (batch 109,
-      # re-measured under loadscope in batch 110). pytest.ini's `-n auto`
-      # gives 70% of the cores; the obvious CI move is `-n logical` for the
-      # other 30%, since a runner has nothing else to do with itself. It
-      # buys nothing, under EITHER distribution mode.
+      # FIVE WORKERS ON FOUR CORES. A runner has nothing else to do, so
+      # pytest.ini's `-n auto` (70% of the cores, three here) leaves part of
+      # it idle, and a screen test spends much of its time waiting. Measured
+      # on 2026-12-27 on five runners, the two in turn on each, 35 runs a
+      # side: 7:06 with three and 5:32 with five on average, and five was
+      # faster by 75 to 110 seconds in every pair. More workers can also turn
+      # up tests that depend on timing: 0 of the 35 runs with three failed and
+      # 1 of the 35 with five, on a test whose cause is fixed
+      # (docs/devlog/YahyaHammad/five-workers.md).
       #
-      # Measured twice. Under loadfile: `-n auto` 2:15 / 2:17 / 2:18 / 2:21
-      # against `-n logical` 2:37 / 3:01 / 3:06. Under loadscope, alternated
-      # on the same commit: `-n auto` 2:09 / 2:10 against `-n logical`
-      # 2:13 / 2:13 / 2:14. So CI runs exactly what a contributor runs.
-      #
-      # THE FLOOR THAT USED TO BIND IS GONE, AND THIS RUNNER NEVER FELT IT
-      # (batch 114; TECHNICAL_DEBT 30 closed, and this comment said
-      # otherwise until batch 116). Until then the slowest single GROUP set
-      # the wall time, and under `--dist loadscope` that was test_tui.py's
-      # 183 module-level tests as ONE group -- a test outside a class is
-      # grouped by its MODULE -- at 292 node ids. (This comment used to say
-      # "28", which was the sync-only count and was wrong before 114 made
-      # it obsolete.) They are 41 classes now, and the developer-machine
-      # suite went 138.1s -> 85.9s, 1.61x, alternated three runs a side.
-      #
-      # DO NOT READ THAT 1.61x AS A CI NUMBER. `-n auto` is 70% of the
-      # cores, so this 4-core runner takes 3 workers and its ideal share
-      # was already above the old floor -- CI was worker-bound, not
-      # floor-bound, and gained nothing from the change. What it did gain
-      # is more concurrency between TUI groups that used to be serialised
-      # on one worker, which is how batch 116's flake surfaced here first.
+      # Until then CI ran what a contributor runs, because `-n logical`
+      # measured no faster (batches 109 and 110). That was with leftover
+      # test sessions slowing every worker, which #437 ended.
       - name: Run the suite
-        run: python -m pytest -q
+        run: python -m pytest -q -n 5
 
   # #230 (batch 226). The tests pytest.ini's default run excludes because
   # each needs a real process: three spawn a stdio MCP server and prove its
   # child is reaped (§17 AC8), one builds the hosted bundle's Docker
   # image to prove its .dockerignore, and three run the installers' uv path
-  # against the uv the install step pins (ROADMAP_v3 §93). The eighth is
-  # Windows-only and runs in compat.yml's Windows job, which is the one
-  # skip allowed here.
+  # against the uv the install step pins (ROADMAP_v3 §93), three run
+  # plugins in Linux containers (ROADMAP_v4 §166), and three run the Zotero
+  # server docs/ZOTERO.md sets up, fetched from PyPI at its pin, against a
+  # stand-in for Zotero (ROADMAP_v3 §113, WT4). The Windows-only shell test
+  # runs in compat.yml's Windows job and is the one skip allowed here.
   integration:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     # The image build pulls python:3.12-slim and installs the bridge lock.
     timeout-minutes: 30
@@ -180,8 +206,7 @@ jobs:
       - name: Provide providers.json
         run: cp providers.json.example providers.json
 
-      # `-n0`: eight tests, one of them an image build, so a worker per core
-      # would idle.
+      # `-n0`: a small set that includes an image build and shares Docker.
       - name: Run the integration tests
         shell: bash
         run: |
@@ -198,6 +223,8 @@ jobs:
   # 127.0.0.1, the second requiring `publickey,password`. Its secrets are
   # random per run and masked in the log.
   live-ssh:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -238,6 +265,8 @@ jobs:
   # interpreter with their own pytest.ini. tests/test_bench_*.py, which
   # need no Harbor, run in the `pytest` job above with everything else.
   bench:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -275,7 +304,8 @@ jobs:
   # GitHub the way every benchmark run fetches the harness, and no secret
   # is involved: the key is made up and the model is a local process.
   bench-e2e:
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: needs.changes.outputs.core == 'true' && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
 

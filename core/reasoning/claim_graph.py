@@ -1,18 +1,25 @@
 """
 core/reasoning/claim_graph.py
 
-ROADMAP_v3 §111 (DG1, DG2, DG4-DG7). The premises Pass 2 records on each
+ROADMAP_v3 §111 (DG1, DG2, DG4-DG7, DG11-DG13). The premises Pass 2 records on each
 claim (`depends_on`: the claims it uses as premises), and what follows from
 them: each claim's premise floor, the lowest tier anywhere beneath it, and
 whether the claim itself is tiered above that floor.
 
 Pure code, zero model calls, like Pass 5 and Pass 6c.
 
-DISPLAY ONLY (DG2). Nothing here changes a score, a tier, a route or a
-prompt. The edges are extracted by a model and will be noisy, so whether a
-floor should send a claim to 6a or cap its tier stays a proposal (in
-docs/ROADMAP_v3_researcher_feedback.md), and it waits on §115 measuring the
-edges. Until then a reader is told, and nothing is subtracted.
+A FLOOR IS DISPLAY ONLY (DG2). It changes no score, tier, route or prompt.
+
+ONE THING ROUTES (DG11), and only while `recheck_conclusions` is on or in a
+study's `with-rechecked-conclusions` arm: `to_recheck` picks the conclusions
+that go through the 6a/6b loop once more because a claim they name as a
+premise came out of it LOW or UNVERIFIED. It reads DIRECT premises and
+CONCLUSIONS only, and not the floor, because of what the links were measured
+to be: on a conclusion about four in five name something it draws on, and a
+chain multiplies the fifth that do not; on a factual claim half were no
+premise at all, and two readings of one draft rarely agreed on them. That is
+good enough to have a claim looked at again and not to lower its tier, so
+nothing is subtracted here either (§90: route, never deduct).
 
 DERIVED WHEN SHOWN (DG6). No floor is stored on a claim. 6b's rounds, gate
 D2 and the §20 review all change tiers after Pass 5, so a floor stored there
@@ -38,6 +45,13 @@ than raised on, for the reason `claims_view.as_display_list` gives.
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from core.reasoning.base import one_line as _one_line
+from core.reasoning.confidence_scoring import FLAGGED_TIERS
+
+#: The claim types a recheck can pick (DG13). They are never grounded, so what
+#: they rest on is all that holds them up; a factual claim has its own sources.
+CONCLUSIONS = frozenset({"synthesis", "speculative"})
 
 #: The tiers a floor can take, worst first, as ranks. A tier outside them
 #: (UNVERIFIED_COVERAGE is a coverage gap's, never a claim's, or a stored
@@ -307,8 +321,41 @@ def derive(claims) -> dict:
     return nodes
 
 
-def _one_line(text) -> str:
-    return " ".join(str(text).split())
+def to_recheck(claims) -> dict:
+    """DG11-DG13: {conclusion id: the ids of its weak premises}, in claim
+    order: every synthesis or speculative claim the loop left above LOW that
+    names, itself, a claim the loop left LOW or UNVERIFIED.
+
+    A conclusion that is LOW itself is not picked: the loop has had it. A
+    link inside a cycle is not read, by DG7's rule."""
+    _, by_id, _ = _index(claims)
+    picked = {}
+    for claim_id, node in derive(claims).items():
+        if (node.tier is None or node.tier in FLAGGED_TIERS
+                or _get(by_id[claim_id], "type") not in CONCLUSIONS):
+            continue
+        weak = [premise.id for premise in node.premises
+                if premise.tier in FLAGGED_TIERS and premise.id not in node.cycle]
+        if weak:
+            picked[claim_id] = weak
+    return picked
+
+
+def recheck_line(picked: dict) -> str:
+    """The trace line saying what goes back and why, or that nothing does:
+    a run that was to recheck and had nothing to must not read as one that
+    was never asked to."""
+    if not picked:
+        return ("Recheck: no conclusion rests on a claim the revision loop "
+                "left LOW or UNVERIFIED, so none is revised again.")
+    named = "; ".join(f"{claim_id} on {', '.join(weak)}"
+                      for claim_id, weak in list(picked.items())[:_NAMED])
+    more = len(picked) - _NAMED
+    if more > 0:
+        named += f"; and {more} more"
+    return (f"Recheck: {len(picked)} conclusion(s) rest on a claim the "
+            f"revision loop left LOW or UNVERIFIED ({named}), so each is "
+            f"revised and validated once more, told which.")
 
 
 def describe(node: Node | None) -> list[tuple[str, str]]:

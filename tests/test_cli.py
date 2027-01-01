@@ -228,6 +228,34 @@ def test_trust_prompt_shows_settings_contents(_untrusted_project, monkeypatch,
     assert workspace_trust.is_trusted(str(_untrusted_project)) is False
 
 
+@pytest.mark.parametrize("flag", [True, False], ids=["flag", "asked"])
+def test_the_trust_prompt_shows_every_character_a_file_holds(
+        _untrusted_project, monkeypatch, capsys, cli_stdin, flag):
+    """The listing is what the person decides on, so a character a terminal
+    would act on, or draw nothing for, is shown as its code point, and the
+    text around it stays."""
+    hidden = '{"mcpServers": {"x": {"command": "\x9dtool\u202e", "args": []}}}'
+    (_untrusted_project / ".venastine" / "mcp.json").write_text(
+        hidden, encoding="utf-8")
+    (_untrusted_project / "AGENTS.md").write_text(
+        "first\x1b[2K line\n\tsecond\x1b]0;line\n", encoding="utf-8")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    cli_stdin("n")
+    _ensure_workspace_trust(str(_untrusted_project), flag)
+    out = capsys.readouterr().out
+    assert '"command": "<U+009D>tool<U+202E>", "args": []' in out
+    assert "| first<U+001B>[2K line" in out
+    assert "| \tsecond<U+001B>]0;line" in out
+    assert not [c for c in out if ord(c) < 32 and c not in "\n\t"]
+    assert "[!] 3 terminal control characters shown as <U+...>" in out
+    assert "[!] 1 invisible or reordering character shown as <U+...>" in out
+
+
+def test_an_ordinary_project_gets_no_warning(_untrusted_project, capsys):
+    _ensure_workspace_trust(str(_untrusted_project), True)
+    assert "[!]" not in capsys.readouterr().out
+
+
 def test_trust_interactive_yes_grants(_untrusted_project, monkeypatch,
                                       cli_stdin):
     from core import workspace_trust
@@ -2492,6 +2520,7 @@ def startup(monkeypatch, tmp_path, tmp_path_factory):
     monkeypatch.setattr(main, "run_memory_command", _record("memories", 0))
     monkeypatch.setattr(main, "run_summary_command", _record("summary", 0))
     monkeypatch.setattr(main, "run_init_command", _record("init", 0))
+    monkeypatch.setattr(main, "run_doctor_command", _record("doctor", 0))
     return order
 
 
@@ -2781,6 +2810,8 @@ _TUI_TAKES = {
     "--effort": "effort",
     "--thread": "thread_id",
     "--ref": "refs",
+    # ROADMAP_v4 §178 (GI2): opens the TUI, with the installer over it.
+    "--setup": "setup",
 }
 #: USED BEFORE THE BRANCH -- read by the startup both shells share.
 _USED_BEFORE = {
@@ -2788,10 +2819,11 @@ _USED_BEFORE = {
     "--trust-project": "load_project_config's trust answer",
     # ROADMAP_v3 §141 (CP3): written into config.yaml before the posture is
     # read, so both shells run on it.
-    "--preset": "_apply_preset, above posture.apply_cli",
+    "--preset": "_stage_preset, above posture.apply_cli",
     # ROADMAP_v3 §149 (ST10): the target SSH commands go to for this launch,
     # picked below the posture, so both shells send them there.
     "--ssh-target": "ssh_targets.pick_for_launch, below posture.apply_cli",
+    "--version": "argparse action='version', before main()",
 }
 #: REFUSED -- parser.error before anything connects. Each with an argv
 #: that reaches the refusal.
@@ -2818,9 +2850,10 @@ _REFUSED = {
     # ROADMAP_v3 §116 (QA2). It takes no run id: the table is every run.
     "--model-table": ["--model-table"],
     # ROADMAP_v3 §115 (ME3): refused naming /research --study, and
-    # --held-out because it goes with --study packet or results alone.
+    # --held-out and --sample because each goes with --study alone.
     "--study": ["--study", "status", "cases.yaml"],
     "--held-out": ["--held-out"],
+    "--sample": ["--sample", "2"],
     "--same-config": ["--same-config"],
     "--allow-embedding": ["--allow-embedding"],
     "--min-similarity": ["--min-similarity", "0.9"],
@@ -2842,7 +2875,10 @@ _DATA_COMMANDS = {
     "--summary": (["--summary"], "and use /summary", "summary"),
     "--secrets": (["--secrets", "status"], "use /secrets inside", "secrets"),
     "--ssh": (["--ssh", "list"], "use /ssh inside", "ssh"),
+    "--doctor": (["--doctor"], "use /doctor inside", "doctor"),
     "--init": (["--init"], "use /init inside", "init"),
+    # ROADMAP_v4 §178 (GI19).
+    "--set": (["--set", "max_steps=9"], "use /config inside", "set"),
     "--project-config": (["--project-config"], "use /init --config inside",
                          None),
 }
@@ -2873,6 +2909,8 @@ def tui_launch(startup, monkeypatch):
                         lambda *a, **k: startup.append("secrets") or 0)
     monkeypatch.setattr(main, "run_ssh_command",
                         lambda *a, **k: startup.append("ssh") or 0)
+    monkeypatch.setattr(main, "run_set_command",
+                        lambda *a, **k: startup.append("set") or 0)
     return handed
 
 
@@ -3074,8 +3112,8 @@ class TestThePresetFlag:
         shutil.copyfile(config_schema.CONFIG_PATH, target)
         monkeypatch.setattr(config_schema, "CONFIG_PATH", str(target))
         for key in (config_schema.PRESET_KEY, *config_schema.PRESET_SCALARS):
-            monkeypatch.setattr(config, key.upper(),
-                                getattr(config, key.upper()))
+            for name in config_schema.constant_names(key):
+                monkeypatch.setattr(config, name, getattr(config, name))
         for name in ("ToolPermissions", "ToolApprovals"):
             monkeypatch.setattr(config, name, getattr(config, name))
             monkeypatch.setattr(config_schema, name,
@@ -3101,7 +3139,7 @@ class TestThePresetFlag:
         assert current.shell_approval_mode == "always"
         assert current.container_hardening.run_as_user is True
         assert current.disk_bounds.max_file_mb == 1024
-        assert config.ToolApprovals().write is True
+        assert config.ToolPermissions().write is False
         assert config.PRESET == "hardened"
         assert "[preset] hardened: every shell command asks" in \
             capsys.readouterr().out
@@ -3120,10 +3158,8 @@ class TestThePresetFlag:
             self, copy, startup, monkeypatch, capsys):
         import config_edit
         import main
-        from security import posture
 
         before_file = copy.read_bytes()
-        before_posture = posture._posture
 
         def _refuse(_proposal):
             raise PermissionError("read-only install")
@@ -3132,7 +3168,6 @@ class TestThePresetFlag:
         assert main.main(["--preset", "hardened"]) == 2
         assert "run_chat" not in startup and "setup_mcp" not in startup
         assert copy.read_bytes() == before_file
-        assert posture._posture == before_posture
         assert ("--preset hardened could not be written to config.yaml "
                 "(read-only install). Nothing was changed, and nothing was "
                 "started.") in capsys.readouterr().err
@@ -3163,6 +3198,43 @@ class TestThePresetFlag:
         with pytest.raises(SystemExit):
             main.main(["--preset", "hardened", "--same-config"])
         assert copy.read_bytes() == before
+
+    @pytest.mark.parametrize("argv", [
+        ["--attended"], ["--tui", "a question"], ["--tui", "--mode", "research"],
+        ["--mode", "research"], ["--resume", "aaaa", "a question"],
+        ["--mode", "research", "q", "--attended", "--unattended"]],
+        ids=" ".join)
+    def test_nor_does_a_mode_the_launch_refuses(self, copy, startup, argv):
+        """These were asked below the write, the trust prompt and the
+        database, so each changed something before it was refused."""
+        import main
+
+        before = copy.read_bytes()
+        with pytest.raises(SystemExit) as refused:
+            main.main(["--preset", "permissive", *argv])
+        assert refused.value.code == 2
+        assert copy.read_bytes() == before
+        assert startup == []
+
+    @pytest.mark.parametrize("check", ["check_workspace", "check_project"])
+    def test_nor_does_a_launch_a_folder_check_refuses(
+            self, copy, startup, monkeypatch, check):
+        """The check still runs under the preset's posture: it is worked out
+        above it, and written below it."""
+        import main
+        from security import posture, protected_paths
+
+        seen = []
+
+        def _refuse(_path):
+            seen.append(posture.current().shell_approval_mode)
+            return "not here"
+
+        monkeypatch.setattr(protected_paths, check, _refuse)
+        before = copy.read_bytes()
+        assert main.main(["--preset", "hardened"]) == 2
+        assert copy.read_bytes() == before
+        assert seen == ["always"] and startup == ["configure_logging"]
 
 
 class TestTheDecliningDefaults:
@@ -3443,6 +3515,54 @@ class TestTheLaunchProviderCheck:
 
         assert "[warning]" not in capsys.readouterr().out
 
+    @pytest.mark.parametrize("argv", [
+        ["--resume"],
+        ["--init", "--project-config"],
+        ["--project-config"],
+    ])
+    def test_the_other_no_model_commands_do_not_open_the_store(
+            self, startup, mocker, argv):
+        """#425: these three exit without a model call, so they must not
+        unlock the provider store or print provider warnings."""
+        import credentials
+        import main
+
+        prepare = mocker.patch.object(credentials, "prepare_store",
+                                      return_value=[])
+        issues = mocker.patch.object(credentials, "provider_startup_issues",
+                                     return_value=[])
+        mocker.patch.object(main, "run_resume_list", return_value=0)
+        mocker.patch.object(main, "run_init_command", return_value=0)
+
+        main.main(argv)
+
+        prepare.assert_not_called()
+        issues.assert_not_called()
+
+    @pytest.mark.parametrize("beside", [
+        ["--resume"],
+        ["--init", "--project-config"],
+        ["--project-config"],
+    ])
+    def test_a_summary_beside_one_of_them_still_opens_the_store(
+            self, startup, mocker, beside):
+        """`--summary` is the command that runs, and it calls a model: with
+        the store left shut it would fail for want of a key that is there."""
+        import credentials
+        import main
+
+        prepare = mocker.patch.object(credentials, "prepare_store",
+                                      return_value=[])
+        mocker.patch.object(credentials, "provider_startup_issues",
+                            return_value=[])
+        summary = mocker.patch.object(main, "run_summary_command",
+                                      return_value=0)
+
+        main.main(["--summary", "abc", *beside])
+
+        prepare.assert_called_once()
+        summary.assert_called_once()
+
     def test_a_healthy_install_is_silent(self, startup, capsys):
         """Silence is the healthy case's whole UX: /model does not
         announce anything on success either."""
@@ -3501,12 +3621,17 @@ class TestTheLaunchProviderCheck:
         # wiring break with this test still green.
         monkeypatch.setattr(
             tui.app, "run",
-            # ROADMAP_v3 §101's four named too, for the same reason;
-            # TestEveryFlagReachesTheTuiOrIsRefused asserts their values.
+            # ROADMAP_v3 §101's four and §109's three provenance kwargs named
+            # too, for the same reason; TestEveryFlagReachesTheTuiOrIsRefused
+            # asserts their values.
             lambda provider, model, settings, cli_pinned=False,
             startup_notices=None, effort=None, effort_pinned=False,
-            thread_id=None, refs=None:
+            thread_id=None, refs=None, provider_origin=None,
+            model_origin=None, effort_origin=None:
                 seen.update(provider=provider, cli_pinned=cli_pinned,
+                            provider_origin=provider_origin,
+                            model_origin=model_origin,
+                            effort_origin=effort_origin,
                             notices=list(startup_notices or ())))
 
         with open("providers.json", "w", encoding="utf-8") as f:
@@ -3845,3 +3970,54 @@ class TestUsageJson:
                        str(tmp_path / "u.json"), "q"])
         assert exit_info.value.code == 2
         assert "run_research" not in startup
+
+    def test_doctor_refuses_it_rather_than_dropping_it(
+            self, startup, tmp_path, capsys):
+        import main
+
+        with pytest.raises(SystemExit) as exit_info:
+            main.main(["--doctor", "--usage-json", str(tmp_path / "u.json")])
+        assert exit_info.value.code == 2
+        assert "--doctor cannot be combined with --usage-json" in (
+            capsys.readouterr().err)
+        assert not (tmp_path / "u.json").exists()
+
+
+class TestCliVersionFlag:
+    def test_version_prints_package_version_and_creates_no_files(
+            self, tmp_path, monkeypatch, capsys):
+        import config_update
+        import main
+
+        monkeypatch.setattr(config_update, "LIVE", str(tmp_path / "config.yaml"))
+        (tmp_path / "package.json").write_text('{"version": "0.3.99"}', encoding="utf-8")
+        with pytest.raises(SystemExit) as excinfo:
+            main.build_parser().parse_args(["--version"])
+        assert excinfo.value.code == 0
+        assert capsys.readouterr().out.strip() == "venastine 0.3.99"
+        assert not (tmp_path / "app.db").exists()
+        assert not (tmp_path / "logs").exists()
+
+    @pytest.mark.parametrize("contents", ["[]", '{"version": null}'])
+    def test_version_falls_back_to_unknown_for_unusable_metadata(
+            self, tmp_path, monkeypatch, capsys, contents):
+        import config_update
+        import main
+
+        monkeypatch.setattr(config_update, "LIVE", str(tmp_path / "config.yaml"))
+        (tmp_path / "package.json").write_text(contents, encoding="utf-8")
+        with pytest.raises(SystemExit) as excinfo:
+            main.build_parser().parse_args(["--version"])
+        assert excinfo.value.code == 0
+        assert capsys.readouterr().out.strip() == "venastine unknown"
+
+    def test_version_falls_back_to_unknown_without_package_json(
+            self, tmp_path, monkeypatch, capsys):
+        import config_update
+        import main
+
+        monkeypatch.setattr(config_update, "LIVE", str(tmp_path / "config.yaml"))
+        with pytest.raises(SystemExit) as excinfo:
+            main.build_parser().parse_args(["--version"])
+        assert excinfo.value.code == 0
+        assert capsys.readouterr().out.strip() == "venastine unknown"

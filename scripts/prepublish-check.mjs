@@ -331,6 +331,6 @@ if (problems.length) refuse(problems);
 process.stdout.write(
   `prepublish check passed: v${pkg.version}` +
   `${process.env.GITHUB_REF_TYPE === 'tag' ? ' (the tag names it)' : ''}, ` +
-  `${files ? files.length : '?'} files, ` +
+  `${files.length} files, ` +
   'LICENSE + NOTICE present, no secrets.\n'
 );

@@ -72,7 +72,9 @@ PASS_DIGESTS = {
     # Batch 318 (§139): 6b follows Pass 3a's workspace rules and sets
     # `support` against the revised claim; the synthesis cites a workspace
     # file for what the project contains and never for the world.
-    "Pass 6b": "6ed3aa05a066a37a",
+    # 6b's JSON example gained `support`, which its text already asked for
+    # (docs/changes/recheck-support-example.jsonl).
+    "Pass 6b": "f555d7f5ebcac9a0",
     "Final synthesis": "d9abaa4b7f873859",
 }
 

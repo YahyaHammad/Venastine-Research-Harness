@@ -65,7 +65,7 @@ def content_files(project_path: str) -> list[str]:
     out = []
     if os.path.isfile(os.path.join(resolved, PROJECT_CONTEXT_FILENAME)):
         out.append(PROJECT_CONTEXT_FILENAME)
-    root = venastine_dir(project_path)
+    root = os.path.join(resolved, ".venastine")
     if os.path.isdir(root):
         for dirpath, dirs, files in os.walk(root):
             dirs.sort()
@@ -78,7 +78,7 @@ def content_files(project_path: str) -> list[str]:
     return out
 
 
-def _content_hash(project_path: str) -> str:
+def _content_hash(project_path: str, files: list[str] | None = None) -> str:
     """Hashes relative path + content of everything content_files() lists.
 
     ONE TRAVERSAL, NOT TWO THAT MUST AGREE (§44). This walked the tree a
@@ -107,7 +107,7 @@ def _content_hash(project_path: str) -> str:
     """
     resolved = os.path.realpath(project_path)
     hasher = hashlib.sha256()
-    for rel in content_files(project_path):
+    for rel in (content_files(resolved) if files is None else files):
         path = os.path.join(resolved, rel.replace("/", os.sep))
         hasher.update(rel.encode("utf-8"))
         hasher.update(b"\0")
@@ -144,9 +144,10 @@ def is_trusted(project_path: str) -> bool:
     empty directory, so there was never a question to ask there.
     """
     resolved = os.path.realpath(project_path)
-    if not content_files(project_path):
+    files = content_files(resolved)
+    if not files:
         return True  # nothing to trust -- no project-level content at all
-    current_hash = _content_hash(project_path)
+    current_hash = _content_hash(resolved, files)
     store = _load_trust_store()
     return store.get(resolved) == current_hash
 
@@ -154,7 +155,7 @@ def is_trusted(project_path: str) -> bool:
 def grant_trust(project_path: str) -> None:
     resolved = os.path.realpath(project_path)
     store = _load_trust_store()
-    store[resolved] = _content_hash(project_path)
+    store[resolved] = _content_hash(resolved)
     _save_trust_store(store)
 
 

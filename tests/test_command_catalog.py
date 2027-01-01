@@ -80,7 +80,7 @@ def test_the_cli_lacks_only_what_it_says_why_it_lacks():
     absent = sorted(n for n, spec in CATALOG.items() if not spec.in_shell(CLI))
     assert absent == ["config", "connect", "copy", "critic", "disconnect",
                       "embedder", "init", "kill", "mentions", "providers",
-                      "research", "secrets", "ssh", "theme", "thinking",
+                      "research", "secrets", "setup", "ssh", "theme", "thinking",
                       "trigger", "window"]
     assert sorted(n for n, spec in CATALOG.items()
                   if not spec.in_shell(TUI)) == ["call"]
@@ -184,3 +184,39 @@ async def test_the_tui_answers_call_with_where_its_route_is():
         text = app.query_one("#transcript").as_text()
         assert "/call is not in this shell: ctrl+click" in text
         assert "Unknown command" not in text
+
+
+def test_matching_and_dispatch_agree_on_whitespace_and_case():
+    from core.commands import CommandRegistry, SlashCommand
+
+    reg = CommandRegistry()
+    seen = []
+    reg.register(SlashCommand("help", "Show help", lambda _app, args: seen.append(args), "/help"))
+
+    assert [c.name for c in reg.matching("  /help")] == ["help"]
+    assert reg.dispatch(None, "  /help arg") is True
+    assert seen == ["arg"]
+
+    assert reg.matching("/  help") == []
+    assert reg.dispatch(None, "/  help") is False
+
+
+def test_cli_refused_while_waiting_handles_uppercase_and_whitespace(monkeypatch):
+    import cli_commands
+    from core import shell_sessions
+
+    class FakeSessions:
+        def blocks(self, _tid):
+            return True
+
+        def waited_on(self, _tid):
+            return 1
+
+    class FakeSession:
+        thread_id = "t-1"
+
+    monkeypatch.setattr(shell_sessions, "sessions", FakeSessions())
+    assert cli_commands._refused_while_waiting(FakeSession(), "/NEW") is True
+    assert cli_commands._refused_while_waiting(FakeSession(), "  /MODEL OPENAI gpt-4o") is True
+    assert cli_commands._refused_while_waiting(FakeSession(), "/SUBMODEL OPENAI gpt-4o") is True
+    assert cli_commands._refused_while_waiting(FakeSession(), "/ new") is False

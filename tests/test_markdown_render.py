@@ -18,6 +18,9 @@ stall rather than a cosmetic slip. The delimiter row is what rules it out,
 and each way of not having one gets a case.
 """
 
+import itertools
+import sys
+
 import pytest
 
 from tui import markdown as md
@@ -308,6 +311,24 @@ class TestTheCapHoldsAFence:
         the replay sees one fence and the screen has half of one."""
         assert _commits("Here:\n``") == "Here:\n"
 
+    def test_the_fence_count_is_the_line_by_line_one(self):
+        """The count jumps from fence to fence, and `split_blocks` goes line
+        by line. They must agree, or a streamed answer turns inside out at a
+        fence. Every text of up to five of these pieces, the line endings
+        `splitlines` knows beyond the newline among them."""
+        pieces = ("```", "`", " ", "\t", "\n", "\r", "\u2028", "a")
+        for length in range(6):
+            for parts in itertools.product(pieces, repeat=length):
+                text = "".join(parts)
+                assert md._fence_line_count(text) == sum(
+                    md._is_fence_line(line) for line in text.splitlines()
+                ), repr(text)
+
+    def test_every_line_ending_splitlines_knows_is_one_here(self):
+        ends = {chr(code) for code in range(sys.maxunicode + 1)
+                if len(f"a{chr(code)}b".splitlines()) == 2}
+        assert ends == set(md._LINE_ENDS)
+
 
 class TestTheCapHoldsATable:
 
@@ -320,6 +341,23 @@ class TestTheCapHoldsATable:
         pending = TABLE + "\nAfter.\n"
 
         assert _commits(pending) == pending
+
+    @pytest.mark.parametrize("delimiter", ["---", "|---|"])
+    def test_a_pipe_in_the_fence_info_string_does_not_extend_the_table(self, delimiter):
+        pending = f"| a |\n{delimiter}\n```a|b\nx=1\n```\n"
+
+        blocks = md.split_blocks(pending)
+        assert isinstance(blocks[0], md.TableBlock)
+        assert md.CodeBlock("a|b", "x=1\n") in blocks
+        assert md.commit_span("", pending) == (len(pending), False)
+
+    def test_the_table_releases_while_the_next_fence_is_incomplete(self):
+        fence = "```a|b\nx=1\n```\n"
+        # From the opening marker through the closer awaiting its newline,
+        # only the table can be drawn.
+        for end in range(len(md.FENCE), len(fence)):
+            pending = TABLE + fence[:end]
+            assert md.commit_span("Intro\n", pending) == (len(TABLE), False), repr(pending)
 
     def test_a_pipe_in_prose_is_released_by_the_next_line(self):
         """The cost of the rule, bounded. A line carrying a pipe cannot be
@@ -1082,3 +1120,14 @@ class TestTheDigestBoundary:
         assert (armed[0][0] != url) is elided, (
             f"expected elided={elided} at {length} characters, drew "
             f"{armed[0][0]!r}")
+
+
+def test_table_delimiter_parity_for_single_column_and_indented_delimiters():
+    single_col = "| a |\n---\n| 1 |\n"
+    blocks = md.split_blocks(single_col)
+    assert any(isinstance(b, md.TableBlock) and b.rows == [["1"]] for b in blocks)
+    assert md.commit_span("", single_col) == (0, False)
+
+    indented_delim = "| a | b |\n    |---|---|\n| 1 | 2 |\nprose\n"
+    assert not any(isinstance(b, md.TableBlock) for b in md.split_blocks(indented_delim))
+    assert md.commit_span("", indented_delim) == (len(indented_delim), False)

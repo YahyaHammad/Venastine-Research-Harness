@@ -271,11 +271,11 @@ class TestTheRoutesSayAShellReadsIt:
             return [line for line in handle
                     if "nosec B603 - EXECUTION ROUTE" in line]
 
-    def test_only_the_argv_route_says_there_is_no_shell(self):
+    def test_no_bare_host_argv_route_remains(self):
         lines = self._nosec_lines()
         no_shell = [line for line in lines if "nothing to inject into" in line]
-        assert len(no_shell) == 1 and "(ROUTE_INERT_HOST)" in no_shell[0]
-        assert len(lines) == 6
+        assert no_shell == []
+        assert len(lines) == 5
 
     @pytest.mark.parametrize("route", [
         "the container one-shot", "the WSL one-shot", "the SSH one-shot",

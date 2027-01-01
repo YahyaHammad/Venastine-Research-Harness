@@ -128,7 +128,7 @@ def signed_in(monkeypatch):
                     "is_v1_compatible": False,
                     "supports_stream_usage": True}})
     monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-        signed_in=True, plan_usage=True, registered=True, expires_at=None))
+        signed_in=True, plan_usage=True, registered=True))
     monkeypatch.setattr(client, "_ineligible_explained", False)
 
 
@@ -331,7 +331,7 @@ class TestTheStream:
             final.tool_calls[0].parse_error
 
     @pytest.mark.parametrize("reason,cut", [
-        ("max_output_tokens", "length"), ("content_filter", None)])
+        ("max_output_tokens", "length"), ("content_filter", "refused")])
     def test_a_reply_the_output_limit_ended_says_so(self, reason, cut):
         """ROADMAP_v3 §104 (OC1): the signal the arguments above read, for
         the reply itself, in the one spelling every branch uses."""
@@ -481,8 +481,7 @@ class TestTheErrorTable:
     def test_a_sign_in_without_the_plan_sends_nothing(self, monkeypatch):
         """CG6: the sign-in was kept, the plan was not shared."""
         monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-            signed_in=True, plan_usage=False, registered=True,
-            expires_at=None))
+            signed_in=True, plan_usage=False, registered=True))
         plan = Plan(answer())
         with pytest.raises(ChatGPTNotEligible,
                            match="chatgpt.tokens.use.direct"):
@@ -596,7 +595,7 @@ class TestEffortAndTheWindow:
         assert ("'gpt-6-luba' is not in your ChatGPT plan's model list"
                 in caplog.text)
         assert f"The plan lists: {MODEL}." in caplog.text
-        assert "model_effort_levels" not in caplog.text
+        assert "effort_levels" not in caplog.text
         assert "ultra" not in caplog.text and "ultra" not in levels
         assert authoritative is True
 

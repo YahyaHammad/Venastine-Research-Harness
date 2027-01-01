@@ -29,7 +29,7 @@ module does with each (§2.3.1):
 
 Fetching robots.txt goes through `_net_common.stream`, so it is admitted and
 counted against the tool meter (§53) like the page it guards, and through
-`is_url_permitted` before every hop, like every request fetch_url sends.
+`permitted_addresses` before every hop, like every request fetch_url sends.
 
 Crawl-delay is not part of RFC 9309 and is not read (§136's gap register).
 """
@@ -45,7 +45,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from safety.policy_enforcement import is_url_permitted
+from safety.policy_enforcement import permitted_addresses
 from tools.builtin import _net_common, _pace
 from tools.builtin._net_common import TTLCache
 
@@ -286,13 +286,13 @@ def _read(origin: str) -> Site:
     `robots_txt_not_asked`); tests/test_robots_txt.py puts it back."""
     asked = url = origin + "/robots.txt"
     for _ in range(MAX_ROBOTS_REDIRECTS + 1):
-        refusal = is_url_permitted(url)
+        refusal, addresses = permitted_addresses(url)
         if refusal:
             return Site(asked, None, f"the URL policy refused {url}: "
                                      f"{refusal}")
         try:
             with _net_common.stream(
-                    "GET", url, timeout=REQUEST_TIMEOUT_S,
+                    "GET", url, addresses, timeout=REQUEST_TIMEOUT_S,
                     follow_redirects=False,
                     headers={"User-Agent": _net_common.USER_AGENT,
                              "Accept": "text/plain, */*;q=0.5"}) as response:

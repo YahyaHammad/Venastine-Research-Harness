@@ -274,18 +274,18 @@ class TestTheThreeRealCachesAreBounded:
 
     def test_a_body_cache_of_capped_pages_stays_bounded(self):
         """End to end on the caller that made this necessary, in the units
-        that matter. `MAX_CONTENT_BYTES` bounds one entry and this bounds
-        the count, so the product is the ceiling -- and PG6's refusal to
-        raise the byte cap is what makes the first half true."""
+        that matter. `HELD_CHARS` bounds one entry's text and this bounds
+        the count, so the product is the ceiling. It was held against
+        MAX_CONTENT_BYTES until batch 369, which stopped being an entry's
+        bound when batch 240 began holding a page's extracted text."""
         cache = fetch_url._body_cache
         cache.clear()
-        body = "x" * fetch_url.MAX_CONTENT_BYTES
+        body = "x" * 1000
         for i in range(MAX_ENTRIES + 50):
             cache.set(f"https://example.com/{i}", (f"u{i}", body, False))
 
         assert len(cache._entries) == MAX_ENTRIES
-        ceiling = MAX_ENTRIES * fetch_url.MAX_CONTENT_BYTES
-        assert ceiling < 16 * 1024 * 1024
+        assert MAX_ENTRIES * fetch_url.HELD_CHARS < 110_000_000
         cache.clear()
 
 

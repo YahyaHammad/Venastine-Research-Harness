@@ -51,6 +51,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import threading
 import time
 from typing import Optional
@@ -63,9 +64,16 @@ from mcp.client.streamable_http import (
     streamable_http_client,
 )
 from mcp.shared.exceptions import MCPError
+from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT
+from pydantic import ValidationError
 
 import config as _harness_config
-from safety.policy_enforcement import TOKEN_CHARS, fragment_end
+from safety.policy_enforcement import (
+    REDACTION_MARKER,
+    cut_text,
+    redact_diagnostic_text,
+)
+from security import program_lookup
 from tools.builtin import _net_common
 
 logger = logging.getLogger(__name__)
@@ -93,7 +101,7 @@ TEARDOWN_BUDGET_S = _harness_config.TEARDOWN_BUDGET_S
 # payload actually carries, and the cut is visible for the reason
 # _catalog_text's is.
 #
-# The result AS A WHOLE has its own bound, `max_read_chars` (A79); see
+# The result AS A WHOLE has its own bound, `max_tool_output_chars` (A79); see
 # _normalize.
 MAX_ERROR_DETAIL_CHARS = 500
 
@@ -148,6 +156,74 @@ _HANDSHAKE = "handshake"
 _LISTING = "listing"
 _EVERY_SERVER = "every server"
 
+# `h11._headers.validate` formats `Illegal header value {!r}` with the raw
+# header bytes, which would echo an Authorization token on a leading space
+# or trailing newline. Scrub the whole value regardless of length or quotes.
+_ILLEGAL_HEADER_VALUE = re.compile(r"(Illegal header value\s+).*$", re.DOTALL)
+_AUTH_PREFIX = re.compile(r"^(?:Bearer|Basic|Token)\s+(.+)$", re.IGNORECASE)
+
+
+def _exception_text(e: BaseException) -> str:
+    """Exception message safe for logs and terminal diagnostics.
+
+    Pydantic's default `str(ValidationError)` embeds `input_value=<raw>`,
+    which leaks credentials when a malformed `env` entry reaches
+    `StdioServerParameters`. `h11`'s `LocalProtocolError` similarly embeds
+    raw header bytes (`Illegal header value b'...'`). Strip both before
+    anything sees the string.
+    """
+    if isinstance(e, ValidationError):
+        parts = []
+        for err in e.errors(include_url=False, include_input=False):
+            loc = ".".join(str(part) for part in err.get("loc", ()))
+            msg = err.get("msg") or "invalid value"
+            parts.append(f"{loc}: {msg}" if loc else msg)
+        return "; ".join(parts)
+    return _ILLEGAL_HEADER_VALUE.sub(rf"\1{REDACTION_MARKER}", str(e))
+
+
+def _config_secret_literals(cfg) -> list[str]:
+    """Literal strings from `cfg.headers` and user/project `cfg.env` that
+    must never appear in a connect failure message, longest first."""
+    if cfg is None:
+        return []
+    needles: set[str] = set()
+    headers = getattr(cfg, "headers", None)
+    if isinstance(headers, dict):
+        for value in headers.values():
+            if not isinstance(value, str):
+                continue
+            stripped = value.strip()
+            for candidate in (value, stripped):
+                if len(candidate) >= 4:
+                    needles.add(candidate)
+                    needles.add(repr(candidate))
+                    needles.add(repr(candidate.encode("utf-8", "surrogateescape")))
+            match = _AUTH_PREFIX.match(stripped)
+            if match and len(match.group(1)) >= 6:
+                needles.add(match.group(1))
+    # Plugin servers pass scrubbed/process env in cfg.env; avoid scanning
+    # os.environ values like PATH or HOME that are not mcp.json secrets.
+    if getattr(cfg, "tier", None) != "plugin":
+        env = getattr(cfg, "env", None)
+        if isinstance(env, dict):
+            for value in env.values():
+                if isinstance(value, str) and len(value) >= 6:
+                    needles.add(value)
+                    needles.add(repr(value))
+    return sorted(needles, key=len, reverse=True)
+
+
+def _scrub_reason_text(text: str, cfg=None) -> str:
+    """Redact credentials from an MCP failure string before it reaches
+    `self.failures`, `app.log`, or stderr."""
+    if not text:
+        return text
+    for needle in _config_secret_literals(cfg):
+        if needle in text:
+            text = text.replace(needle, REDACTION_MARKER)
+    return redact_diagnostic_text(text)
+
 
 class _TrackClose:
     """Records that one server's session closed cleanly, so a teardown
@@ -170,10 +246,7 @@ class _TrackClose:
         return await self._inner.__aenter__()
 
     async def __aexit__(self, *exc):
-        try:
-            result = await self._inner.__aexit__(*exc)
-        except BaseException:
-            raise
+        result = await self._inner.__aexit__(*exc)
         self._closed.add(self._name)
         return result
 
@@ -184,6 +257,28 @@ class _TrackClose:
 _loop: Optional[asyncio.AbstractEventLoop] = None
 _thread: Optional[threading.Thread] = None
 _loop_lock = threading.Lock()
+#: The clients whose manager runs on the loop (ROADMAP_v4 §166, PN30). Your
+#: mcp.json's servers share it with each plugin server's own client, and a
+#: plugin server stops when its plugin is removed or turned off; the loop
+#: stops when the last of them lets go, never under a client still
+#: connected.
+_holders: set = set()
+
+
+def _hold(client) -> asyncio.AbstractEventLoop:
+    """The loop, started if need be, with `client` holding it -- in ONE
+    step under the loop's lock, so the last client letting go cannot stop
+    the loop between this client getting it and holding it, and leave it
+    waiting on a loop that no longer runs."""
+    with _loop_lock:
+        loop = _ensure_loop_locked()
+        _holders.add(client)
+        return loop
+
+
+def _release(client) -> None:
+    with _loop_lock:
+        _holders.discard(client)
 
 
 def _metered_mcp_client(headers=None, timeout=None, auth=None):
@@ -202,21 +297,25 @@ def _metered_mcp_client(headers=None, timeout=None, auth=None):
 
 def _ensure_loop() -> asyncio.AbstractEventLoop:
     """The one MCP event loop, created on first use."""
-    global _loop, _thread
     with _loop_lock:
-        if _loop is None:
-            _loop = asyncio.new_event_loop()
-            _thread = threading.Thread(
-                target=_loop.run_forever, name="mcp-loop", daemon=True)
-            _thread.start()
-            logger.debug("Started MCP event loop thread.")
-        return _loop
+        return _ensure_loop_locked()
+
+
+def _ensure_loop_locked() -> asyncio.AbstractEventLoop:
+    global _loop, _thread
+    if _loop is None:
+        _loop = asyncio.new_event_loop()
+        _thread = threading.Thread(
+            target=_loop.run_forever, name="mcp-loop", daemon=True)
+        _thread.start()
+        logger.debug("Started MCP event loop thread.")
+    return _loop
 
 
 def _shutdown_loop(join_timeout: float = SHUTDOWN_TIMEOUT_S) -> None:
     global _loop, _thread
     with _loop_lock:
-        if _loop is None:
+        if _loop is None or _holders:
             return
         _loop.call_soon_threadsafe(_loop.stop)
         if _thread is not None:
@@ -243,24 +342,7 @@ def _detail(structured) -> str:
     rendered = " ".join(rendered.split())
     if len(rendered) <= MAX_ERROR_DETAIL_CHARS:
         return rendered
-    return rendered[:MAX_ERROR_DETAIL_CHARS - 1].rstrip() + "\u2026"
-
-
-def _cut(text: str, limit: int) -> str:
-    """The first *limit* characters of *text*, less a word the cut split.
-
-    The redactor runs after this, on the dispatch path, and cannot match
-    half a credential. So when the character past the cut is a token
-    character, the token-character run the cut ends inside goes too: the
-    rule A72 made for a shell session's dropped middle. A cut that fell
-    between two words drops nothing more.
-    """
-    if len(text) <= limit:
-        return text
-    kept = text[:limit]
-    if text[limit] in TOKEN_CHARS:
-        kept = kept[:fragment_end(kept)]
-    return kept
+    return cut_text(rendered, MAX_ERROR_DETAIL_CHARS - 1).rstrip() + "\u2026"
 
 
 def _json_chars(structured) -> Optional[int]:
@@ -323,7 +405,7 @@ def _normalize(result, tool_name: str = "") -> dict:
     .is_error); §17's sketch reads the v1 camelCase spellings and would
     silently see is_error as always-False against v2.
 
-    THE RESULT IS BOUNDED HERE, AS A WHOLE, AT `max_read_chars` (A79).
+    THE RESULT IS BOUNDED HERE, AS A WHOLE, AT `max_tool_output_chars` (A79).
     Every other producer of third-party text bounds what it hands on, and
     this one handed on anything: 10 MB of text, of structured content or
     of an error message went through whole, into the thread and the
@@ -334,11 +416,11 @@ def _normalize(result, tool_name: str = "") -> dict:
     since a JSON document cut short can read as complete. A server that
     follows the MCP spec sends structured output as text as well, so the
     text usually carries what was dropped, and the note says when it was
-    a repeat (see `_repeats`). The bound is `max_read_chars`
+    a repeat (see `_repeats`). The bound is `max_tool_output_chars`
     because it is already how much one read is, and the compaction
     headroom check measures a read against it.
     """
-    bound = int(_harness_config.MAX_READ_CHARS)
+    bound = int(_harness_config.MAX_TOOL_OUTPUT_CHARS)
     blocks = getattr(result, "content", None) or []
     kept, dropped = [], []
     for block in blocks:
@@ -356,7 +438,7 @@ def _normalize(result, tool_name: str = "") -> dict:
         dropped.append(kind)
 
     full = "\n".join(kept)
-    text = _cut(full, bound)
+    text = cut_text(full, bound)
     sent, shown = len(full), len(text)
     if dropped:
         # APPENDED, NOT SUBSTITUTED (A32). Non-text blocks (images,
@@ -388,11 +470,11 @@ def _normalize(result, tool_name: str = "") -> dict:
         # After the non-text note, so neither note is what the cut takes.
         note = (f"[MCP result cut: the server sent {sent:,} characters of "
                 f"text, and the {shown:,} shown end at the last word break "
-                f"inside the bound, max_read_chars ({bound:,})]")
+                f"inside the bound, max_tool_output_chars ({bound:,})]")
         text = f"{text}\n{note}" if text else note
         logger.warning(
             "MCP tool %s returned %d characters of text; it was cut to %d "
-            "(max_read_chars is %d) and the result says so in band.",
+            "(max_tool_output_chars is %d) and the result says so in band.",
             tool_name or "<unknown>", sent, shown, bound)
 
     structured = getattr(result, "structured_content", None)
@@ -418,7 +500,7 @@ def _normalize(result, tool_name: str = "") -> dict:
                 why = "it could not be rendered as JSON to be measured"
             else:
                 why = (f"it is {size:,} characters as JSON, and the text "
-                       f"left {room:,} of the bound, max_read_chars "
+                       f"left {room:,} of the bound, max_tool_output_chars "
                        f"({bound:,})")
             if _repeats(structured, full):
                 why += "; it repeats the server's text"
@@ -426,7 +508,7 @@ def _normalize(result, tool_name: str = "") -> dict:
             text = f"{text}\n{note}" if text else note
             logger.warning(
                 "MCP tool %s returned structured content of %s characters "
-                "with %d left of max_read_chars; it was dropped and the "
+                "with %d left of max_tool_output_chars; it was dropped and the "
                 "result says so in band.",
                 tool_name or "<unknown>",
                 "unmeasurable" if size is None else size, room)
@@ -436,6 +518,50 @@ def _normalize(result, tool_name: str = "") -> dict:
     if structured is not None:
         out["result"] = structured
     return out
+
+
+class _Cancelled(Exception):
+    """The caller's cancel token fired while a call was in flight."""
+
+
+#: The SDK's codes for a connection that is gone or a request nobody
+#: answered: after either, a plugin's server is started again (PN30). A
+#: JSON-RPC error a server sends about the call itself is not one -- but a
+#: server can SEND either code, and the SDK raises the same error for it,
+#: so a ping decides (PN46, the owner's answer in batch 274).
+_BROKEN_CODES = frozenset({CONNECTION_CLOSED, REQUEST_TIMEOUT})
+#: How long a server has to answer that ping.
+PING_TIMEOUT_S = 5.0
+
+
+def _bounded_error(text: str) -> str:
+    """An error's text as a result's would be: at most `max_tool_output_chars`,
+    with a note when cut. A server's own message went to the model whole
+    (batch 274), where A79 bounds its results."""
+    bound = int(_harness_config.MAX_TOOL_OUTPUT_CHARS)
+    if len(text) <= bound:
+        return text
+    return (cut_text(text, bound) + f" [MCP error cut: it had {len(text):,} "
+            f"characters, and the first {bound:,} are shown, max_tool_output_chars]")
+
+
+def _result(future, timeout: float, cancel):
+    """`future.result(timeout)`, checking `cancel` (anything with a
+    `cancelled()` method) every 0.2 s when there is one."""
+    if cancel is None:
+        return future.result(timeout=timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        try:
+            return future.result(timeout=min(left, 0.2))
+        except TimeoutError:
+            if future.done():
+                raise
+            if cancel.cancelled():
+                raise _Cancelled from None
 
 
 class MCPClient:
@@ -464,6 +590,11 @@ class MCPClient:
         self._shutdown: Optional[asyncio.Event] = None
         self._done: Optional[asyncio.Event] = None
         self._task = None
+        # Servers whose last call failed below MCP's own error reporting --
+        # the protocol, the clock or the transport -- rather than with an
+        # error the server sent. A plugin's server is restarted after one
+        # (PN30); your own servers' calls do not read it.
+        self.broken: set = set()
 
     # -- connection ------------------------------------------------------
 
@@ -475,7 +606,11 @@ class MCPClient:
             return stdio_client(StdioServerParameters(
                 command=cfg.command,
                 args=[str(a) for a in cfg.args],
-                env=cfg.env or None,
+                # The SDK hands a server twelve variables, not this
+                # process's environment, so the one that keeps the
+                # current folder out of its lookups is added here
+                # (ROADMAP_v3 §146, BN7).
+                env=program_lookup.server_env(cfg.env) or None,
                 cwd=cfg.cwd,
             ))
         if cfg.transport == "sse":
@@ -540,7 +675,7 @@ class MCPClient:
 
     @staticmethod
     def _reason(e: BaseException, budget: Optional[float] = None,
-                step: str = _HANDSHAKE) -> str:
+                step: str = _HANDSHAKE, *, cfg=None) -> str:
         """Why a server is unusable, in one string for BOTH consumers.
 
         Batch 121, from the owner's log: `MCP server 'joplin' failed to
@@ -561,7 +696,7 @@ class MCPClient:
         (MC3). A server still connecting when the limit for every server
         ran out says that limit, not its own (MC2).
         """
-        text = str(e)
+        text = _scrub_reason_text(_exception_text(e), cfg)
         if step == _LISTING:
             if isinstance(e, TimeoutError) and not text and budget is not None:
                 return (f"{type(e).__name__} (connected, but no tool listing "
@@ -679,7 +814,8 @@ class MCPClient:
                     # One unreachable server must never take down the
                     # others, or a single stale entry makes the whole
                     # harness unusable. §17's sketch had no try/except here.
-                    why = self._reason(e, SERVER_CONNECT_TIMEOUT_S, step)
+                    why = self._reason(e, SERVER_CONNECT_TIMEOUT_S, step,
+                                       cfg=cfg)
                     self.failures[name] = why
                     logger.warning("MCP server %r failed to connect: %s",
                                    name, why)
@@ -697,7 +833,7 @@ class MCPClient:
                 await self._shutdown.wait()
         except Exception as e:
             logger.warning("MCP server %r did not close cleanly: %s",
-                           name, self._reason(e))
+                           name, self._reason(e, cfg=cfg))
         finally:
             settled.set()
 
@@ -740,7 +876,7 @@ class MCPClient:
             raise RuntimeError(
                 "connect_all() on an MCP client that is already connected; "
                 "call disconnect_all() first")
-        loop = _ensure_loop()
+        loop = _hold(self)
         window = _connect_window(timeout)
 
         async def _start():
@@ -785,25 +921,20 @@ class MCPClient:
             self._catalogs.clear()
             self._tasks = {}
             self._task = None
+            _release(self)
             _shutdown_loop()
             raise
 
     # -- calling ---------------------------------------------------------
 
-    def list_tools(self, server_name: str, timeout: float = 30.0):
-        """The server's tool catalogue. Serves the connect-time cache
-        (F8) -- the one MCP call that had no protocol timeout -- and
-        crosses the bridge only on a miss. A copy comes back, so a
-        caller cannot mutate the cache."""
-        cached = self._catalogs.get(server_name)
-        if cached is not None:
-            return list(cached)
-        client = self.clients[server_name]
-        fut = asyncio.run_coroutine_threadsafe(client.list_tools(), _ensure_loop())
-        return fut.result(timeout=timeout).tools
+    def list_tools(self, server_name: str):
+        """The server's tool catalogue from the connect-time cache (F8).
+        A copy comes back, so a caller cannot mutate the cache."""
+        return list(self._catalogs[server_name])
 
     def call_tool(self, server_name: str, tool_name: str, params: dict,
-                  timeout: float = DEFAULT_CALL_TIMEOUT_S) -> dict:
+                  timeout: float = DEFAULT_CALL_TIMEOUT_S,
+                  cancel=None) -> dict:
         """The synchronous entry point every ToolSpec.handler calls.
 
         Looks ordinary to registry.dispatch() regardless of whether the
@@ -834,21 +965,32 @@ class MCPClient:
         coro = client.call_tool(tool_name, params,
                                read_timeout_seconds=protocol_timeout)
         future = asyncio.run_coroutine_threadsafe(coro, loop)
+        self.broken.discard(server_name)
         try:
-            return _normalize(future.result(timeout=timeout), tool_name)
+            return _normalize(_result(future, timeout, cancel), tool_name)
+        except _Cancelled:
+            # ROADMAP_v4 §166 (PN30): a plugin tool's call is cancellable, as
+            # its own tools' calls are. Cancelling the future cancels the
+            # SDK's request task, which tells the server.
+            future.cancel()
+            return {"error": f"MCP tool {tool_name!r} was cancelled"}
         except MCPError as e:
             # v2 raises for protocol-level failures -- including timeout,
             # which is code -32001 -- where v1 reported everything in
             # band. Map onto the same {"error": ...} convention so the
             # loop keeps exactly one error shape to understand.
-            return {"error": f"MCP call failed: {e}"}
+            if e.code in _BROKEN_CODES and not self._answers(client, loop):
+                self.broken.add(server_name)
+            return {"error": _bounded_error(f"MCP call failed: {e}")}
         except TimeoutError:
             # The protocol timeout should have fired first. Reaching here
             # means the loop itself is wedged; cancel so the coroutine
             # can't outlive the call.
+            self.broken.add(server_name)
             future.cancel()
             return {"error": f"MCP tool {tool_name!r} timed out after {timeout}s"}
         except Exception as e:
+            self.broken.add(server_name)
             # LAST, so the two specific branches above keep their handling
             # (notably future.cancel()). MCPError is not the only thing v2
             # raises: an outputSchema violation surfaces as a bare
@@ -859,7 +1001,29 @@ class MCPClient:
             # passes -- on one buggy third-party server. D23 promises this
             # function returns ONE error shape; that has to mean always.
             logger.debug("MCP call raised", exc_info=True)
-            return {"error": f"MCP call failed: {type(e).__name__}: {e}"}
+            return {"error": _bounded_error(
+                f"MCP call failed: {type(e).__name__}: {e}")}
+
+    @staticmethod
+    def _answers(client, loop) -> bool:
+        """Whether the session still answers a ping within PING_TIMEOUT_S:
+        the line between a server that sent a broken code and one whose
+        connection is gone (PN46)."""
+        # Through the session: `Client.send_ping` warns on every use, since
+        # MCP's 2026-07-28 revision removed ping. A server on that revision
+        # answers -32601, which is an answer (measured on SDK 2.3.0).
+        future = asyncio.run_coroutine_threadsafe(
+            client.session.send_ping(), loop)
+        try:
+            future.result(timeout=PING_TIMEOUT_S)
+            return True
+        except MCPError as e:
+            # A server that refuses the ping still answered it; only the
+            # SDK's own codes say nothing did.
+            return e.code not in _BROKEN_CODES
+        except Exception:  # noqa: BLE001 - any other failure is no answer
+            future.cancel()
+            return False
 
     # -- shutdown --------------------------------------------------------
 
@@ -907,6 +1071,7 @@ class MCPClient:
         """
         budget = TEARDOWN_BUDGET_S if timeout is None else timeout
         if self._task is None or _loop is None:
+            _release(self)
             _shutdown_loop()
             return
 
@@ -954,4 +1119,5 @@ class MCPClient:
         self._closed.clear()
         self._tasks = {}
         self._task = None
+        _release(self)
         _shutdown_loop(join_timeout=remaining())

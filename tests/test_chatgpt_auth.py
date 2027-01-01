@@ -253,6 +253,18 @@ class TestStartingASignIn:
         assert _query(sign_in.url)["code_challenge"] == expected
         assert 43 <= len(sign_in.verifier) <= 128
 
+    def test_closing_it_does_not_keep_the_person_waiting(self, home, openai):
+        """The listener's loop looks up every half second unless it is told
+        otherwise, and closing waits for it. The quickest of three, so that a
+        busy machine does not decide it."""
+        def closing():
+            sign_in = chatgpt_auth.start(get=openai.get)
+            began = time.monotonic()
+            sign_in.close()
+            return time.monotonic() - began
+
+        assert min(closing() for _ in range(3)) < 0.3
+
     def test_the_host_id_is_made_once_and_kept(self, home, openai):
         first = chatgpt_auth.start(get=openai.get)
         first.close()
@@ -1053,14 +1065,13 @@ class TestAVersionOneFile:
 
 class TestStatus:
     def test_it_follows_the_file(self, home, openai):
-        assert chatgpt_auth.status() == chatgpt_auth.Status(False, False,
-                                                            False, None)
+        assert chatgpt_auth.status() == chatgpt_auth.Status(False, False, False)
         _sign_in(openai)
         now = chatgpt_auth.status()
         assert now.signed_in and now.plan_usage and now.registered
         chatgpt_auth.sign_out(post=openai.post)
         assert chatgpt_auth.status() == chatgpt_auth.Status(False, False,
-                                                            True, None, "", 1)
+                                                            True, "", 1)
 
     def test_connected_providers_names_the_plan_while_signed_in(self, home,
                                                                 openai):

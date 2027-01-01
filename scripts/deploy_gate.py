@@ -25,10 +25,11 @@ THE VERDICTS, in the order they are decided:
     own CI decides that one.
   * refuse -- a required workflow's push run did not succeed, or a counted
     check run ended in anything but success or skipped. COUNTED means every
-    check run on the commit except the deploy workflow's own and GitHub's
-    `dynamic` runs (Dependabot's version updates), which check nothing about
-    the code. So a job a workflow lets fail (compat's py313-info) refuses,
-    and so does a scheduled run that failed on the same commit.
+    check run on the commit except the deploy workflow's own, wiki.yml's,
+    which copies the released pages to the wiki, and GitHub's `dynamic` runs
+    (Dependabot's version updates): none of them checks the code. So a job a workflow lets fail (compat's py313-info and
+    py314-info) refuses, and so does a scheduled run that failed on the
+    same commit.
   * refuse -- code scanning has an open alert on `main` of security
     severity high or critical (batch 170, the owner's choice). CodeQL on a
     push uploads its alerts and fails nothing -- the `CodeQL` check is
@@ -44,9 +45,11 @@ THE VERDICTS, in the order they are decided:
   * deploy -- none of the above.
 
 A STRANDED WAIT IS ASKED AGAIN, NOT ENDED (batch 211, the owner's choice).
-Pushing a release tag re-runs CI on `main`'s tip, and those runs count: the
-rule is every check on the commit. But deploy-demo.yml wakes only for runs
-on `main`, so the last of those found the tag's runs still going, said
+Pushing a release tag runs publish.yml on `main`'s tip, and that run counts:
+the rule is every check on the commit. (A tag re-ran every CI workflow too,
+until they were limited to pull requests and `main`.) But deploy-demo.yml
+wakes only for runs on `main`, so the last of those found the tag's still
+going, said
 WAIT, and ended, and nothing woke the deploy again. No release commit
 deployed: all seven runs for 4a08b96 (v0.3.3) ended in WAIT. With
 `--linger SECONDS` the gate asks again every LINGER_POLL_S while the wait
@@ -77,6 +80,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 DEPLOY_WORKFLOW = ".github/workflows/deploy-demo.yml"
+WIKI_WORKFLOW = ".github/workflows/wiki.yml"
 BRANCH = "main"
 API = "https://api.github.com"
 
@@ -86,11 +90,15 @@ PASSED = frozenset({"success", "skipped"})
 # GitHub's own runs (Dependabot's version updates, Pages builds). They show
 # on the commit as check runs and say nothing about whether its code passes.
 IGNORED_EVENTS = frozenset({"dynamic"})
+# Workflows that check nothing about the code. wiki.yml runs on the release
+# tag, so it shows on `main`'s tip: a wiki that could not be pushed to would
+# otherwise hold back a demo it has nothing to do with.
+UNCOUNTED_WORKFLOWS = frozenset({DEPLOY_WORKFLOW, WIKI_WORKFLOW})
 # An open code scanning alert at one of these security severities holds the
 # deploy. Medium and low security alerts, and quality notes, which carry no
 # security severity at all, are triaged rather than gated.
 BLOCKING_SEVERITIES = frozenset({"critical", "high"})
-# How often a stranded wait asks again. A release tag's CI finished within
+# How often a stranded wait asks again. A release tag's runs finished within
 # two minutes of main's on 4a08b96; deploy-demo.yml gives it twenty.
 LINGER_POLL_S = 30
 # Seams for the tests, which must not wait in real time.
@@ -152,25 +160,24 @@ def _matches(patterns, branch: str) -> bool:
     return hit
 
 
-def _push_reaches(push, branch: str, where: str) -> bool:
+def _push_reaches(push, where: str) -> bool:
     if push is None:
         return True
     if push.get("paths") is not None or push.get("paths-ignore") is not None:
         raise GateError(
-            f"{where} filters its push trigger by path, so a push to {branch} "
+            f"{where} filters its push trigger by path, so a push to {BRANCH} "
             f"can leave it unrun and the gate would wait for it forever")
     branches, ignored = push.get("branches"), push.get("branches-ignore")
     if branches is not None:
-        return _matches(branches, branch)
+        return _matches(branches, BRANCH)
     if ignored is not None:
-        return not _matches(ignored, branch)
+        return not _matches(ignored, BRANCH)
     # `tags:` alone means tag pushes only (publish.yml).
     return push.get("tags") is None and push.get("tags-ignore") is None
 
 
-def required_workflows(workflow_dir: Path = WORKFLOW_DIR,
-                       branch: str = BRANCH) -> list:
-    """Every workflow a push to `branch` runs, except the deploy itself."""
+def required_workflows(workflow_dir: Path = WORKFLOW_DIR) -> list:
+    """Every workflow a push to `BRANCH` runs, except the deploy itself."""
     found = []
     for path in sorted(workflow_dir.glob("*.y*ml")):
         rel = f".github/workflows/{path.name}"
@@ -180,14 +187,14 @@ def required_workflows(workflow_dir: Path = WORKFLOW_DIR,
         triggers = _triggers(doc)
         if "push" not in triggers:
             continue
-        if not _push_reaches(triggers["push"], branch, rel):
+        if not _push_reaches(triggers["push"], rel):
             continue
         if not doc.get("name"):
             raise GateError(f"{rel} has no `name:`, which is what a "
                             f"workflow_run trigger lists")
         found.append(Workflow(rel, doc["name"]))
     if not found:
-        raise GateError(f"no workflow runs on a push to {branch}; there is "
+        raise GateError(f"no workflow runs on a push to {BRANCH}; there is "
                         f"nothing to wait for, so nothing may deploy")
     return found
 
@@ -196,18 +203,18 @@ def required_workflows(workflow_dir: Path = WORKFLOW_DIR,
 # ---- The verdict ----------------------------------------------------------
 # ---------------------------------------------------------------------------
 
-def _trigger_verdict(trigger: Trigger, branch: str):
+def _trigger_verdict(trigger: Trigger):
     if trigger.kind == "workflow_run":
         expected = (trigger.run_event, trigger.head_branch,
                     trigger.head_repository)
-        if expected != ("push", branch, trigger.repository):
+        if expected != ("push", BRANCH, trigger.repository):
             return Verdict(REFUSE, [
                 f"woken by a {trigger.run_event or '?'} run on "
                 f"{trigger.head_repository or '?'}:{trigger.head_branch or '?'}"
-                f", not a push to {branch} in {trigger.repository}"])
+                f", not a push to {BRANCH} in {trigger.repository}"])
         return None
     if trigger.kind == "workflow_dispatch":
-        if trigger.dry_run or trigger.ref != f"refs/heads/{branch}":
+        if trigger.dry_run or trigger.ref != f"refs/heads/{BRANCH}":
             return Verdict(REHEARSE, [
                 f"a manual run on {trigger.ref or '?'} with "
                 f"dry_run={str(trigger.dry_run).lower()}: build, scan and "
@@ -219,28 +226,27 @@ def _trigger_verdict(trigger: Trigger, branch: str):
 
 
 def decide(sha: str, main_sha: str, required: list, runs: list,
-           check_runs: list, trigger: Trigger, branch: str = BRANCH,
-           alerts: list = ()) -> Verdict:
+           check_runs: list, trigger: Trigger, alerts: list = ()) -> Verdict:
     """`runs` is the Actions runs API's list for the commit; `check_runs`
     the check-runs API's latest list for it; `alerts` the open code
-    scanning alerts on `branch`."""
-    early = _trigger_verdict(trigger, branch)
+    scanning alerts on `BRANCH`."""
+    early = _trigger_verdict(trigger)
     if early is not None:
         return early
     if sha != main_sha:
         return Verdict(SUPERSEDED, [
-            f"{sha[:12]} is not {branch}'s tip ({main_sha[:12]})"])
+            f"{sha[:12]} is not {BRANCH}'s tip ({main_sha[:12]})"])
 
     failed, pending = [], []
     # Whether anything unfinished will wake deploy-demo.yml when it ends:
-    # only a push run on `branch` of a required workflow does, since those
+    # only a push run on `BRANCH` of a required workflow does, since those
     # are exactly the workflows its `workflow_run` trigger lists.
     wakes = False
     required_paths = {wf.path for wf in required}
     for wf in required:
         mine = [r for r in runs
                 if r.get("path") == wf.path and r.get("event") == "push"
-                and r.get("head_branch") == branch]
+                and r.get("head_branch") == BRANCH]
         if not mine:
             pending.append(f"{wf.name}: no push run yet")
             wakes = True
@@ -256,7 +262,7 @@ def decide(sha: str, main_sha: str, required: list, runs: list,
     counted = 0
     for check in check_runs:
         run = suites.get((check.get("check_suite") or {}).get("id"))
-        if run is not None and (run.get("path") == DEPLOY_WORKFLOW
+        if run is not None and (run.get("path") in UNCOUNTED_WORKFLOWS
                                 or run.get("event") in IGNORED_EVENTS):
             continue
         counted += 1
@@ -268,7 +274,7 @@ def decide(sha: str, main_sha: str, required: list, runs: list,
         if check.get("status") != "completed":
             pending.append(f"{label}: {check.get('status')}")
             if (run is not None and run.get("event") == "push"
-                    and run.get("head_branch") == branch
+                    and run.get("head_branch") == BRANCH
                     and run.get("path") in required_paths):
                 wakes = True
         elif check.get("conclusion") not in PASSED:
@@ -293,7 +299,7 @@ def decide(sha: str, main_sha: str, required: list, runs: list,
         f"{len(required)} workflows and {counted} check runs on "
         f"{sha[:12]}, every one passed",
         f"no open code scanning alert of high or critical severity on "
-        f"{branch} ({len(alerts)} open in all)"])
+        f"{BRANCH} ({len(alerts)} open in all)"])
 
 
 # ---------------------------------------------------------------------------
@@ -331,9 +337,8 @@ def _pages(url: str, key, token: str) -> list:
         page += 1
 
 
-def fetch_tip(repo: str, token: str, api: str = API,
-              branch: str = BRANCH) -> str:
-    return _get(f"{api}/repos/{repo}/git/ref/heads/{branch}",
+def fetch_tip(repo: str, token: str, api: str = API) -> str:
+    return _get(f"{api}/repos/{repo}/git/ref/heads/{BRANCH}",
                 token)["object"]["sha"]
 
 
@@ -349,24 +354,23 @@ def fetch_record(repo: str, sha: str, token: str, api: str = API) -> tuple:
     return runs, checks
 
 
-def fetch_alerts(repo: str, token: str, api: str = API,
-                 branch: str = BRANCH) -> list:
-    """The open code scanning alerts on `branch`. Unreadable is a stop, not
+def fetch_alerts(repo: str, token: str, api: str = API) -> list:
+    """The open code scanning alerts on `BRANCH`. Unreadable is a stop, not
     an empty list: a repository with code scanning off, or a token without
     `security-events: read`, answers 403 or 404, and either would otherwise
     read as "no alerts"."""
     try:
         return _pages(f"{api}/repos/{repo}/code-scanning/alerts"
-                      f"?ref=refs/heads/{branch}&state=open", None, token)
+                      f"?ref=refs/heads/{BRANCH}&state=open", None, token)
     except GateError as exc:
-        raise GateError(f"the code scanning alerts on {branch} could not be "
+        raise GateError(f"the code scanning alerts on {BRANCH} could not be "
                         f"read, so nothing may deploy: {exc}") from None
 
 
 def evaluate(trigger: Trigger, sha: str, token: str, api: str = API,
              workflow_dir: Path = WORKFLOW_DIR) -> Verdict:
     """The verdict for `sha`, asking GitHub only what is left to ask."""
-    early = _trigger_verdict(trigger, BRANCH)
+    early = _trigger_verdict(trigger)
     if early is not None:
         return early
     required = required_workflows(workflow_dir)
@@ -416,7 +420,7 @@ def main(argv=None) -> int:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN", "")
     api = os.environ.get("GITHUB_API_URL", API)
     try:
-        if not token and _trigger_verdict(trigger, BRANCH) is None:
+        if not token and _trigger_verdict(trigger) is None:
             raise GateError("no GITHUB_TOKEN or GH_TOKEN to read the checks with")
         deadline = _clock() + args.linger
         verdict = evaluate(trigger, args.sha, token, api)

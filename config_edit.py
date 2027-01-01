@@ -19,7 +19,7 @@ the cycle cannot form from this end either.
 FOUR RULES, all of them load-bearing.
 
 1. A PROPOSED CHANGE IS VALIDATED AS THE BYTES IT WILL BECOME. `propose()`
-   applies the edit to a round-trip tree, dumps it to text, re-parses THAT
+   applies the edit, dumps it to text, re-parses THAT
    TEXT with `config_schema`'s own safe reader, and validates the result. Not
    the in-memory tree: the round-trip parser hands back its own scalar types,
    and what the next launch reads is bytes. Validating anything else would be
@@ -58,7 +58,7 @@ FOUR RULES, all of them load-bearing.
    `file_ops._protected_path_error` denies a path carrying a `.venastine`
    SEGMENT and nothing else, so `<install>/config.yaml` comes back allowed.
    What actually holds is weaker and still real: `write` and `edit` ship
-   DENIED in `tool_permissions` and cannot be enabled at runtime, and
+   `disabled` in `tools` and cannot be enabled at runtime, and
    `security/protected_paths` makes a workspace overlapping the harness tree
    a startup error -- so the install tree is never inside the workspace and
    a write there is approval-gated rather than auto-approved. That module's
@@ -66,13 +66,21 @@ FOUR RULES, all of them load-bearing.
    worse than none.
    `AUTHORITY_EFFECT` below is that sentence, per key, and it is the reason
    the gate is not a generic "are you sure".
+
+AND ONE RULE THE REST SERVES (ROADMAP_v4 §177, CV15): every setting can be
+found and changed from here without knowing its name and without opening the
+file. A list or a table is changed one entry at a time, through the same
+`propose` and `commit` as a number.
 """
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import dataclasses
 import io
 import os
+import re
 import tempfile
 import types
 import typing
@@ -81,12 +89,9 @@ from typing import Any, Optional
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
+import config_catalog
+import config_moves
 import config_schema
-
-# The two nested tables, whose leaves are addressed `<table>.<tool>`. Named
-# once: the catalogue skips them as rows of their own and expands them
-# instead, and every other reference derives from this.
-TABLES = ("tool_permissions", "tool_approvals")
 
 #: What each authority key actually permits, in one sentence, for the
 #: confirmation that gates it. NOT a generic "are you sure" -- the whole
@@ -148,19 +153,45 @@ AUTHORITY_EFFECT = {
         "classifier's judgement, and still run without asking you. Higher "
         "lets more through; at 1, a command the harness knows uses the "
         "network may run on the model's word."),
-    "allow_insecure_sandbox_fallback": (
-        "whether a shell command may run WITHOUT the container when neither "
-        "Docker nor Podman can run one -- on the host, with your files."),
-    "auto_approve_sandbox_fallback": (
-        "whether that fallback to the host happens without asking you "
-        "first."),
-    "allow_wsl_backend": (
+    "plugins_enabled": (
+        "whether the plugins you installed load. Their skills and agents "
+        "become part of the model's instructions in every project you have "
+        "not turned them off in."),
+    "plugin_marketplace": (
+        "which GitHub repository /plugin install fetches plugins from, and "
+        "calls reviewed in its trust modal. What a plugin from there says "
+        "becomes part of the model's instructions once you install it."),
+    "plugin_tool_isolation": (
+        "where a plugin's tools and MCP servers run: in a container of their "
+        "own, or as a "
+        "process on this computer. As a process, only Linux can hold them "
+        "to the access you granted; elsewhere they can read, write and send "
+        "anything you can."),
+    "host_commands": (
+        "whether the agent can choose your native shell, with your files and "
+        "network, and whether it asks first. `allowed` runs arbitrary code "
+        "on this computer without asking, even when shell_approval_mode is "
+        "always, the host fallback included. Anything but `disabled` also "
+        "activates host_fallback, host_inherit_environment and "
+        "host_no_limits where they are on."),
+    "host_fallback": (
+        "whether a command that names no backend can run on your machine "
+        "when no container runtime answers. Needs host_commands."),
+    "host_inherit_environment": (
+        "whether commands on your own shell get your environment and PATH, "
+        "including possible credentials. Needs host_commands."),
+    "host_no_limits": (
+        "whether commands on your own shell run without Unix CPU, memory and "
+        "file-size limits. Needs host_commands."),
+    "wsl_commands": (
         "whether the agent may ask for a command to run in WSL instead "
-        "of the container. WSL is not a sandbox: it reaches this "
-        "harness's own config and authority files, has no memory or "
-        "process limits, and can start Windows programs with your full "
-        "authority."),
-    "allow_ssh_backend": (
+        "of the container, and whether it asks you first. WSL is not a "
+        "sandbox: it reaches this harness's own config and authority files, "
+        "has no memory or process limits, and can start Windows programs "
+        "with your full authority. `allowed` runs ordinary commands there "
+        "without asking under tiered, contained and classified; root "
+        "commands still ask."),
+    "ssh_commands": (
         "whether the agent may ask for a command to run on the remote "
         "host you configured, instead of the container. That is another "
         "machine this harness cannot inspect: no isolation, no memory or "
@@ -196,18 +227,22 @@ AUTHORITY_EFFECT = {
         "whether root in the container can make a device node or give a "
         "program file capabilities in the workspace. Off lets a command "
         "leave either for a Linux host to open or run with more privilege."),
-    "sandbox_min_free_disk_mb": (
+    "shell_min_free_disk_mb": (
         "how little free space a disk a command writes to may be left "
         "with before the harness stops the command. 0 lets a command fill "
         "the disk, this harness's own database's included."),
-    "sandbox_max_disk_growth_mb": (
+    "shell_max_disk_growth_mb": (
         "how much of a disk one command may use before the harness stops "
         "it. A command that downloads or installs more than this is "
         "stopped part way; 0 sets no limit."),
-    "sandbox_max_file_mb": (
+    "shell_max_file_mb": (
         "how large one file a container or host-fallback command writes "
         "may grow. A program writing a larger one is killed part way, its "
         "file cut at the limit; 0 sets no limit."),
+    "sandbox_pass_proxy": (
+        "whether, under Podman, a sandbox command with network access gets "
+        "this computer's proxy settings. On, the command and the agent can "
+        "read them, a user name and password in the address included."),
     "redact_tool_outputs": (
         "whether secrets are stripped from tool output before it reaches "
         "the model and the transcript."),
@@ -234,16 +269,35 @@ AUTHORITY_EFFECT = {
     "critic_model": (
         "which provider the grounding and critic passes are sent to. It "
         "receives the claims and the sources."),
+    "fallback_model": (
+        "which provider a conversation is sent to when its own provider "
+        "stops a reply for its content. It receives everything the first "
+        "one was sent."),
     "embedder_model": (
         "which provider claim and source text is sent to for similarity "
         "scoring."),
-    "tool_permissions": (
-        "whether a tool may be called at all. This is the global floor -- "
-        "no agent, skill or approval can widen it (D14)."),
-    "tool_approvals": (
-        "whether a tool stops to ask you before it runs. Turning one off "
-        "removes a prompt you would otherwise see."),
+    "tools": (
+        "whether a tool may be called at all, and whether it stops to ask "
+        "you. `disabled` is the global floor: no agent, skill or approval "
+        "can widen it (D14). `allowed` removes a prompt you would otherwise "
+        "see."),
+    "read_only_commands": (
+        "which commands count as only looking. Each one here can run "
+        "without asking under tiered, wherever every argument is inside the "
+        "workspace, so a command that can write does not belong."),
+    "network_allowed_commands": (
+        "which commands get network access inside the sandbox. Each one here "
+        "can download and send."),
 }
+
+#: The authority keys `/config` writes WITHOUT stopping to confirm. Turning
+#: one on shows its `AUTHORITY_EFFECT` sentence as a warning beside the
+#: write; turning it off says nothing extra. Everything else about them is
+#: any authority key's: no settings file, environment variable or tool call
+#: can set one. The owner's choice, key by key
+#: (docs/devlog/YahyaHammad/sandbox-proxy-setting.md), so a key is added here
+#: by name and never by a rule.
+WARNED_KEYS = frozenset({"sandbox_pass_proxy"})
 
 #: config.yaml key -> the settings.json path that outranks it. Declared here
 #: rather than derived, because only one of the three sources IS a table:
@@ -254,8 +308,10 @@ AUTHORITY_EFFECT = {
 #: keys, so an added settings key that silently stops matching shows up as a
 #: failure rather than as a `/config` that quietly reports the wrong winner.
 _SETTINGS_OVERRIDES = {
-    "model_name": "default_model",
-    "default_effort": "effort",
+    "default_provider": "default_provider",
+    "default_model": "default_model",
+    "effort": "effort",
+    "max_token_budget": "max_token_budget",
     "ensemble_mode": "ensemble_mode",
     "authority_adjustment_cap": "source_scoring.authority_adjustment_cap",
     "scholar_venue_weight": "source_scoring.venue_weight",
@@ -266,9 +322,22 @@ _SETTINGS_OVERRIDES = {
     "scholar_min_citation_age_days": "source_scoring.min_citation_age_days",
     # main.py:resolve_review states the precedence in so many words --
     # `research.subagent_review > config.SUBAGENT_REVIEW` -- and this table
-    # was missing it, so `/config subagent_review` reported nothing
-    # outranking a key a settings file silently wins.
-    "subagent_review": "research.subagent_review",
+    # was missing it, so `/config research_review` (`subagent_review` then)
+    # reported nothing outranking a key a settings file silently wins.
+    "research_review": "research.subagent_review",
+    "research_approval_mode": "research.approval_mode",
+    "research_unattended": "research.unattended",
+    **{f"confidence_{key}": f"confidence.{key}" for key in (
+        "grounding_weight_factor", "critic_weight_factor",
+        "assumption_flag_penalty", "non_factual_score_cap",
+        "source_quality_floor", "authority_full_credit",
+        "grounding_weights", "tier_thresholds")},
+    **{f"source_{key}": f"source_scoring.{key}" for key in (
+        "window_chars", "max_windows", "claim_min_chars", "top_k")},
+    "theme": "tui.theme",
+    "animations": "tui.animations",
+    "show_thinking": "tui.show_thinking",
+    "todo_position": "tui.todo_position",
 }
 
 
@@ -292,12 +361,9 @@ def settings_overrides() -> dict:
 class KeyRow:
     """One addressable name in `config.yaml`, as `/config` shows it.
 
-    `name` is what the user types: a top-level key, or `<table>.<tool>` for
-    the 45 leaves of the two permission tables. All 23 tool names appear in
-    `tool_permissions`; all but `shell` appear in `tool_approvals`, whose
-    approval is governed solely by `shell_approval_mode` -- so the prefix
-    is not decoration, it is the only thing that tells
-    `tool_permissions.shell` from `tool_approvals.read`.
+    `name` is what the user types: a top-level key, or an entry of a table --
+    `tools.read`, `compaction_target_ratios.3`, `sites.domains.example.org`,
+    `models.gpt-4.1.context_window`.
 
     TWO VALUES, NOT ONE, and keeping them apart is batch 85's whole subject.
     `in_file` is what `config.yaml` says: the thing `/config` edits and the
@@ -315,7 +381,7 @@ class KeyRow:
     """
 
     name: str
-    kind: str          # "scalar" | "pair" | "container"
+    kind: str          # "scalar" | "pair" | "words" | "ordered" | "table"
     values: str        # the possible values, as a person reads them
     in_file: Any       # what config.yaml says right now
     in_session: Any    # what this process is running
@@ -345,9 +411,25 @@ class KeyRow:
     takes_text: bool = False
     #: True when the field accepts None, so a word in `NULL_WORDS` clears it.
     nullable: bool = False
-    #: ROADMAP_v3 §149 (ST9, ST15). Known and not read: shown as retired,
-    #: and written only back to the value that means "not set".
-    retired: bool = False
+    #: The closed list of values this takes, or () when there is none.
+    choices: tuple = ()
+    #: True for an entry of `models` or `sites`: a person's own, which can be
+    #: taken out again.
+    removable: bool = False
+
+    @property
+    def says(self) -> str:
+        """The value in the file, for a line with room for one. A table of a
+        person's own entries is counted by entry, not by its parts."""
+        if self.name in config_schema.OPEN_TABLES:
+            count = sum(len(part or ()) for part in self.in_file.values())
+            return f"{count} of your own"
+        return shown(self.in_file)
+
+    @property
+    def setting(self) -> config_catalog.Setting:
+        """The group, level and summary. An entry answers with its table's."""
+        return config_catalog.SETTINGS[self.name.partition(".")[0]]
 
     @property
     def outranked_by(self) -> Optional[str]:
@@ -361,7 +443,9 @@ class KeyRow:
 
     @property
     def settable(self) -> bool:
-        return self.kind in ("scalar", "pair")
+        """Whether a value can be typed for this name. A table is changed
+        through its entries, each a row of its own (CV18)."""
+        return self.kind != "table"
 
     @property
     def pending(self) -> bool:
@@ -379,16 +463,14 @@ class KeyRow:
         file is taken at startup: there is nothing a snapshot would know
         that this does not.
 
-        A CONTAINER IS NEVER PENDING. The document hands back the list or
-        dict YAML spells where the model holds the frozenset or tuple its
-        consumers rely on, so the two differ for every one of the sixteen,
-        always -- and nothing can write one from here anyway, so there is
-        nothing for such a row to be pending about. Without this line every
-        container row read `pending restart` from launch.
+        A LIST IS COMPARED BY WHAT IT HOLDS (ROADMAP_v4 §177, CV20). The
+        document hands back the list YAML spells where the model may hold
+        something else, so equality of the objects would say every list was
+        pending from launch.
         """
         if not self.settable:
             return False
-        if self.in_file == self.in_session:
+        if _comparable(self.in_file) == _comparable(self.in_session):
             return False
         if self.environment_variable:
             return os.environ.get(self.environment_variable) is None
@@ -400,8 +482,10 @@ class KeyRow:
 
         Values first, current second: the panel gives an entry two rendered
         rows and DROPS the rest, so the order is what survives a narrow
-        terminal. What someone browsing needs is what they are allowed to
-        type; the value in the file is the useful second half.
+        terminal. What someone completing a name needs is what they are
+        allowed to type; the value in the file is the useful second half.
+        What the setting is FOR is `setting.summary`, which the list `/config`
+        opens has the room to show.
 
         THE FILE'S VALUE, because this panel is an editor and the file is
         what it edits. `pending` is how the running process gets its say in
@@ -411,8 +495,6 @@ class KeyRow:
         reason.
         """
         parts = [self.values, f"now {shown(self.in_file)}"]
-        if self.retired:
-            parts.insert(0, f"retired, see {config_schema.RETIRED_TO}")
         if self.remembered is not None:
             provider, model = self.remembered
             parts.append(f"remembered {provider} | {model}")
@@ -464,6 +546,12 @@ def _round_trip() -> YAML:
     return yaml
 
 
+#: The draft that `read_text` and `document` answer from, inside
+#: `Draft.reading`, and None everywhere else.
+_reading: contextvars.ContextVar = contextvars.ContextVar(
+    "config_draft", default=None)
+
+
 def read_text() -> tuple[str, str]:
     """`(text, newline)` for the live document.
 
@@ -474,6 +562,9 @@ def read_text() -> tuple[str, str]:
     write that did not put the convention back would rewrite all 845 lines
     of a CRLF checkout to report a one-line change.
     """
+    draft = _reading.get()
+    if draft is not None:
+        return draft.text, draft.newline
     with open(config_schema.CONFIG_PATH, encoding="utf-8",
                  newline="") as handle:
         raw = handle.read()
@@ -504,6 +595,9 @@ def document(fresh: bool = False):
     `fresh=True` skips it entirely, for a caller that is about to write.
     """
     global _document_cache
+    draft = _reading.get()
+    if draft is not None:
+        return draft.tree
     path = config_schema.CONFIG_PATH
     stamp = None
     if not fresh:
@@ -520,7 +614,7 @@ def document(fresh: bool = False):
 
     text, _ = read_text()
     try:
-        tree = _round_trip().load(io.StringIO(text))
+        tree = _round_trip().load(io.StringIO(under_new_names(text)))
     except YAMLError as exc:
         # TRANSLATED, NOT PROPAGATED, and `config_schema.read_document`
         # already chose this shape for the same question one module over.
@@ -591,23 +685,32 @@ def _in_file(tree, name: str):
     of this one.
     """
     try:
-        if "." in name:
-            table, leaf = name.split(".", 1)
-            return tree[table][leaf]
-        return tree[name]
+        path = config_schema.address(name)
+        node = tree
+        for part in path:
+            node = node[part]
+        return node
     except KeyError:
+        if path[0] in config_schema.OPEN_TABLES and path[0] in tree:
+            # A fact nobody has said anything about yet, which is what most
+            # of them are. There is nothing in the file to show.
+            return None
         raise ValueError(
             f"{config_schema.CONFIG_PATH} no longer has a key called "
             f"{name}. It had one when this session started, so the file "
             f"has been edited since; relaunch to pick the change "
             f"up.") from None
     except TypeError as exc:
-        raise ValueError(
-            f"{config_schema.CONFIG_PATH} can no longer be read for "
-            f"{name} ({exc}) -- the block it lives in is no longer a "
-            f"table. It was one when this session started, so the file "
-            f"has been edited since; relaunch to pick the change "
-            f"up.") from exc
+        raise _flattened(name) from exc
+
+
+def _flattened(name: str) -> ValueError:
+    """A table that the file has as one value now."""
+    return ValueError(
+        f"{config_schema.CONFIG_PATH} can no longer be read for {name}: the "
+        f"block it lives in is no longer a table. It was one when this "
+        f"session started, so the file has been edited since; relaunch to "
+        f"pick the change up.")
 
 
 def place(tree, name: str, value: Any) -> None:
@@ -637,10 +740,10 @@ def place(tree, name: str, value: Any) -> None:
     from ruamel.yaml.comments import CommentedMap, CommentedSeq
     from ruamel.yaml.tokens import CommentToken
 
-    parent, key = tree, name
-    if "." in name:
-        table, key = name.split(".", 1)
-        parent = tree[table]
+    *path, key = config_schema.address(name)
+    parent = tree
+    for part in path:
+        parent = parent[part]
     was = parent.get(key)
 
     if isinstance(value, (list, dict)):
@@ -773,7 +876,8 @@ def commit(proposal: Proposal) -> Proposal:
         watched = [proposal.name]
         if proposal.name == config_schema.PRESET_KEY:
             watched.extend(config_schema.PRESET_LEAVES)
-        before_tree, now_tree = _tree_of(proposal.base), _tree_of(current[0])
+        before_tree = _tree_of(under_new_names(proposal.base))
+        now_tree = _tree_of(under_new_names(current[0]))
         for name in watched:
             now = _in_file(now_tree, name)
             if now != _in_file(before_tree, name):
@@ -793,9 +897,247 @@ def _tree_of(text: str):
             f"so nothing was written over it.") from exc
 
 
-def _value_in(text: str, name: str) -> Any:
-    """What `text` says for `name`, through the parser `propose` used."""
-    return _in_file(_tree_of(text), name)
+class _Removed:
+    """`REMOVED` as a value: take the entry out of the file."""
+
+    def __repr__(self) -> str:
+        return "removed"
+
+
+#: What a proposal's value is when it takes an entry out of `models` or
+#: `sites`, which is how a person's own entry goes back to the shipped fact.
+REMOVED = _Removed()
+
+
+def _entry_text(key: Any, value: Any, indent: int) -> list:
+    """`key: value` as block lines, or `- value` when *key* is None."""
+    if key is None:
+        lines = _dump([value]).rstrip("\n").split("\n")
+        lines = [line[2:] if line.startswith("  ") else line for line in lines]
+    else:
+        lines = _dump({key: value}).rstrip("\n").split("\n")
+    return [" " * indent + line if line else line for line in lines]
+
+
+def _block_entries(lines: list, is_list: bool):
+    """`([(leading comments, first line, more lines)], tail)` for the lines of
+    a block collection, or None for a layout this does not read."""
+    entries: list = []
+    comments: list = []
+    indent = None
+    for line in lines:
+        bare = line.lstrip(" ")
+        depth = len(line) - len(bare)
+        if not bare or (bare.startswith("#")
+                        and (indent is None or depth <= indent)):
+            comments.append(line)
+            continue
+        if indent is None:
+            indent = depth
+        if depth < indent:
+            return None
+        if depth == indent and (bare.startswith("- ") or bare == "-") is is_list:
+            entries.append((comments, line, []))
+        elif not entries or (depth == indent and not is_list):
+            return None
+        else:
+            entries[-1][2].extend([*comments, line])
+        comments = []
+    return entries, comments
+
+
+def _with_entries(lines: list, was: Any, now: Any, indent: int) -> list:
+    """The lines of a block collection holding *was*, as *now*.
+
+    AN ENTRY THAT DID NOT CHANGE KEEPS ITS LINES, comments and spelling
+    included, and one that did keeps the comments above it and beside it. The
+    order is *now*'s.
+    """
+    is_list = isinstance(now, list)
+    read = _block_entries(lines, is_list) if was else ([], list(lines))
+    if read is None or len(read[0]) != len(was):
+        # A flow list, or a layout nobody's editor writes. The collection is
+        # written out again in the file's own style; what goes with it is a
+        # comment INSIDE the collection, and nothing outside it.
+        read = ([], [])
+    entries, tail = read
+    old: list = (list(zip(range(len(was)), was, strict=True)) if is_list
+                 else list(was.items()))
+    raw = dict(zip([value if is_list else key for key, value in old], entries,
+                   strict=False)) if entries else {}
+    out: list = []
+    for key, value in (enumerate(now) if is_list else now.items()):
+        lookup = value if is_list else key
+        found = raw.get(lookup) if not isinstance(lookup, dict) else None
+        if found is None:
+            out += _entry_text(None if is_list else key, value, indent)
+            continue
+        comments, first, more = found
+        out += comments
+        if is_list or was[key] == value:
+            out += [first, *more]
+        elif (isinstance(value, dict) and isinstance(was[key], dict)
+                and value and was[key] and more):
+            out += [first, *_with_entries(more, was[key], value, indent + 2)]
+        else:
+            fresh = _entry_text(key, value, indent)
+            beside = re.search(r"\s+#[^'\"]*$", first)
+            if beside and len(fresh) == 1:
+                fresh[0] += beside[0]
+            out += fresh
+    return [*out, *tail]
+
+
+def _splice(text: str, name: str, value: Any) -> str:
+    """*text* with a list, or an entry of a table, set to *value*.
+
+    LINES, NOT THE ROUND-TRIP TREE, which hangs the comments that FOLLOW a
+    collection on its last entry (`place`'s two cases). Adding an entry,
+    taking the last one out, and going to or from an empty collection each
+    move that anchor a different way. Here the block is found in the text and
+    nothing outside it is touched, which is the property itself rather than a
+    way back to it. The result is parsed and validated as bytes like any
+    other (rule 1).
+    """
+    root, *path = config_schema.address(name)
+    lines = text.split("\n")
+    start = next((at for at, line in enumerate(lines)
+                  if re.match(re.escape(root) + r"\s*:", line)), None)
+    if start is None:
+        raise ValueError(f"{config_schema.CONFIG_PATH} no longer has a key "
+                         f"called {root}.")
+    end = start + 1
+    for at in range(start + 1, len(lines)):
+        line = lines[at]
+        if line[:1] in (" ", "-"):
+            end = at + 1
+        elif line.strip():
+            break
+    was = config_schema.parse(text).get(root)
+    was = was if isinstance(was, (dict, list)) else {}
+    now = _with_value(was, path, value)
+    beside = re.search(r"\s#[^'\"]*$", lines[start])
+    head = f"{root}:"
+    if now:
+        body = _with_entries(lines[start + 1:end],
+                             was if type(was) is type(now) else type(now)(),
+                             now, 2)
+    else:
+        head, body = f"{root}: {'[]' if isinstance(now, list) else '{}'}", []
+    if beside:
+        head += beside[0]
+    return "\n".join([*lines[:start], head, *body, *lines[end:]])
+
+
+def _with_value(was: Any, path: list, value: Any) -> Any:
+    """A copy of *was* with *path* set to *value*, or taken out."""
+    if not path:
+        return ([_plain(item) for item in value]
+                if isinstance(value, (list, tuple, set, frozenset)) else value)
+    key, *rest = path
+    now = {**was}
+    if rest:
+        inner = now.get(key)
+        inner = _with_value(inner if isinstance(inner, dict) else {}, rest,
+                            value)
+        # An entry of `models` with nothing left in it says nothing. The
+        # three parts of `sites` stay, since the schema requires them.
+        if inner or key in config_schema.SiteFacts.model_fields:
+            now[key] = inner
+        else:
+            now.pop(key, None)
+    elif value is REMOVED:
+        now.pop(key, None)
+    else:
+        now[key] = value
+    return now
+
+
+def _plain(value: Any) -> Any:
+    return {**value} if isinstance(value, dict) else value
+
+
+def with_values(text: str, changes: dict) -> str:
+    """*text* with every `{name: value}` in *changes* set, comments kept.
+
+    THE ONE WAY A VALUE GETS INTO THIS FILE. A value that replaces a plain
+    one goes through the round-trip tree, which keeps its quoting; a list, or
+    an entry that is added or removed, is spliced into the lines (`_splice`).
+    """
+    tree = _tree_of(text)
+    spliced = {}
+    for name, value in changes.items():
+        path = config_schema.address(name)
+        if (isinstance(value, (list, tuple)) or value is REMOVED
+                or path[0] in config_schema.OPEN_TABLES):
+            spliced[name] = value
+        else:
+            place(tree, name, value)
+    if len(spliced) < len(changes):
+        text = _dump(tree)
+    for name, value in spliced.items():
+        text = _splice(text, name, value)
+    return text
+
+
+def under_new_names(text: str) -> str:
+    """*text* with every old setting name replaced by what it is now
+    (ROADMAP_v4 §177, CV24). The same text when there is none.
+
+    What `/config` shows and edits, so a file somebody typed `max_tokens`
+    into reads the way the launch read it, and the next write leaves it with
+    one name for each setting. Nothing is written until then.
+    """
+    if not _OLD_NAME.search(text):
+        return text
+    try:
+        raw = config_schema.parse(text)
+    except YAMLError:
+        return text                                 # the caller's parse says
+    if not isinstance(raw, dict):
+        return text
+    moved = config_schema.under_new_names(raw)
+    if not moved.names:
+        return text
+    stale = {old for old, new in moved.names if old != new}
+    lines, dropping, at = [], False, None
+    for line in text.split("\n"):
+        key = re.match(r"([A-Za-z_][\w]*)\s*:", line)
+        if key:
+            dropping = key[1] in stale
+        elif line[:1] not in (" ", "-"):
+            dropping = False
+        if dropping:
+            at = len(lines) if at is None else at
+            continue
+        lines.append(line)
+    missing = [name for name in moved.document if name not in raw]
+    fresh = [line for name in missing
+             for line in _dump({name: moved.document[name]})
+             .rstrip("\n").split("\n")]
+    at = len(lines) if at is None else at
+    text = "\n".join([*lines[:at], *fresh, *lines[at:]])
+    changed = {name: value for name, value in moved.document.items()
+               if name in raw and raw[name] != value}
+    if isinstance(changed.get("tools"), dict):
+        changed.update({f"tools.{tool}": value for tool, value
+                        in changed.pop("tools").items()})
+    for table in config_schema.OPEN_TABLES:
+        for entry, fields in (changed.pop(table, None) or {}).items():
+            changed.update({f"{table}.{entry}.{leaf}": value
+                            for leaf, value in (fields or {}).items()})
+    return with_values(text, changed)
+
+
+#: Any old name at the start of a line: what makes `under_new_names` parse.
+_OLD_NAME = re.compile(
+    r"^(?:" + "|".join(sorted(
+        {*config_moves.RENAMED, *config_moves.OLD_TOOL_TABLES,
+         *config_moves.FACT_TABLES, *config_moves.GONE,
+         *config_moves.RETIRED_SSH, *config_moves.SPLIT}
+        .union(*(filter(None, pair)
+                 for pair in config_moves.PAIRED.values()))
+        - {"max_read_chars"})) + r")\s*:", re.MULTILINE)
 
 
 # ---------------------------------------------------------------------------
@@ -810,11 +1152,27 @@ def shown(value: Any) -> str:
         return "true" if value else "false"
     if isinstance(value, str):
         return value or '""'
-    if isinstance(value, (list, tuple, frozenset)):
-        return f"{len(value)} entries"
-    if isinstance(value, dict):
-        return f"{len(value)} entries"
+    if value is REMOVED:
+        return "nothing of your own"
+    if isinstance(value, dict) and set(value) == {"provider_name", "model"}:
+        return f"{value['provider_name']} {value['model']}"
+    if isinstance(value, (list, tuple, frozenset, dict)):
+        count = len(value)
+        return f"{count} entr{'y' if count == 1 else 'ies'}"
     return str(value)
+
+
+def _comparable(value: Any) -> Any:
+    """A value from the file or from the model, as plain data."""
+    if isinstance(value, (list, tuple)):
+        return [_comparable(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted(value, key=str)
+    if isinstance(value, config_schema.BaseModel):
+        return _comparable(value.model_dump(exclude_unset=True))
+    if isinstance(value, dict):
+        return {key: _comparable(item) for key, item in value.items()}
+    return value
 
 
 def _bounds(metadata) -> dict:
@@ -848,47 +1206,73 @@ def _number_phrase(noun: str, bounds: dict) -> str:
     return noun
 
 
-def describe(name: str, annotation, metadata) -> tuple:
-    """`(kind, possible values, takes_text, nullable)` for one field.
+@dataclasses.dataclass(frozen=True)
+class Shape:
+    """What a field may hold, as `/config` treats it."""
 
-    The phrasing is generated from the schema rather than written down per
-    key, and that is the point: `config.yaml` already carries a comment
-    saying what every value DOES, and a second hand-written copy of what it
-    may BE is the copy that goes stale. One function for all of them.
+    kind: str
+    values: str
+    takes_text: bool = False
+    nullable: bool = False
+    choices: tuple = ()
 
-    THE LAST TWO ARE FACTS, NOT PHRASING, and they are returned rather than
-    re-derived because `parse_value` used to recover them by reading the
-    PHRASING back -- `row.values.startswith("text")` and `"null" in
-    row.values`. That made a display string load-bearing for parsing: the
-    day a `Literal` gains an option whose first word is `text`, that field
-    silently stops being parsed as YAML while the panel still offers it a
-    closed vocabulary, with nothing raising. The annotation is right here.
+
+def describe(annotation, metadata) -> Shape:
+    """What one field may hold, from the schema's own annotation.
+
+    The phrasing is generated rather than written down per key, and that is
+    the point: `config.yaml` already carries a comment saying what every
+    value DOES, and a second hand-written copy of what it may BE is the copy
+    that goes stale. One function for all of them.
+
+    `takes_text`, `nullable` and `choices` ARE FACTS, NOT PHRASING, and they
+    are returned rather than re-derived because `parse_value` used to recover
+    them by reading the PHRASING back -- `row.values.startswith("text")` and
+    `"null" in row.values`. That made a display string load-bearing for
+    parsing: the day a `Literal` gains an option whose first word is `text`,
+    that field silently stops being parsed as YAML while the panel still
+    offers it a closed vocabulary, with nothing raising. The annotation is
+    right here.
     """
+    if typing.get_origin(annotation) is typing.Annotated:
+        annotation, *more = typing.get_args(annotation)
+        metadata = [*metadata, *more]
     origin = typing.get_origin(annotation)
     args = typing.get_args(annotation)
     bounds = _bounds(metadata)
 
     if origin is typing.Literal:
-        return "scalar", " | ".join(str(a) for a in args), False, False
+        words = tuple(str(a) for a in args)
+        return Shape("scalar", " | ".join(words), choices=words)
     if annotation is bool:
-        return "scalar", "true | false", False, False
+        return Shape("scalar", "true | false", choices=("true", "false"))
     if annotation is int:
-        return "scalar", _number_phrase("whole number", bounds), False, False
+        return Shape("scalar", _number_phrase("whole number", bounds))
     if annotation is float:
-        return "scalar", _number_phrase("number", bounds), False, False
+        return Shape("scalar", _number_phrase("number", bounds))
     if annotation is str:
-        return ("scalar", "text, not empty" if bounds.get("min_length")
-                else "text", True, False)
+        return Shape("scalar", "text, not empty" if bounds.get("min_length")
+                     else "text", takes_text=True)
     if origin is typing.Union or origin is types.UnionType:
-        inner = [a for a in args if a is not type(None)]
-        if inner == [str]:
-            return "scalar", "text, or null", True, True
-        if inner and typing.get_origin(inner[0]) is dict:
-            return "pair", "<name>, or <PROVIDER> <name>, or off", False, True
-        return "container", "a list, or null", False, True
-    if origin is dict:
-        return "container", "a table", False, False
-    return "container", "a list", False, False
+        nullable = type(None) in args
+        inner = [describe(a, ()) for a in args if a is not type(None)]
+        if len(inner) == 1 and typing.get_origin(
+                next(a for a in args if a is not type(None))) is dict:
+            return Shape("pair", "<name>, or <PROVIDER> <name>, or off",
+                         nullable=True)
+        if len(inner) == 1 and inner[0].kind == "ordered":
+            return dataclasses.replace(
+                inner[0], nullable=nullable,
+                values=f"{inner[0].values}, or off")
+        return Shape(
+            "scalar",
+            ", or ".join([shape.values for shape in inner]
+                         + (["null"] if nullable else [])),
+            takes_text=all(shape.takes_text for shape in inner),
+            nullable=nullable)
+    if origin is list:
+        return Shape("ordered", "a list")
+    return Shape("table", "a table")
 
 
 # ---------------------------------------------------------------------------
@@ -904,15 +1288,17 @@ def catalogue(remembered_pair: Optional[tuple[str, str]] = None) -> list[KeyRow]
     would interleave the sandbox with the scholar lookup and put
     `compaction_*` in front of the model the harness runs on.
 
-    The two tables are expanded rather than listed, because a row that says
-    `tool_permissions · 23 entries` is not something anyone can act on, and
-    the 58 leaves are exactly the rows a person comes here for.
+    A table is expanded as well as listed (ROADMAP_v4 §177, CV18): `tools`
+    one row for each tool, a fixed table one for each of its entries, and
+    `models` and `sites` one for each thing the person has said. The table
+    keeps a row of its own ahead of them, so that asking for it by name
+    explains it.
 
     BOTH VALUES COME FROM HERE: the file's, parsed through the cached
     document, and the session's, off the model bound at import. See
     `KeyRow` for why one of them was not enough. `remembered_pair` is the
-    `/model` store's whole pair, or None; it is carried on the `model_name`
-    row's `remembered` field and changes nothing else.
+    `/model` store's whole pair, or None; it is carried on the
+    `default_model` row's `remembered` field and changes nothing else.
     """
     config = config_schema.current()
     tree = document()
@@ -923,70 +1309,151 @@ def catalogue(remembered_pair: Optional[tuple[str, str]] = None) -> list[KeyRow]
 
     rows = []
     for name, field in config_schema.HarnessConfig.model_fields.items():
-        if name in TABLES:
-            table = getattr(config, name)
-            tools = list(type(table).model_fields)
-            # THE TABLE ITSELF GETS A ROW, ahead of its leaves. Without one
-            # `/config tool_permissions` answered "tool_permissions is not a
-            # key in config.yaml" -- false three times over: it is a key, it
-            # is a top-level block in the file, and it is one of the nine
-            # AUTHORITY keys. A container row is what the other 17 containers
-            # already get: explained and counted, with the leaves set
-            # individually.
-            rows.append(KeyRow(
-                name=name,
-                kind="container",
-                values=f"{len(tools)} tools, each true | false",
-                in_file=_in_file(tree, name),
-                in_session=table,
-                authority=True))
-            for tool in tools:
-                leaf = f"{name}.{tool}"
-                rows.append(KeyRow(
-                    name=leaf,
-                    kind="scalar",
-                    values="true | false",
-                    in_file=_in_file(tree, leaf),
-                    in_session=getattr(table, tool),
-                    authority=True))
-            continue
-        kind, values, takes_text, nullable = describe(
-            name, field.annotation, field.metadata)
-        # EVERY SOURCE, not the first one found. An `if/elif` reported
-        # `model_name` as outranked by `$AGENT_MODEL` and never mentioned
-        # `settings.json default_model` -- the tier that arrives with a
-        # directory you cloned, and the one a person most needs told about.
-        variable = environment.get(name)
-        settings_key = overrides.get(name)
+        shape = _SHAPES.get(name) or describe(field.annotation, field.metadata)
+        in_file, in_session = _in_file(tree, name), getattr(config, name)
         rows.append(KeyRow(
             name=name,
-            kind=kind,
-            values=values,
-            # The raw document's own types for a container -- a list where
-            # the model holds a frozenset or a tuple. Never compared for a
-            # container, because `pending` is about the settable rows and a
-            # container cannot be written from here.
-            in_file=_in_file(tree, name),
-            in_session=getattr(config, name),
+            kind=shape.kind,
+            values=shape.values,
+            in_file=in_file,
+            in_session=in_session,
             authority=name in authority,
-            environment_variable=variable,
-            settings_key=settings_key,
-            takes_text=takes_text,
-            nullable=nullable,
-            retired=name in config_schema.RETIRED_KEYS,
-            remembered=(remembered_pair if name == "model_name" else None)))
+            # EVERY SOURCE, not the first one found. An `if/elif` reported
+            # the model as outranked by `$AGENT_MODEL` and never mentioned
+            # `settings.json default_model` -- the tier that arrives with a
+            # directory you cloned, and the one a person most needs told
+            # about.
+            environment_variable=environment.get(name),
+            settings_key=overrides.get(name),
+            takes_text=shape.takes_text,
+            nullable=shape.nullable,
+            choices=shape.choices,
+            remembered=(remembered_pair if name == "default_model" else None)))
+        for entry in _entry_names(name, in_file, in_session):
+            rows.append(_entry_row(entry, tree, config))
     return rows
 
 
-def pending_changes() -> list:
-    """The rows written this session and waiting on a restart.
+#: Shapes that are the setting's own and not its type's. Both command lists
+#: are lists of words in any order; the rest are lists whose order counts.
+_SHAPES = {
+    "read_only_commands": Shape("words", "add <command>, or remove <command>"),
+    "network_allowed_commands": Shape(
+        "words", "add <command>, or remove <command>"),
+    "agent_cycle": Shape("ordered", "agent names, in order"),
+    "ensemble_models": Shape(
+        "ordered", "add <PROVIDER> <model>, remove <model>, or off",
+        nullable=True),
+    "tools": Shape("table", "one word for each tool"),
+    "models": Shape("table", "facts about a model, one at a time"),
+    "sites": Shape("table", "scores for websites, one at a time"),
+}
 
-    Settable rows only: a container's file value is a list where the model
-    holds a frozenset or a tuple, so the two differ by construction and
-    would report as pending forever. Nothing can write one from here in any
-    case, so there is nothing for such a row to be pending about.
+#: What a field of a `models` entry takes, for the ones whose type says less
+#: than a person needs.
+_MODEL_VALUES = {
+    "effort_levels": "effort levels, in order, or null",
+    "similarity": "a floor and a ceiling from 0 to 1, or null",
+    "embed_prefixes": "null, or edit it in config.yaml",
+    "google_thinking_tokens": "effort=tokens for each one you change",
+}
+
+
+def _entry_names(name: str, in_file: Any, in_session: Any) -> list:
+    """The entries of a table that have a row of their own.
+
+    Of a fixed table, the ones this session has, so an entry the file lost is
+    said by `_in_file` and not left out. Of `models` and `sites`, the file's.
     """
-    return [row for row in catalogue() if row.settable and row.pending]
+    if name not in config_schema.ENTRY_TABLES:
+        return []
+    if name not in config_schema.OPEN_TABLES:
+        entries = (in_session if isinstance(in_session, dict)
+                   else type(in_session).model_fields)
+        return [f"{name}.{entry}" for entry in entries]
+    if not isinstance(in_file, dict) or not all(
+            leaves is None or isinstance(leaves, dict)
+            for leaves in in_file.values()):
+        raise _flattened(name)
+    return [f"{name}.{entry}.{leaf}" for entry, leaves in in_file.items()
+            for leaf in (leaves or ())]
+
+
+def _entry_row(name: str, tree, config) -> KeyRow:
+    """The row for one entry of a table, there yet or not."""
+    path = config_schema.address(name)
+    root = path[0]
+    node: Any = getattr(config, root)
+    for part in path[1:]:
+        node = (node.get(part) if isinstance(node, dict)
+                else getattr(node, str(part), None))
+    in_file = _in_file(tree, name)
+    if root == "sites":
+        if path[1] == "domains":
+            shape = Shape("scalar", "a kind of site ("
+                          + ", ".join(sorted(_site_classes(config)))
+                          + "), or a score from 0 to 1, or null",
+                          nullable=True)
+        else:
+            shape = Shape("scalar", "number from 0 to 1, or null",
+                          nullable=True)
+    elif root == "models":
+        field = config_schema.ModelFacts.model_fields[path[-1]]
+        shape = describe(field.annotation, field.metadata)
+        if path[-1] in _MODEL_VALUES:
+            shape = dataclasses.replace(
+                shape, kind="scalar", values=_MODEL_VALUES[path[-1]])
+    elif root == "tools":
+        field = config_schema.ToolsModel.model_fields[path[1]]
+        shape = describe(field.annotation, field.metadata)
+    else:
+        shape = Shape("scalar", "number from 0 to 1")
+    return KeyRow(
+        name=name, kind=shape.kind, values=shape.values, in_file=in_file,
+        in_session=node,
+        authority=root in config_schema.HARNESS_AUTHORITY_KEYS,
+        takes_text=shape.takes_text, nullable=shape.nullable,
+        choices=shape.choices,
+        removable=root in config_schema.OPEN_TABLES)
+
+
+def _site_classes(config) -> dict:
+    return config_schema.effective_facts(config)["domain_authority_classes"]
+
+
+def shipped_values() -> Optional[dict]:
+    """What `config.yaml` shipped with, by `/config` name, or None when no
+    copy is on record: a checkout, or an install that has not been updated
+    since it started keeping one. The list then marks nothing as changed."""
+    import config_update
+
+    path = os.path.join(config_update.state_dir(config_schema.CONFIG_PATH),
+                        config_update.SHIPPED_FILE)
+    if config_update._is_checkout(config_schema.CONFIG_PATH):
+        return None
+    try:
+        return config_update.leaves(config_schema.read_document(path))
+    except (OSError, ValueError):
+        return None
+
+
+def differs_from(shipped: Optional[dict], row: KeyRow) -> bool:
+    """Whether *row* holds something else than it shipped with."""
+    if shipped is None:
+        return False
+    root = row.name.partition(".")[0]
+    if row.kind == "table" and row.name == root and root not in shipped:
+        # `tools`, `models` and `sites` are kept by entry.
+        return any(differs_from(shipped, entry) for entry in
+                   catalogue() if entry.name.startswith(f"{root}."))
+    if row.name not in shipped:
+        return row.removable or root not in shipped
+    return _comparable(row.in_file) != _comparable(shipped[row.name])
+
+
+def pending_changes() -> list:
+    """The rows written this session and waiting on a restart."""
+    return [row for row in catalogue() if row.pending]
 
 
 def find(name: str,
@@ -1000,12 +1467,51 @@ def find(name: str,
     since the schema's field names are the source of them. Prefix matching
     in `matching()` is folded the same way, so what the panel completes and
     what `find` resolves stay one rule.
+
+    AN OLD NAME FINDS ITS NEW ROW (ROADMAP_v4 §177, CV22), and so does an
+    entry of `models` or `sites` that nobody has written yet.
     """
     wanted = name.lower()
     for row in catalogue(remembered_pair):
         if row.name.lower() == wanted:
             return row
+    now = config_moves.new_names(wanted)
+    if len(now) == 1 and now[0] != wanted:
+        return find(now[0], remembered_pair)
+    root = wanted.partition(".")[0]
+    if root in config_schema.OPEN_TABLES:
+        try:
+            path = config_schema.address(name)
+        except ValueError:
+            return None
+        if len(path) == 3:
+            return _entry_row(name, document(), config_schema.current())
     return None
+
+
+def search(text: str,
+           remembered_pair: Optional[tuple[str, str]] = None) -> list[KeyRow]:
+    """Every setting that has all the words of *text* somewhere in its name,
+    its old names, its summary or its group (ROADMAP_v4 §177, CV16).
+
+    For the list `/config` opens. The ones whose name has them come first.
+    Unlike `matching`, nothing is completed from this, so a word may match
+    anywhere.
+    """
+    words = text.lower().replace("_", " ").split()
+    named, told = [], []
+    for row in catalogue(remembered_pair):
+        name = row.name.lower().replace("_", " ")
+        if all(word in name for word in words):
+            named.append(row)
+            continue
+        if "." in row.name:
+            continue                    # its table answers for the rest
+        old = " ".join(config_moves.old_names(row.name)).replace("_", " ")
+        about = " ".join((name, old, row.setting.summary, row.setting.group))
+        if all(word in about.lower() for word in words):
+            told.append(row)
+    return named + told
 
 
 def matching(prefix: str,
@@ -1026,23 +1532,33 @@ def matching(prefix: str,
             if row.name.lower().startswith(wanted)]
 
 
-def file_value(name: str, tree=None) -> Any:
+def file_value(name: str) -> Any:
     """What `config.yaml` itself says for `name`. `KeyRow.in_file`'s source.
 
     Kept as its own function for the callers that want one name without
-    building 166 rows to get it. `tree` is for a caller asking about many
-    at once, and matters less than it did now that `document()` caches.
+    building 166 rows to get it.
     """
-    if tree is None:
-        tree = document()
-    return _in_file(tree, name)
+    return _in_file(document(), name)
+
+
+def no_such_key(name: str) -> str:
+    """The sentence for a name that is no setting. The SSH keys of older
+    releases say where a target is kept now (ROADMAP_v3 §149, ST9)."""
+    if name.strip().lower() in config_moves.RETIRED_SSH:
+        return (f"{name} is no longer a key in config.yaml. /ssh keeps the "
+                f"machines you reach over SSH.")
+    return f"{name} is not a key in config.yaml."
 
 
 def explain(name: str, *,
             remembered: Optional[tuple[str, str]] = None,
             cli_pinned: bool = False,
-            session_pair: Optional[tuple[str, str]] = None) -> list[str]:
+            session_pair: Optional[tuple[str, str]] = None,
+            typed: bool = True) -> list[str]:
     """The lines `/config <key>` writes. Plain facts, no styling.
+
+    `typed=False` is the settings editor's: the same facts without the
+    entries, which it draws, and without how to type a change.
 
     HERE RATHER THAN IN THE HANDLER, for AGENTS.md's §16 rule: the terminal
     is a shell, so what there is to SAY about a key is this module's, and
@@ -1052,33 +1568,35 @@ def explain(name: str, *,
     `remembered` is the `/model` store's whole pair, if one is stored;
     `cli_pinned` says a --provider/--model flag named this launch; and
     `session_pair` is the provider/model actually running. All three are
-    read only for `model_name` -- the one key whose session value can come
+    read only for `default_model` -- the one key whose session value can come
     from somewhere `catalogue()` cannot see -- and default to saying
     nothing, so every existing caller keeps its current sentences.
     """
     row = find(name, remembered)
     if row is None:
-        return [f"{name} is not a key in config.yaml."]
+        return [no_such_key(name)]
 
-    lines = [f"{row.name}: {shown(row.in_file)}"]
-    if row.retired:
-        lines.append(_retired_sentence(row.name))
+    lines = [f"{row.name}: {row.says}"]
+    if row.name.lower() != name.lower():
+        lines.insert(0, f"{name} is {row.name} now.")
+    name = row.name
+    if "." not in name:
+        lines.append(f"{row.setting.summary}.")
     lines.append(f"Takes {row.values}.")
-    if row.kind == "container":
-        # The session's copy, not the document's: `todo_statuses` is a tuple
-        # here and a list there, and the tuple is what the code sees.
-        lines.extend(_entries(row.in_session))
+    if typed and row.kind in ("table", "words", "ordered"):
+        lines.extend(_entries(row.in_file))
+    lines.extend(_fact_lines(row))
 
-    if row.pending:
+    if row.pending and _reading.get() is None:
         running = shown(row.in_session)
-        if name == "model_name" and session_pair is not None:
+        if name == "default_model" and session_pair is not None:
             running = f"{session_pair[0]} | {session_pair[1]}"
         lines.append(
             f"Written this session. This one is still running "
             f"{running} and will pick the new value up at the "
             f"next launch.")
 
-    if name == "model_name" and remembered is not None:
+    if name == "default_model" and remembered is not None:
         provider, model = remembered
         if session_pair == remembered and not cli_pinned:
             lines.append(
@@ -1090,7 +1608,7 @@ def explain(name: str, *,
             lines.append(
                 f"A remembered {provider} | {model} is stored, but this "
                 f"session is not running it.")
-    elif (name == "model_name" and cli_pinned
+    elif (name == "default_model" and cli_pinned
             and session_pair is not None):
         lines.append(
             f"This launch was pinned with --provider/--model, so this "
@@ -1099,7 +1617,7 @@ def explain(name: str, *,
     if row.environment_variable:
         variable = row.environment_variable
         memory_wins = (
-            name == "model_name" and remembered is not None
+            name == "default_model" and remembered is not None
             and session_pair == remembered and not cli_pinned)
         if os.environ.get(variable) is not None:
             if memory_wins:
@@ -1116,7 +1634,7 @@ def explain(name: str, *,
         else:
             lines.append(
                 f"{variable} would override this if it were set.")
-    elif row.outranked_by:
+    if row.settings_key:
         lines.extend(_settings_tier_lines(row))
 
     # THE WORKSPACE PAIR (TECHNICAL_DEBT 28, batch 111). Two keys, one
@@ -1134,23 +1652,95 @@ def explain(name: str, *,
         lines.append(f"AUTHORITY. This decides {AUTHORITY_EFFECT[key]}")
         lines.append(
             "No settings file, environment variable or tool call can reach "
-            "it. Changing it here asks first.")
+            "it. " + ("Turning it on here warns you and does not ask first."
+                      if key in WARNED_KEYS else
+                      "Changing it here asks first."))
     if row.kind == "pair":
-        role = "critic" if name == "critic_model" else "embedder"
+        role = PAIR_COMMANDS[name]
         lines.append(
             f"/{role} sets this for the next run without a restart, and is "
             f"remembered per user; this sets the harness default.")
-    if row.kind == "pair":
         lines.append(
             f"Set it with: /config {name} <PROVIDER> <name>, or "
             f"/config {name} off")
-    elif row.settable:
-        lines.append(f"Set it with: /config {name} <value>")
-    else:
-        lines.append(
-            "Edit it in config.yaml. CONFIG_ARCHITECTURE.md says why it is "
-            "what it is.")
+    elif typed:
+        lines.extend(_how_to_set(row))
     return lines
+
+
+def _how_to_set(row: KeyRow) -> list[str]:
+    """The typed form of each editor (ROADMAP_v4 §177, CV18, CV19)."""
+    name = row.name
+    if row.kind == "words":
+        return [f"Change it with: /config {name} add <command>, or "
+                f"/config {name} remove <command>"]
+    if name == "ensemble_models":
+        return [f"Change it with: /config {name} add <PROVIDER> <model>, "
+                f"/config {name} remove <model>, or /config {name} off"]
+    if row.kind == "ordered":
+        return [f"Set it with: /config {name} <first> <second> ..., or add "
+                f"and remove one: /config {name} add <name>"]
+    if name == "models":
+        return ["Set one with: /config models.<model>.<fact> <value>. The "
+                "facts are " + ", ".join(config_schema.ModelFacts.model_fields)
+                + ". models.default is for a model nothing matches.",
+                "Take one of yours out with: /config models.<model>.<fact> "
+                "remove"]
+    if name == "sites":
+        return ["Set one with: /config sites.domains.<website> <kind or "
+                "score>, /config sites.classes.<kind> <score>, or /config "
+                "sites.venues.<kind of publication> <score>",
+                "Take one of yours out with: /config sites.domains.<website> "
+                "remove"]
+    if row.kind == "table":
+        example = next(iter(row.in_file), "") if row.in_file else ""
+        return [f"Set one with: /config {name}.<entry> <value>, for example "
+                f"/config {name}.{example}"]
+    lines = [f"Set it with: /config {name} <value>"]
+    if row.removable and row.in_file is not None:
+        lines.append(f"Take it out with: /config {name} remove")
+    return lines
+
+
+def shipped_fact(name: str) -> Any:
+    """What facts.yaml says for an entry of `models` or `sites`, or None."""
+    path = config_schema.address(name)
+    if len(path) != 3:
+        return None
+    facts = config_schema.shipped_facts().model_dump(mode="json")
+    root, entry, field = path
+    if root == "sites":
+        table = next(old for old, part in config_moves.SITE_FACTS.items()
+                     if part == entry)
+        return facts[table].get(field)
+    if entry == config_moves.DEFAULT_MODEL_ENTRY:
+        return next((facts[old] for old, part
+                     in config_moves.DEFAULT_FACTS.items() if part == field),
+                    None)
+    table = next((old for old, part in config_moves.MODEL_FACTS.items()
+                  if part == field), None)
+    if table is None:
+        return None
+    if field == "sampling_params":
+        return False if entry in facts[table] else None
+    return facts[table].get(entry)
+
+
+def _fact_lines(row: KeyRow) -> list[str]:
+    if not row.removable:
+        return []
+    shipped = shipped_fact(row.name)
+    if shipped is None:
+        return ["The harness ships nothing for it."]
+    return [f"The harness ships {_spelled(shipped)}."]
+
+
+def _spelled(value: Any) -> str:
+    if isinstance(value, dict):
+        return ", ".join(f"{key} {item}" for key, item in value.items())
+    if isinstance(value, list):
+        return ", ".join(str(item) for item in value) or "none"
+    return shown(value)
 
 
 def _preset_lines(name: str) -> list[str]:
@@ -1212,7 +1802,7 @@ def _settings_tier_lines(row) -> list[str]:
 
     tier = config_loader.settings_sources().get(row.settings_key)
     if tier is None:
-        return [f"A {row.outranked_by} key outranks this one, so a project "
+        return [f"A settings.json {row.settings_key} key outranks this one, so a project "
                 f"or user settings.json can win over whatever is written "
                 f"here."]
 
@@ -1306,33 +1896,35 @@ def _workspace_pair(name: str) -> list[str]:
     return lines
 
 
-def _entries(value: Any, cap: int = 12) -> list[str]:
+def _entries(value: Any) -> list[str]:
     """A container's contents, capped, one per line.
 
-    CAPPED because `domain_authority_suffixes` has 105 entries and the
-    transcript is a conversation, not a pager. The cap says how many are
+    CAPPED because a list can be long and the transcript is a conversation,
+    not a pager. The cap says how many are
     not shown rather than trailing off, for the same reason the suggestion
     panel's title counts what it did not draw.
     """
+    cap = 12
     if isinstance(value, dict):
         items = [f"  {key}: {shown(item)}" for key, item in value.items()]
     elif isinstance(value, (list, tuple, frozenset)):
-        items = [f"  {shown(item)}" for item in sorted(value, key=str)]
+        items = [f"  {shown(item)}" for item in value]
     else:
         return []
     if len(items) <= cap:
         return items
-    return items[:cap] + [f"  … and {len(items) - cap} more, in config.yaml"]
+    return items[:cap] + [f"  … and {len(items) - cap} more"]
 
 
 def authority_key(name: str) -> Optional[str]:
     """The authority key `name` belongs to, or None.
 
-    A leaf answers with its TABLE: `tool_permissions.shell` is gated because
-    `tool_permissions` is, and the sentence the confirmation shows is the
-    table's.
+    A leaf answers with its TABLE: `tools.shell` is gated because `tools` is,
+    and the sentence the confirmation shows is the table's.
     """
-    root = name.split(".", 1)[0]
+    wanted = name.lower()
+    now = config_moves.new_names(wanted)
+    root = (now[0] if now else wanted).split(".", 1)[0]
     return root if root in config_schema.HARNESS_AUTHORITY_KEYS else None
 
 
@@ -1349,6 +1941,11 @@ def authority_key(name: str) -> Optional[str]:
 #: which branch a key happened to take. The value grammar lives here by this
 #: module's own rule; the terminal reads it.
 NULL_WORDS = ("null", "none", "off", "clear", "auto")
+
+#: The command that sets each pair key for this user, over config.yaml: the
+#: role in core/pipeline_models.py, whose store outranks the key.
+PAIR_COMMANDS = {"critic_model": "critic", "embedder_model": "embedder",
+                 "fallback_model": "fallback"}
 
 
 def _unquoted(text: str) -> str:
@@ -1372,7 +1969,7 @@ def parse_value(row: KeyRow, text: str) -> Any:
     """Typed text, as the value the schema will be handed.
 
     THE STRING FIELDS TAKE THEIR TEXT VERBATIM, and that exception is the
-    whole reason this is not one `yaml.load` call. `sandbox_docker_image` is
+    whole reason this is not one `yaml.load` call. `sandbox_image` is
     `docker.io/library/python:3.13-slim`, `scholar_api_url` is a URL and
     `db_path` is a path:
     handing those to a YAML parser asks it to guess, and the day a value
@@ -1387,18 +1984,86 @@ def parse_value(row: KeyRow, text: str) -> Any:
     text = text.strip()
     if not text:
         raise ValueError(f"{row.name} needs a value. It takes {row.values}.")
-    if row.takes_text:
-        if row.nullable and text.lower() in NULL_WORDS:
-            return None
-        return _unquoted(text)
+    if row.removable and text.lower() == "remove":
+        return REMOVED
+    if row.kind in ("words", "ordered"):
+        return _parse_list(row, text)
     if row.nullable and text.lower() in NULL_WORDS:
         return None
+    field = row.name.rpartition(".")[2]
+    if row.name.startswith("models."):
+        if field == "effort_levels":
+            return [] if text == "[]" else text.replace(",", " ").split()
+        if field == "similarity":
+            return _band(text)
+        if field == "google_thinking_tokens":
+            return _pairs(text)
+    if row.takes_text:
+        return _unquoted(text)
     try:
         return YAML(typ="safe").load(io.StringIO(text))
     except Exception:
         # Unparseable as YAML is still a legal thing to have typed; let the
         # schema be the one that says what was wrong with it.
         return text
+
+
+def _parse_list(row: KeyRow, text: str) -> Any:
+    """`add X`, `remove X`, or the whole list, as the list that makes."""
+    now = list(row.in_file or [])
+    verb, _, rest = text.partition(" ")
+    verb, rest = verb.lower(), rest.replace(",", " ").split()
+    if row.nullable and text.lower() in NULL_WORDS:
+        return None
+    if verb not in ("add", "remove"):
+        if row.name == "ensemble_models":
+            raise ValueError(f"{row.name} takes {row.values}.")
+        if row.kind == "words":
+            raise ValueError(
+                f"Say what to do with it: /config {row.name} add {text}, or "
+                f"/config {row.name} remove {text}.")
+        return text.replace(",", " ").split()
+    if not rest:
+        raise ValueError(f"{row.name} {verb} needs a name after it.")
+    if row.name == "ensemble_models":
+        if verb == "add":
+            if len(rest) != 2:
+                raise ValueError(f"Say which provider too: /config {row.name} "
+                                 f"add <PROVIDER> <model>.")
+            return now + [{"provider_name": rest[0], "model": rest[1]}]
+        kept = [entry for entry in now if entry.get("model") != rest[-1]
+                or (len(rest) == 2 and entry.get("provider_name") != rest[0])]
+        if len(kept) == len(now):
+            raise ValueError(f"{' '.join(rest)} is not in {row.name}.")
+        return kept or None
+    if verb == "add":
+        return now + [word for word in rest if word not in now]
+    unknown = [word for word in rest if word not in now]
+    if unknown:
+        raise ValueError(f"{', '.join(unknown)} is not in {row.name}.")
+    return [word for word in now if word not in rest]
+
+
+def _band(text: str) -> dict:
+    parts = text.replace(",", " ").split()
+    try:
+        floor, ceiling = (float(part) for part in parts)
+    except ValueError:
+        raise ValueError(f"A similarity band is two numbers, the floor and "
+                         f"the ceiling, for example 0.25 0.85: got "
+                         f"{text}.") from None
+    return {"floor": floor, "ceiling": ceiling}
+
+
+def _pairs(text: str) -> dict:
+    pairs = {}
+    for part in text.replace(",", " ").split():
+        key, equals, value = part.partition("=")
+        if not equals or not value.lstrip("-").isdigit():
+            raise ValueError(f"Say each one as effort=tokens, for example "
+                             f"high=16384: got {part}.")
+        pairs[key] = int(value)
+    return pairs
 
 
 def _validate_candidate(candidate: str, name: str, value: Any) -> None:
@@ -1423,37 +2088,14 @@ def _validate_candidate(candidate: str, name: str, value: Any) -> None:
     a person nothing. Everything after that first line -- the key, the
     problem, one line per fault -- is the loader's and is kept verbatim.
     """
-    directory = os.path.dirname(config_schema.CONFIG_PATH)
     try:
-        handle, path = tempfile.mkstemp(prefix="config.",
-                                        suffix=".proposed.yaml", dir=directory)
-    except OSError:
-        # A GLOBAL npm PREFIX OWNED BY ROOT is an ordinary install, and the
-        # directory above is not writable there. Without this the first
-        # `/config` write of such a session raised PermissionError out of the
-        # command handler and took the app down -- before anything could tell
-        # the user the far more useful fact that the file cannot be written.
-        # The same fallback `config_update._validates` carries.
-        handle, path = tempfile.mkstemp(prefix="config.",
-                                        suffix=".proposed.yaml")
-    try:
-        with open(handle, "w", encoding="utf-8", newline="") as stream:
-            stream.write(candidate)
-        try:
-            config_schema.load(path=path)
-        except ValueError as exc:
-            detail = str(exc)
-            _, _, rest = detail.partition("):\n")
-            raise ValueError(
-                f"{name} = {shown(value)} was refused:\n"
-                + (rest or detail)) from None
-    finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            # A leftover temp file is untidy, not a failure to report over
-            # the outcome of the validation the caller asked for.
-            pass
+        config_schema.validate_text(candidate, beside=config_schema.CONFIG_PATH)
+    except ValueError as exc:
+        detail = str(exc)
+        _, _, rest = detail.partition("):\n")
+        raise ValueError(
+            f"{name} = {shown(value)} was refused:\n"
+            + (rest or detail)) from None
 
 
 def _changed_lines(before: str, after: str) -> list:
@@ -1502,7 +2144,7 @@ class Proposal:
 
 
 def _preset_changes(tree, name: str, value: Any) -> tuple:
-    """Place a preset's value in every key it covers, and say which moved.
+    """`(key, before, after)` for each key a preset moves.
 
     WRITE-THROUGH (CP3, the owner's choice): `preset: hardened` alone would
     leave the file saying one thing while the launch ran another, so the
@@ -1517,13 +2159,9 @@ def _preset_changes(tree, name: str, value: Any) -> tuple:
         # Not a preset: the schema refuses the value a moment later, naming
         # the key and the three it takes, which is the better sentence.
         return ()
-    changed = []
-    for leaf in config_schema.PRESET_LEAVES:
-        before = _in_file(tree, leaf)
-        if before != values[leaf]:
-            changed.append((leaf, before, values[leaf]))
-            place(tree, leaf, values[leaf])
-    return tuple(changed)
+    return tuple((leaf, before, values[leaf])
+                 for leaf in config_schema.PRESET_LEAVES
+                 if (before := _in_file(tree, leaf)) != values[leaf])
 
 
 def propose(name: str, value: Any) -> Proposal:
@@ -1539,22 +2177,26 @@ def propose(name: str, value: Any) -> Proposal:
     """
     row = find(name)
     if row is None:
-        raise ValueError(f"{name} is not a key in config.yaml.")
-    if not row.settable:
+        raise ValueError(no_such_key(name))
+    name = row.name
+    if not row.settable and (name in config_schema.OPEN_TABLES
+                             or not isinstance(value, dict)):
         raise ValueError(
-            f"{name} holds {shown(row.in_session)} and is edited in "
-            f"config.yaml directly, not from here.")
-    if row.retired and value != config_schema.RETIRED_KEYS[row.name]:
-        # ST15 (the owner's choice): a value written here would be read by
-        # nothing, so only the clear is taken -- which is what stops the
-        # launch line that says a retired key is set.
-        raise ValueError(_retired_sentence(row.name))
+            f"{name} holds {shown(row.in_session)}, each set on its own. "
+            f"{_how_to_set(row)[0]}")
 
     text, newline = read_text()
-    tree = _round_trip().load(io.StringIO(text))
-    place(tree, name, value)
-    also = _preset_changes(tree, row.name, value)
-    candidate = _dump(tree)
+    under = under_new_names(text)
+    tree = _tree_of(under)
+    also = _preset_changes(tree, name, value)
+    if row.settable:
+        changes = {name: value}
+    else:
+        # A fixed table, saved as one change: three thresholds that must stay
+        # in order cannot be moved past each other one at a time.
+        changes = {f"{name}.{entry}": item for entry, item in value.items()}
+    candidate = with_values(
+        under, {**changes, **{leaf: after for leaf, _, after in also}})
     _validate_candidate(candidate, name, value)
 
     changed = _changed_lines(text, candidate)
@@ -1567,36 +2209,115 @@ def propose(name: str, value: Any) -> Proposal:
                     base=text, also=also)
 
 
-def _retired_sentence(name: str) -> str:
-    """What `/config` says about a retired key (ROADMAP_v3 §149, ST15)."""
-    unset = shown(config_schema.RETIRED_KEYS[name])
-    return (f"{name} is retired and not read: SSH targets are kept in "
-            f"~/.config/venastine/ssh_targets.json and edited with "
-            f"{config_schema.RETIRED_TO} (ROADMAP_v3 §149). Only clearing it "
-            f"is taken here: /config {name} {unset}")
+class Draft:
+    """Several changes to `config.yaml`, checked as they are made and
+    written once (ROADMAP_v4 §178, GI11).
 
-
-def clear_retired(names) -> None:
-    """Put each retired key in *names* back to its unset value, in one
-    validated write. Raises ValueError, `ConfigChanged` and OSError.
-
-    For the launch that imports the retired SSH keys as a target (ROADMAP_v3
-    §149, ST9). Rules 1 and 2 as `propose` and `commit` keep them: the bytes
-    validated, every comment kept, and a file saved since it was read
-    refused rather than written over. A name that is not retired is refused,
-    so this cannot become a second way into the other keys.
+    Inside `reading()`, everything in this module that reads the file reads
+    the draft, so the list, the search, the editors and `propose` show a
+    change that nothing has written. Each `set` goes through `propose`, with
+    the whole document validated, exactly as a single `/config` write does.
     """
-    names = list(names)
-    stray = [name for name in names if name not in config_schema.RETIRED_KEYS]
-    if stray:
-        raise ValueError(f"not retired keys: {', '.join(stray)}")
+
+    def __init__(self) -> None:
+        self.base, self.newline = read_text()
+        self.text = under_new_names(self.base)
+        self.tree = _tree_of(self.text)
+        self._start = self.tree
+        #: `{name: value}`, in the order they were made.
+        self.changes: dict = {}
+        self._differences: Optional[list] = []
+
+    @contextlib.contextmanager
+    def reading(self):
+        token = _reading.set(self)
+        try:
+            yield self
+        finally:
+            _reading.reset(token)
+
+    def propose(self, name: str, value: Any) -> Proposal:
+        with self.reading():
+            return propose(name, value)
+
+    def take(self, proposal: Proposal) -> None:
+        """Keep *proposal*, which was made on this draft as it is now."""
+        self.text = proposal.text
+        self.tree = _tree_of(self.text)
+        self.changes.pop(proposal.name, None)
+        self.changes[proposal.name] = proposal.after
+        self._differences = None
+
+    def set(self, name: str, value: Any) -> Proposal:
+        proposal = self.propose(name, value)
+        self.take(proposal)
+        return proposal
+
+    def differences(self) -> list:
+        """`(name, before, after)` for what a write would change, one row for
+        each thing `/config` has a row for. A value set back to what it was
+        is not one."""
+        if self._differences is None:
+            from config_update import leaves
+
+            was, now = leaves(_plain(self._start)), leaves(_plain(self.tree))
+            self._differences = [
+                (name, was.get(name), now.get(name))
+                for name in dict.fromkeys((*was, *now))
+                if was.get(name) != now.get(name)]
+        return self._differences
+
+    def touches(self, name: str) -> bool:
+        """Whether the draft changes *name*: a setting, an entry of one, or a
+        table by one of its entries."""
+        return any(changed == name or changed.startswith(f"{name}.")
+                   or name.startswith(f"{changed}.")
+                   for changed, _before, _after in self.differences())
+
+    def write(self) -> bool:
+        """Write the draft, onto the file as it is NOW (ROADMAP_v3 §119,
+        UC1). False when there is nothing to change.
+
+        An edit saved to the file meanwhile is kept, and the draft's changes
+        are made again on top of it. If it touched one of the same settings,
+        `KeyMoved` and nothing is written.
+        """
+        current = read_text()
+        if current != (self.base, self.newline):
+            fresh = Draft()
+            for name, before, _after in self.differences():
+                now = dict(fresh._leaves()).get(name)
+                if now != before:
+                    raise KeyMoved(name, now)
+            for name, value in self.changes.items():
+                fresh.set(name, value)
+            self.__dict__.update(fresh.__dict__)
+        if not self.differences():
+            return False
+        write(self.text, self.newline, expected=self.base)
+        return True
+
+    def _leaves(self) -> list:
+        from config_update import leaves
+
+        return list(leaves(_plain(self.tree)).items())
+
+
+def _plain(tree) -> dict:
+    return config_schema.parse(_dump(tree))
+
+
+def drop_retired(names) -> None:
+    """Take the retired SSH keys out of `config.yaml`, once their values are
+    a target (ROADMAP_v3 §149, ST9). `under_new_names` leaves them out; this
+    writes what it made."""
+    unknown = [name for name in names if name not in config_moves.RETIRED_SSH]
+    if unknown:
+        raise ValueError(f"{', '.join(unknown)} is not a retired key.")
     text, newline = read_text()
-    tree = _round_trip().load(io.StringIO(text))
-    for name in names:
-        place(tree, name, config_schema.RETIRED_KEYS[name])
-    candidate = _dump(tree)
-    _validate_candidate(candidate, ", ".join(names), "")
-    write(candidate, newline, expected=text)
+    without = under_new_names(text)
+    if without != text:
+        write(without, newline, expected=text)
 
 
 # ---------------------------------------------------------------------------

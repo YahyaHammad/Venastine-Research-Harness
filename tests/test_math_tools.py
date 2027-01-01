@@ -1159,15 +1159,15 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
         assert "warnings" not in out
 
     def test_a_name_that_cancels_out_of_the_result_is_judged_on_what_it_was(self):
-        """The detector asks "is this name among the result's free symbols",
-        which is the wrong question on its own for a name that CANCELS.
+        """A name that CANCELS is judged on the source SymPy was given, not
+        on what is left of it.
 
-        `mass*0` evaluates to 0, whose free symbols are empty, so a
-        declared `mass` and a single-letter `y` both look identical to a
-        split name unless the declaration and the length are checked first.
-        Those two exclusions exist for this case and nothing else, so
-        without this test they could be deleted silently -- and the first
-        version of this test could not see it, because it asked
+        `mass*0` evaluates to 0, whose free symbols are empty, and a
+        declared `mass` is not written as a Symbol in the source either, so
+        it looks identical to a split name unless the declaration is
+        checked first. Without this test that exclusion could be deleted
+        silently -- and the first version of this test could not see it,
+        because it asked
         `linear_algebra` where `safe_parse` runs once per CELL and a
         declared name therefore always survives its own parse. The mutation
         pass caught that; the undeclared half below is the control that
@@ -1195,6 +1195,34 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
             {"operation": "differentiate", "expression": "sin(x)"})
         assert "warnings" not in symbolic_math.run(
             {"operation": "evaluate", "expression": "1e5"})
+
+    def test_an_underscore_or_greek_name_that_cancels_or_is_bound_is_silent(self):
+        """A valid name that was kept whole is not a split name, even when it
+        leaves the result's free symbols: cancelled by subtraction, bound by
+        Sum/integrate, or consumed by Eq. The detector must judge the parsed
+        source, not whether the name survives evaluation (issue #422)."""
+        for payload in (
+            {"operation": "simplify", "expression": "x_1 - x_1"},
+            {"operation": "simplify", "expression": "alpha - alpha"},
+            {"operation": "simplify", "expression": "Sum(k_1, (k_1, 1, 5))"},
+            {"operation": "simplify", "expression": "integrate(x_1, (x_1, 0, 1))"},
+        ):
+            out = symbolic_math.run(payload)
+            assert "warnings" not in out, out
+
+    def test_a_name_that_eq_consumes_is_silent_and_a_split_one_is_not(self):
+        """#422's fifth case. `Eq(x_1, x_1)` is `True`, which has no symbols
+        at all, so this is also the plain-bool result. The second call is
+        the control: the same expression still warns for a name that was
+        split."""
+        whole = logic.run({"operation": "satisfiable",
+                           "expression": "Eq(x_1, x_1)"})
+        assert whole["result"] is True
+        assert "warnings" not in whole
+
+        split = logic.run({"operation": "satisfiable",
+                           "expression": "Eq(mass, mass)"})
+        assert split["warnings"] and "mass" in split["warnings"][0]
 
     def test_every_parsing_tool_can_declare_a_symbol(self):
         """The structural guard, and the one that would have caught this
@@ -1226,7 +1254,7 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
 # Two bounds, deliberately not one, and the split is the design:
 #
 #   * `_math_common.serialize` caps the RENDERED result at
-#     `config.MAX_READ_CHARS`. It is the only place three of the six tools
+#     `config.MAX_TOOL_OUTPUT_CHARS`. It is the only place three of the six tools
 #     turn a SymPy object into something returnable, so one cap there
 #     covers every operation they have, including ones nobody enumerated.
 #   * `logic` refuses a truth table on its COLUMN COUNT, before the rows
@@ -1240,7 +1268,7 @@ class TestASplitSymbolNameIsReportedRatherThanAnswered:
 
 
 class TestAMathResultIsBoundedAtTheProducer:
-    """S06-02, the output cap. `config.MAX_READ_CHARS` rather than a new
+    """S06-02, the output cap. `config.MAX_TOOL_OUTPUT_CHARS` rather than a new
     constant: `config.yaml` already calls it "the largest a single bounded
     read can return" and sizes `compaction_min_headroom_tokens` from it, so
     a second number would be a second premise for one piece of
@@ -1254,7 +1282,7 @@ class TestAMathResultIsBoundedAtTheProducer:
                                  "expression": "exp(x)", "order": 1000})
         assert "error" in out
         assert "series" in out["error"]
-        assert str(config.MAX_READ_CHARS) in out["error"]
+        assert str(config.MAX_TOOL_OUTPUT_CHARS) in out["error"]
         assert "smaller" in out["error"].lower()
 
     def test_an_ordinary_series_is_untouched(self):
@@ -1318,7 +1346,7 @@ class TestAMathResultIsBoundedAtTheProducer:
     def test_the_ceiling_is_the_config_value_and_is_read_per_call(self):
         """The strongest control there is for "which number is this".
 
-        Lowering `config.MAX_READ_CHARS` has to move the boundary, and
+        Lowering `config.MAX_TOOL_OUTPUT_CHARS` has to move the boundary, and
         raising it has to let the refused call through. A hardcoded 50,000
         that merely happens to equal today's config passes every other test
         in this class and fails this one.
@@ -1327,7 +1355,7 @@ class TestAMathResultIsBoundedAtTheProducer:
         assert "error" not in symbolic_math.run(tiny)
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(config, "MAX_READ_CHARS", 50)
+            mp.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 50)
             out = symbolic_math.run(tiny)
             assert "error" in out
             assert "ceiling of 50" in out["error"]
@@ -1347,7 +1375,7 @@ class TestAMathResultIsBoundedAtTheProducer:
         over = {"operation": "expand", "expression": "(x + y + z)**60"}
         assert "74723 characters" in symbolic_math.run(over)["error"]
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(config, "MAX_READ_CHARS", 5_000_000)
+            mp.setattr(config, "MAX_TOOL_OUTPUT_CHARS", 5_000_000)
             assert "error" not in symbolic_math.run(over)
 
     def test_the_refusal_is_the_tools_own_error_not_an_exception(self):
@@ -1504,7 +1532,7 @@ class TestATruthTableIsRefusedBeforeItIsEnumerated:
 
     def test_a_table_at_the_ceiling_is_still_answered(self):
         """The discriminating half: 8 columns is 256 rows and 33,575
-        characters, which is under `max_read_chars` and is a table a caller
+        characters, which is under `max_tool_output_chars` and is a table a caller
         can legitimately want."""
         expr = " & ".join("v%d" % i for i in range(8))
         out = logic.run({"operation": "truth_table", "expression": expr,
@@ -1531,6 +1559,17 @@ class TestATruthTableIsRefusedBeforeItIsEnumerated:
                           "variables": names})["result"] is True
         assert logic.run({"operation": "tautology", "expression": expr,
                           "variables": names})["result"] is False
+
+    def test_equivalent_handles_more_than_eight_variables(self):
+        for n in (9, 14):
+            names = [f"v{i}" for i in range(n)]
+            lhs = "~(" + " | ".join(names) + ")"
+            rhs = " & ".join(f"~{v}" for v in names)
+            non_equiv = " | ".join(f"~{v}" for v in names)
+            assert logic.run({"operation": "equivalent", "expression": lhs,
+                              "expression_b": rhs, "variables": names})["result"] is True
+            assert logic.run({"operation": "equivalent", "expression": lhs,
+                              "expression_b": non_equiv, "variables": names})["result"] is False
 
 
 # ===========================================================================
@@ -2101,3 +2140,88 @@ class TestTheBackstopFailsClosedPastItsDepthCap:
         out = linear_algebra.run({"operation": "eigenvectors",
                                   "matrix_a": [["1", "2"], ["3", "4"]]})
         assert "error" not in out
+
+
+class TestPoissonPdfDiscreteSupport:
+    """Discrete PMFs must be 0 outside non-negative integers."""
+
+    @pytest.mark.parametrize("x", [2.5, -0.5, -1.5, -1])
+    def test_poisson_pdf_returns_zero_for_negative_or_non_integer_x(self, x):
+        from tools.builtin import probability_stats
+
+        out = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "poisson",
+            "distribution_params": {"lambda": 3},
+            "x": x,
+        })
+        assert out["result"] == "0"
+
+    def test_poisson_pdf_preserves_integer_and_integer_float_values(self):
+        from tools.builtin import probability_stats
+
+        out_int = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "poisson",
+            "distribution_params": {"lambda": 3},
+            "x": 2,
+        })
+        out_flt = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "poisson",
+            "distribution_params": {"lambda": 3},
+            "x": 2.0,
+        })
+        assert out_int["result"] == out_flt["result"]
+        assert float(out_int["result"]) == pytest.approx(0.224041807655388)
+
+    def test_discrete_pdf_does_not_return_zero_for_nan(self):
+        from tools.builtin import probability_stats
+
+        out_poisson = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "poisson",
+            "distribution_params": {"lambda": 3},
+            "x": float("nan"),
+        })
+        assert out_poisson.get("result") != "0"
+        assert out_poisson["result"] == "nan"
+
+        out_binomial = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "binomial",
+            "distribution_params": {"n": 5, "p": 0.5},
+            "x": float("nan"),
+        })
+        assert out_binomial.get("result") != "0"
+        assert "error" in out_binomial
+
+    @pytest.mark.parametrize("x", [-1, -0.5, 2.5])
+    def test_binomial_pdf_returns_zero_for_negative_or_non_integer_x(self, x):
+        from tools.builtin import probability_stats
+
+        out = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "binomial",
+            "distribution_params": {"n": 5, "p": 0.5},
+            "x": x,
+        })
+        assert out["result"] == "0"
+
+    def test_binomial_pdf_preserves_integer_and_integer_float_values(self):
+        from tools.builtin import probability_stats
+
+        out_int = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "binomial",
+            "distribution_params": {"n": 5, "p": 0.5},
+            "x": 2,
+        })
+        out_flt = probability_stats.run({
+            "operation": "distribution_pdf",
+            "distribution": "binomial",
+            "distribution_params": {"n": 5, "p": 0.5},
+            "x": 2.0,
+        })
+        assert out_int["result"] == out_flt["result"]
+        assert float(out_int["result"]) == pytest.approx(0.3125)

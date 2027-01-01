@@ -261,13 +261,10 @@ class _Flow:
 
 
 class ModelScopeSignIn:
-    """The flows a bridge has open on one site, at most one per session.
-    `studio_app` is True when the app is the Studio's own (ModelScope's
-    Studio OAuth) rather than one registered by hand."""
+    """The flows a bridge has open on one site, at most one per session."""
 
     def __init__(self, site: Site, client_id: str, secret: str,
                  redirect_uri: str, *, endpoints: Endpoints,
-                 studio_app: bool = False,
                  post: Post = _post_form,
                  now: Callable[[], float] = time.monotonic,
                  token: Callable[[int], str] = secrets.token_urlsafe) -> None:
@@ -277,7 +274,6 @@ class ModelScopeSignIn:
         self.redirect_uri = redirect_uri
         self.callback_path = urlsplit(redirect_uri).path
         self.endpoints = endpoints
-        self.studio_app = studio_app
         self._post = post
         self._now = now
         self._token = token
@@ -361,7 +357,7 @@ class ModelScopeSignIn:
         logger.info("%s sign-in: offered through this Studio's own app, "
                     "returning to %s", site.label, redirect)
         return cls(site, client_id, secret, redirect, endpoints=endpoints,
-                   studio_app=True, **kwargs)
+                   **kwargs)
 
     # -- the flows -----------------------------------------------------------
 
@@ -408,7 +404,7 @@ class ModelScopeSignIn:
         self._prune()
         label, again = self.site.label, f"/connect {self.site.name}"
         flow = self._by_state.pop(str(params.get("state") or ""), None)
-        if flow is None or flow.code is not None:
+        if flow is None:
             return Page(400, "This sign-in has expired",
                         f"This page was not opened by a sign-in this demo is "
                         f"waiting for, or it has been used already. Run "

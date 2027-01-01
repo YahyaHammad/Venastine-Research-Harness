@@ -638,3 +638,33 @@ class TestTheProjectDoesNotChooseHowLongItsConsentScreenIs:
             "marker noise rather than a signal")
         assert "fetch" in summary, "the last server of five is not shown"
         assert "claude-opus-5" in summary
+
+    def test_no_file_is_read_whole_to_show_its_first_lines(
+            self, tmp_path, monkeypatch):
+        """What is printed was bounded and what was read was not. Every file
+        the prompt opens is read to the same limit, and the marker says the
+        file goes on past what was counted."""
+        root = _project(tmp_path)
+        (root / "AGENTS.md").write_text("line\n" * 400, encoding="utf-8")
+        (root / ".venastine" / "mcp.json").write_text(
+            " " * 2000 + "{}", encoding="utf-8")
+        with open(root / ".venastine" / "agents" / "reviewer.md", "a",
+                  encoding="utf-8") as handle:
+            handle.write("body\n" * 400)
+        monkeypatch.setattr(config_loader, "_PROMPT_READ_CHARS", 1000)
+        read = []
+        real = config_loader.read_regular_text
+
+        def _reading(path, **kwargs):
+            text = real(path, **kwargs)
+            if str(path).startswith(str(root)):
+                read.append(len(text))
+            return text
+
+        monkeypatch.setattr(config_loader, "read_regular_text", _reading)
+        summary = config_loader.describe_project_content(str(root))
+
+        assert max(read) <= 1001, read
+        assert "more than 140 more lines" in summary
+        assert summary.count("too long to read whole") == 2
+        assert "agent reviewer: An agent." in summary

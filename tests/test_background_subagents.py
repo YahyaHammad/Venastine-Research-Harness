@@ -98,8 +98,10 @@ class _Child:
     as the spawn calls it. Reports its thread as the real one does, waits on
     `release` when given one, and records what it was handed."""
 
-    def __init__(self, text="child answer", release=None, raises=None):
+    def __init__(self, text="child answer", release=None, raises=None,
+                 stop_reason="complete"):
         self.text = text
+        self.stop_reason = stop_reason
         self.release = release
         self.raises = raises
         self.kwargs = {}
@@ -114,7 +116,8 @@ class _Child:
             self.released = self.release.wait(WAIT_S)
         if self.raises is not None:
             raise self.raises
-        response = make_model_response(text=self.text)
+        response = make_model_response(text=self.text,
+                                       stop_reason=self.stop_reason)
         response.thread_id = CHILD
         self.returned.set()
         return response
@@ -616,7 +619,7 @@ class TestWhatTheChildInherits:
         with usage_view.counting(ledger):
             result = _spawn()
         assert result["kind"] == ss.KIND_SUBAGENT
-        assert ledger.calls == 0
+        assert ledger.snapshot()[0] == {}
         release.set()
         assert _until(child.returned.is_set)
         sections, _runs = ledger.snapshot()
@@ -741,6 +744,74 @@ class TestTheWake:
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# ---- A child that did not finish ----------------------------------------------
+# ---------------------------------------------------------------------------
+
+class TestAChildThatDidNotFinishSaysSo:
+    """The child's last text is what a parent gets however its run ended, so
+    one that ran out of steps halfway read as one that had answered."""
+
+    @pytest.mark.parametrize("stop_reason, said", [
+        ("max_steps_reached", f"used all {config.MAX_ITERATIONS} of its steps"),
+        ("max_tokens", "max_tokens in config.yaml"),
+        ("token_budget_exceeded", "token budget"),
+        ("cancelled", "was stopped"),
+        ("a_later_reason", "a_later_reason"),
+    ])
+    def test_a_blocking_spawn_names_why(self, agent, mocker, stop_reason,
+                                        said):
+        _install(mocker, _Child("I will read the next file.",
+                                stop_reason=stop_reason))
+        result = _spawn(background=None)
+        assert result["result"] == "I will read the next file."
+        assert said in result["stopped_early"]
+        assert "not a finished answer" in result["stopped_early"]
+
+    def test_a_finished_child_says_nothing_of_it(self, agent, mocker):
+        _install(mocker, _Child())
+        assert "stopped_early" not in _spawn(background=None)
+
+    def test_the_agents_own_step_limit_is_the_one_named(self, _roots,
+                                                        agent, mocker):
+        path = _roots["harness"] / "agents" / "builtin" / "worker.md"
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "spawnable: true", "spawnable: true\nmax_steps: 3"),
+            encoding="utf-8")
+        config_loader.initialize(str(_roots["project"]))
+        _install(mocker, _Child(stop_reason="max_steps_reached"))
+        assert "used all 3 of its steps" in \
+            _spawn(background=None)["stopped_early"]
+
+    def test_the_wake_of_a_background_one_says_it(self, agent, manager,
+                                                  mocker):
+        """Through the real spawn and the real manager: the wake, and the
+        session's own output, which is where the rest of it is read."""
+        _install(mocker, _Child("I will read the next file.",
+                                stop_reason="max_steps_reached"))
+        session = _spawn()["session"]
+        event, = manager.wait_for_wake(PARENT, timeout=WAIT_S)
+        text, _ = session_wake.build_wake([event])
+        assert text.startswith(
+            "[harness] Background subagent a1 (`worker`) stopped before it "
+            "finished.")
+        assert f"used all {config.MAX_ITERATIONS} of its steps" in text
+        assert "What it returned:\nI will read the next file." in text
+        assert "Its answer" not in text
+        assert "not a finished answer" in \
+            manager.output(session, PARENT)["stopped_early"]
+
+    def test_a_finished_background_one_reads_as_an_answer(
+            self, agent, manager, mocker):
+        _install(mocker, _Child())
+        session = _spawn()["session"]
+        batch = manager.wait_for_wake(PARENT, timeout=WAIT_S)
+        text, _ = session_wake.build_wake(batch)
+        assert "Its answer:\nchild answer" in text
+        assert "finished" not in text
+        assert "stopped_early" not in manager.output(session, PARENT)
+
+
 class _Alive:
     def is_alive(self):
         return True
@@ -840,7 +911,7 @@ class TestTheCliWakesWithTheAnswer:
 def _row(**overrides):
     fields = dict(id="a1", kind=ss.KIND_SUBAGENT, command="do it",
                   rationale="", pattern=None, owner_thread=PARENT,
-                  owner_agent=None, owner_depth=0, owner_span_id=None,
+                  owner_depth=0, owner_span_id=None,
                   call_id="c1", state=ss.RUNNING, started_wall=0.0,
                   timeout_s=3600, match_count=0, output_chars=0, ran_on="",
                   tier="", return_code=None, agent="worker",
@@ -865,6 +936,9 @@ class TestTheTui:
             "done", "")
         assert _panel_outcome(_row(state=ss.EXITED, return_code=1)) == (
             "failed", "error")
+        assert _panel_outcome(_row(state=ss.EXITED, return_code=0,
+                                   stopped_early="It did not finish.")) == (
+            "failed", "unfinished")
 
     def test_its_row_opens_its_run(self, manager, mocker):
         from tui.app import VenastineApp
@@ -942,3 +1016,25 @@ class TestTheShippedDefaults:
                 and isinstance(node.func, ast.Attribute)}
             assert not called & {"start", "start_subagent", "send"}, (
                 handler.__name__)
+
+
+def test_a_yes_to_one_kind_of_spawn_is_not_a_yes_to_the_other(agent):
+    """The two notices ask about different things: the rest of this turn, and
+    the whole of a run that outlives it. So the memo keeps them apart."""
+    from tools.context import RunInfo
+    from tools.registry import registry
+
+    def _subject(**extra):
+        return registry.request_payload(
+            "spawn_subagent", {"agent_name": "worker", "task": "t", **extra},
+            ToolContext())
+
+    blocking, background = _subject(), _subject(background=True)
+    run_info = RunInfo(model="m", provider_name="p")
+    run_info.remember_signoff("spawn_subagent", blocking["subject"], {"x"})
+    assert run_info.recall_signoff(
+        "spawn_subagent", background["subject"]) == (False, None)
+    assert run_info.recall_signoff(
+        "spawn_subagent", _subject(background=False)["subject"]) == (True, {"x"})
+    assert (blocking["label"], background["label"]) == (
+        "worker", "worker in the background")

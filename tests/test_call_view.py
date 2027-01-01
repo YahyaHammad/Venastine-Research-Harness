@@ -314,10 +314,10 @@ class TestACallThatHasNotFinished:
 class TestItIsBounded:
 
     def test_the_number_is_tail_chars_and_not_a_second_one(self):
-        """`MAX_READ_CHARS` is already "how much output is one read" for
+        """`MAX_TOOL_OUTPUT_CHARS` is already "how much output is one read" for
         `shell_output` and for a wake. A second number here would be a
         second answer to one question."""
-        assert tail_chars() == int(config.MAX_READ_CHARS)
+        assert tail_chars() == int(config.MAX_TOOL_OUTPUT_CHARS)
 
     def test_a_huge_result_is_cut_and_the_count_is_said(self, mocker):
         """THE COUNT, not the word "truncated" (PG4). A reader who knows

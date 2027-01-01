@@ -209,8 +209,9 @@ class TestEachBranchSaysItWasCut:
 
     @pytest.mark.parametrize("reason", ["STOP", "SAFETY", None])
     def test_google_any_other_ending_is_not(self, reason):
+        """`SAFETY` has a value of its own since ROADMAP_v4 §179."""
         reply = _final(_google(reason), "GOOGLE")
-        assert getattr(reply, "finish_reason", None) is None
+        assert getattr(reply, "finish_reason", None) != "length"
 
     def test_openai_compatible_length_is_the_ceiling(self):
         reply = _final(_openai(_openai_chunks("length")), "OPENAI")
@@ -219,8 +220,9 @@ class TestEachBranchSaysItWasCut:
 
     @pytest.mark.parametrize("reason", ["stop", "content_filter", None])
     def test_openai_compatible_any_other_ending_is_not(self, reason):
+        """`content_filter` has a value of its own since ROADMAP_v4 §179."""
         reply = _final(_openai(_openai_chunks(reason)), "OPENAI")
-        assert getattr(reply, "finish_reason", None) is None
+        assert getattr(reply, "finish_reason", None) != "length"
 
 
 # ===========================================================================
@@ -498,7 +500,7 @@ class TestThePassCheck:
             f"{NAMED}")
         assert "Raise max_tokens in config.yaml, or lower the effort" in \
             message
-        assert "max_iterations" not in message
+        assert "max_steps" not in message
 
     def test_a_cut_json_pass_is_left_to_the_json_loop(self, mocker):
         """The check writes no 'continuing' line for a JSON pass: the JSON
@@ -525,7 +527,7 @@ class TestThePassCheck:
             text="", stop_reason="max_steps_reached"))
         with pytest.raises(ValueError) as caught:
             drain(orchestrator._run_pass("Pass 1", "in", "m", "p"))
-        assert "max_iterations in config.yaml" in str(caught.value)
+        assert "max_steps in config.yaml" in str(caught.value)
         assert "output ceiling" not in str(caught.value)
 
 

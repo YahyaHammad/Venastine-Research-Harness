@@ -260,7 +260,7 @@ def test_the_populated_fixture_really_populates_every_tier(populated):
     assert CANARIES["goal"] in with_goal("B", populated.memory)
     assert CANARIES["todo"] in with_todos("B", populated.memory)
     assert CANARIES["ref"] in with_refs("B", populated.memory)
-    assert CANARIES["memory"] in with_memories("B", populated.agent)
+    assert CANARIES["memory"] in with_memories("B")
     assert CANARIES["skill_body"] in skill_manager.prompt_fragment(
         populated.active_skills)
     assert CANARIES["file_mention"] in with_file_mentions("B", populated.memory)

@@ -29,7 +29,10 @@ MAIN CONTENT, STDLIB, NO NEW DEPENDENCY (the owner's choice). Python's
     furniture on the web as it is (`navbox`, `breadcrumb`, `sr-only`, ...).
   * WHAT IS KEPT AS STRUCTURE. Headings as `#` lines, list items as `-` or
     `1.`, table rows as cells joined by ` | `, preformatted text verbatim,
-    paragraphs separated by a blank line.
+    paragraphs separated by a blank line. An empty cell keeps its place, so a
+    value stays under its heading (PT12).
+  * WHAT AN EQUATION IS. The symbols the page displays, in one line, with
+    their layout written out (`_math_text.py`, PT11).
 
 LINKS: TEXT INLINE, URLS LISTED APART (the owner's choice). A link keeps its
 text in the prose and gains a short marker, `[L<n>]`; `fetch_url` lists the
@@ -56,6 +59,8 @@ from html.parser import HTMLParser
 from typing import Optional
 from urllib.parse import urldefrag, urljoin
 
+from tools.builtin import _math_text
+
 #: How many distinct links one document may number. Past it a link keeps
 #: its text and gains no marker: the listing is a route to a citation, not
 #: a sitemap, and a Wikipedia article carries hundreds.
@@ -76,10 +81,12 @@ _VOID = frozenset({
 
 #: Elements whose whole subtree carries no prose a reader wants.
 _DROP_TAGS = frozenset({
-    "script", "style", "noscript", "template", "svg", "math", "canvas",
+    "script", "style", "noscript", "template", "svg", "canvas",
     "iframe", "object", "video", "audio", "picture", "map", "form",
     "button", "select", "textarea", "label", "nav", "aside", "footer",
     "dialog", "head", "title",
+    # Inside an equation, what the page does not display.
+    "annotation", "annotation-xml", "mphantom",
 })
 
 #: ARIA roles that are page furniture whatever element carries them.
@@ -123,8 +130,13 @@ _LINE = frozenset({
 })
 
 _HEADING = {f"h{n}": n for n in range(1, 7)}
+
+#: Elements that cannot be part of an equation: one opening inside a `<math>`
+#: that was never closed ends it, as it does in a browser, so a page's prose
+#: is not read as symbols.
+_ENDS_MATH = _PARAGRAPH | _LINE | _HEADING.keys() | {"pre", "td", "th"}
 _WORD_SPLIT = re.compile(r"[^a-z0-9]+")
-_SPACES = re.compile(r"[ \t\f\v\r\n]+")
+_SPACES = re.compile(r"[ \t\f\v\r\n\u00a0]+")
 _MARKER = re.compile(r"\[L(\d+)\]")
 _LIST_ITEM = re.compile(r"^( *)(- |\d+\. )")
 
@@ -134,21 +146,31 @@ _LIST_ITEM = re.compile(r"^( *)(- |\d+\. )")
 # from every data chunk before they could be confused with the sentinels.
 _PRE_OPEN, _PRE_CLOSE = "\x02", "\x03"
 
+# The line between two cells of a row, until the prose is tidied: a page's own
+# `|`, an absolute value's say, is text. The second is a cell's that follows
+# only empty ones in a table with headings, and is kept at a line's start.
+_CELL, _FIRST_CELL = "\x04", "\x05"
+_OURS = str.maketrans("", "", _PRE_OPEN + _PRE_CLOSE + _CELL + _FIRST_CELL)
+
+
+@dataclass
+class _Table:
+    """One open table: whether it has headings, the cells of the row being
+    read and whether one holds text, and whether any row did."""
+
+    headings: bool = False
+    cells: int = 0
+    filled: bool = False
+    any: bool = False
+
 
 @dataclass
 class Document:
-    """One fetched document as the model will read it."""
+    """One fetched HTML document as the model will read it."""
 
     text: str
-    kind: str                         # "html", "pdf" or "text"
     title: Optional[str] = None
     links: dict = field(default_factory=dict)   # marker number -> url
-    pages: Optional[int] = None       # a PDF's page count
-    digest: str = ""                  # of the whole text, to tell versions apart
-
-    def __post_init__(self) -> None:
-        if not self.digest:
-            self.digest = text_digest(self.text)
 
 
 def text_digest(text: str) -> str:
@@ -173,18 +195,13 @@ def split_marker_end(text: str, end: int) -> int:
     first digit on one page and its second on the next, and neither half
     would name a link.
     """
-    start = text.rfind("[L", max(0, end - 8), end)
+    start = text.rfind("[L", max(0, end - 8), min(len(text), end + 1))
     if start == -1:
         return end
     close = text.find("]", start, start + 10)
     if close != -1 and close >= end and _MARKER.fullmatch(text[start:close + 1]):
         return close + 1
     return end
-
-
-def text_document(text: str) -> Document:
-    """A body that is already text: JSON, plain text, XML, source code."""
-    return Document(text=text, kind="text")
 
 
 # ---- HTML -----------------------------------------------------------------
@@ -251,6 +268,26 @@ class _Scan(HTMLParser):
             self.title_parts.append(data)
 
 
+@dataclass
+class _Part:
+    """One open element of an equation: its children's texts and names."""
+
+    tag: str
+    texts: list = field(default_factory=list)
+    tags: list = field(default_factory=list)
+
+    def add(self, text: str, tag: str = "") -> None:
+        self.texts.append(text)
+        self.tags.append(tag)
+
+    def add_empty(self, tag: str, *, hidden: bool) -> None:
+        # Hidden operands keep their position in a fraction or script.
+        # Only visible cells occupy columns in a table row.
+        if hidden and self.tag in ("mtr", "mlabeledtr"):
+            return
+        self.add("", tag)
+
+
 class _Render(HTMLParser):
     """Pass two: the region's prose, with structure and link markers."""
 
@@ -271,8 +308,9 @@ class _Render(HTMLParser):
         self.pre = 0
         self.out: list = []
         self.lists: list = []           # per open list: None for ul, a count for ol
-        self.row_cells = 0
-        self.link: Optional[str] = None
+        self.tables: list = []          # the open tables, as _Table
+        self.math: list = []            # an equation's open parts, as _Part
+        self.href: Optional[str] = None
         self.link_text = False
         self.links: dict = {}           # url -> number
         self.done = False
@@ -287,6 +325,9 @@ class _Render(HTMLParser):
         if tag in _VOID:
             self._void(tag)
             return
+        if tag in _ENDS_MATH and self.math and not self.dropped:
+            for _ in range(len(self.math)):
+                self.handle_endtag("math")
         is_region = self.region is not None and self.index == self.region
         if is_region:
             self.inside = True
@@ -298,6 +339,8 @@ class _Render(HTMLParser):
             return
         self.stack.append((tag, furniture))
         if furniture:
+            if self.math and not self.dropped:
+                self.math[-1].add_empty(tag, hidden=True)
             self.dropped += 1
         elif self._visible():
             self._open(tag, attrs)
@@ -305,10 +348,15 @@ class _Render(HTMLParser):
     def handle_startendtag(self, tag, attrs):
         # `<br/>` and friends: a start with no end to wait for.
         self.index += 1
-        self._void(tag.lower())
+        if self.math and self._visible():
+            tag = tag.lower()
+            hidden = _is_furniture(tag, _attrs(attrs), self.drop_header)
+            self.math[-1].add_empty(tag, hidden=hidden)
+        else:
+            self._void(tag.lower())
 
     def _void(self, tag):
-        if not self._visible():
+        if self.math or not self._visible():
             return
         if tag == "br":
             self.out.append("\n")
@@ -340,13 +388,25 @@ class _Render(HTMLParser):
     def handle_data(self, data):
         if not self._visible():
             return
-        data = data.replace(_PRE_OPEN, "").replace(_PRE_CLOSE, "")
-        self.out.append(data if self.pre else _SPACES.sub(" ", data))
-        if self.link is not None and data.strip():
-            self.link_text = True
+        data = data.translate(_OURS)
+        if self.math:
+            if self.math[-1].tag in _math_text.TOKENS or data.strip():
+                self.math[-1].add(data)
+            return
+        self._text(data if self.pre else _SPACES.sub(" ", data))
+
+    def _text(self, text):
+        self.out.append(text)
+        if text.strip():
+            if self.href is not None:
+                self.link_text = True
+            if self.tables:
+                self.tables[-1].filled = self.tables[-1].any = True
 
     def _open(self, tag, attrs):
-        if tag in _HEADING:
+        if tag == "math" or self.math:
+            self.math.append(_Part(tag))
+        elif tag in _HEADING:
             self.out.append("\n\n" + "#" * _HEADING[tag] + " ")
         elif tag == "li":
             if self.lists and self.lists[-1] is not None:
@@ -361,27 +421,64 @@ class _Render(HTMLParser):
                 self.out.append("\n")
             self.lists.append(0 if tag == "ol" else None)
         elif tag == "tr":
-            self.row_cells = 0
+            if self.tables:
+                self._trim_row()
+                self.tables[-1].cells = 0
+                self.tables[-1].filled = False
             self.out.append("\n")
         elif tag in ("td", "th"):
-            if self.row_cells:
-                self.out.append(" | ")
-            self.row_cells += 1
+            self._cell(tag)
         elif tag == "pre":
             self.pre += 1
             if self.pre == 1:
                 self.out.append("\n\n" + _PRE_OPEN)
         elif tag == "a":
-            href = attrs.get("href", "")
-            self.link = self._link(href) if href else None
+            self.href = attrs.get("href") or None
             self.link_text = False
         elif tag in _PARAGRAPH:
+            if tag == "table":
+                self.tables.append(_Table())
             self.out.append("\n\n")
         elif tag in _LINE:
             self.out.append("\n")
 
+    def _cell(self, tag):
+        if not self.tables:
+            self.tables.append(_Table())      # cells with no table around them
+        table = self.tables[-1]
+        table.headings = table.headings or tag == "th"
+        if table.cells:
+            if table.filled:
+                self.out.append(_CELL)
+            elif table.headings:
+                self.out.append(_FIRST_CELL)
+        table.cells += 1
+
+    def _trim_row(self):
+        """The empty cells a row ends with say nothing."""
+        while self.out and not self.out[-1].strip(" " + _CELL + _FIRST_CELL):
+            self.out.pop()
+
+    def _equation_part(self):
+        """The innermost open part of an equation closes: its text goes to
+        the part around it, or to the page. Cut on the way up, so that parts
+        nested without end cost what one equation may hold."""
+        part = self.math.pop()
+        text = _math_text.element(part.tag, part.texts, part.tags)
+        if self.math:
+            self.math[-1].add(text[:_math_text.MAX_CHARS + 1], part.tag)
+        else:
+            self._text(_math_text.finished(text))
+
+    def finish(self):
+        """The page ended: so does an equation it left open."""
+        while self.math:
+            self._equation_part()
+
     def _close(self, tag):
-        if tag in _HEADING:
+        if self.math:
+            self._equation_part()
+        elif tag in _HEADING:
             self.out.append("\n\n")
         elif tag in ("ul", "ol"):
             if self.lists:
@@ -393,12 +490,22 @@ class _Render(HTMLParser):
             if self.pre == 0:
                 self.out.append(_PRE_CLOSE + "\n\n")
         elif tag == "a":
-            if self.link is not None and self.link_text:
-                self.out.append(f"[L{self.links[self.link]}]")
-            self.link = None
+            if self.href is not None and self.link_text:
+                link = self._link(self.href)
+                if link is not None:
+                    self.out.append(f"[L{self.links[link]}]")
+            self.href = None
+        elif tag == "tr":
+            self._trim_row()
         elif tag in _PARAGRAPH:
+            if tag == "table" and self.tables:
+                # What a table in a cell held, the cell holds.
+                inner = self.tables.pop()
+                if self.tables:
+                    self.tables[-1].filled |= inner.any
+                    self.tables[-1].any |= inner.any
             self.out.append("\n\n")
-        elif tag in _LINE and tag not in ("li", "tr"):
+        elif tag in _LINE and tag != "li":
             # A list item and a table row START their line; ending it too
             # would leave a blank line between every two of them.
             self.out.append("\n")
@@ -434,10 +541,13 @@ def _prose(piece: str) -> str:
     # whose text began inside an inline element leaves extra spaces.
     text = re.sub(r"(?m)^#+ *$", "", text)
     text = re.sub(r"(?m)^(#+) {2,}", r"\1 ", text)
-    # A table row's empty leading cells (a logo, a spacer) leave their
-    # separators behind; so do runs of empty cells between real ones.
-    text = re.sub(r"(?m)^(?:\| *)+", "", text)
-    text = re.sub(r"(?: *\|){2,} *", " | ", text)
+    # A cell whose text began a line of its own leaves its separator there.
+    text = re.sub(f"(?m)^(?:{_CELL} *)+", "", text)
+    # Atomic-grouped spaces keep this linear on long space runs without
+    # letting a consumed space block the next consecutive cell mark.
+    text = re.sub(f"(?:(?<! )(?> +))?[{_CELL}{_FIRST_CELL}](?> *)", " | ",
+                  text)
+    text = re.sub(r"(?m)^ (?=\| )|(?<= \|) $", "", text)
     text = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", text)
     return text.strip()
 
@@ -482,9 +592,9 @@ def html_document(html: str, base_url: str,
     render = _Render(region, drop_header, base_url, keep_link)
     render.feed(html)
     render.close()
+    render.finish()
     title = _SPACES.sub(" ", "".join(scan.title_parts)).strip() or None
     if title is not None:
         title = title[:MAX_TITLE_CHARS]
     links = {number: url for url, number in render.links.items()}
-    return Document(text=_tidy("".join(render.out)), kind="html",
-                    title=title, links=links)
+    return Document(text=_tidy("".join(render.out)), title=title, links=links)

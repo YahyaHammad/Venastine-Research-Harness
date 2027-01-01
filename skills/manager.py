@@ -40,9 +40,6 @@ class SkillManager:
     def names(self) -> list:
         return sorted(config_loader.get_skills())
 
-    def all(self) -> dict:
-        return config_loader.get_skills()
-
     def by_category(self) -> dict:
         """{category: [SkillDef, ...]} with names sorted inside each.
 
@@ -109,6 +106,91 @@ class SkillManager:
     @staticmethod
     def deactivate(name: str, active: list) -> list:
         return [n for n in active if n != name]
+
+    def incompatible_skill_notes(self, active_skills: list,
+                                 active_agent) -> list[str]:
+        """Advisory notes after an /agent switch for active skills whose
+        expected tools are now unavailable (review §19-20 f21)."""
+        from agents.manager import manager as agents
+
+        context = (agents.active_context(active_agent)
+                   if active_agent is not None else None)
+        label = active_agent.name if active_agent is not None else "default"
+        notes = []
+        for name in active_skills:
+            skill = self.get(name)
+            if skill is None:
+                continue
+            missing = self.missing_tools(skill, context)
+            if missing:
+                notes.append(
+                    f"Note: {name} expects {', '.join(missing)}, which are "
+                    f"not available under agent {label}.")
+        return notes
+
+    def skill_command(self, args: str, active_skills: list,
+                      active_agent) -> tuple[list, list[tuple[str, str]]]:
+        """Run `/skill` for either shell; returns `(new_active, messages)`
+        where each message is `("system"|"error", text)`."""
+        from agents.manager import manager as agents
+
+        args = (args or "").strip()
+        if not args:
+            grouped = self.by_category()
+            if not grouped:
+                return active_skills, [("system", "No skills discovered.")]
+            lines = ["Skills (* = active):"]
+            for category in sorted(grouped):
+                if category:
+                    lines.append(f"  [{category}]")
+                for skill in grouped[category]:
+                    mark = "*" if skill.name in active_skills else "-"
+                    lines.append(f"  {mark} {skill.name}: {skill.description}")
+            lines.append(f"Active: {', '.join(active_skills) or 'none'}.")
+            lines.append(
+                "/skill <name> to activate, /skill off <name>, /skill clear.")
+            return active_skills, [("system", "\n".join(lines))]
+
+        if args == "clear":
+            return [], [("system", "All skills deactivated.")]
+
+        if args.startswith("off "):
+            name = args[4:].strip()
+            if name not in active_skills:
+                return active_skills, [("error", f"{name!r} is not active.")]
+            return self.deactivate(name, active_skills), [
+                ("system", f"Deactivated {name}.")]
+
+        skill = self.get(args)
+        if skill is None:
+            return active_skills, [(
+                "error",
+                f"Unknown skill {args!r}. "
+                f"Available: {', '.join(self.names()) or 'none'}.")]
+
+        already = args in active_skills
+        updated = self.activate(args, active_skills)
+        if already:
+            return updated, [("system", f"{skill.name} is already active.")]
+
+        messages = [(
+            "system",
+            f"Activated {skill.name} — {skill.description}. "
+            "Its full instructions now apply to every turn until /skill off.")]
+        # K2: report, do not refuse. A skill is often useful without an
+        # optional tool, and a hard failure here would make a restrictive agent
+        # silently un-pairable with half the catalog. Saying it now beats the
+        # model discovering it mid-turn as a denied call.
+        context = (agents.active_context(active_agent)
+                   if active_agent is not None else None)
+        missing = self.missing_tools(skill, context)
+        if missing:
+            messages.append((
+                "system",
+                f"Note: {skill.name} expects {', '.join(missing)}, which "
+                f"{'is' if len(missing) == 1 else 'are'} not available in "
+                "this session. The skill is active; those steps will not be."))
+        return updated, messages
 
     def prompt_fragment(self, active: list) -> str:
         """The `## Active skill:` blocks for the current session, or "".

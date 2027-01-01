@@ -1,15 +1,20 @@
 # Venastine harness configuration.
 #
+# EVERY SETTING IN HERE CAN BE FOUND AND CHANGED WITH /config, which is the
+# easier way: it lists them in the groups below, searches what each one does
+# and checks a value before it writes it. Editing this file works too.
+#
 # Every tunable value the harness has. `config.py` reads this file once at
 # import through `config_schema.py` and publishes the values as module
-# attributes, so the names here are the lower-cased form of the constants the
-# code uses: `max_tokens` is `config.MAX_TOKENS`.
+# attributes. Facts about models and websites that ship with the harness are
+# in facts.yaml beside this file; what you change about them goes here, under
+# `models` and `sites`.
 #
 # WHY THE HISTORY IS NOT IN HERE. Each of these numbers was argued, several
 # were reversed once, and the arguments run to hundreds of lines -- they live
-# in CONFIG_ARCHITECTURE.md, section by section, under the name used here.
-# Read it before changing a value. The comments below say what a value DOES;
-# that document says why it is what it is.
+# in CONFIG_ARCHITECTURE.md, under the names used here. Read it before
+# changing a value. The comments below say what a value DOES; that document
+# says why it is what it is.
 #
 # THREE THINGS TO KNOW BEFORE EDITING.
 #
@@ -33,15 +38,26 @@
 #
 # A missing key, an unknown key, a duplicated key or a value of the wrong
 # type is a startup error naming the key. There are no defaults behind this
-# file.
+# file. A name from before ROADMAP_v4 §177 is still read as the new one, and
+# the launch says so.
 
 # ======================================================================
-# Model and loop
+# Models
 # ======================================================================
+
+# The provider every path uses when nothing more specific speaks.
+# --provider > settings.json default_provider > this. A model name means
+# nothing to another provider, so change this together with default_model.
+default_provider: ANTHROPIC
 
 # The model every path uses when nothing more specific speaks.
 # --model > settings.json default_model > this. AGENT_MODEL overrides.
-model_name: claude-sonnet-5
+default_model: claude-sonnet-5
+
+# Reasoning effort when nothing more specific speaks: --effort >
+# settings.json `effort` > this, with settings.json `tui.effort` winning
+# inside the TUI. null sends no effort at all.
+effort: high
 
 # Per-call OUTPUT ceiling, sent as max_tokens / max_output_tokens /
 # max_completion_tokens. On current Anthropic models it bounds thinking
@@ -52,11 +68,37 @@ model_name: claude-sonnet-5
 # window must hold the prompt and this together -- is sent what fits once,
 # and a cap the model states is kept for the session (16000 when it states
 # none, which is what this key shipped at before 32000).
-max_tokens: 32000
+max_output_tokens: 32000
 
-# The default step ceiling: every chat turn, every research pass, and any
-# agent whose frontmatter names no max_steps or names an invalid one.
-max_iterations: 100
+# AUTHORITY -- names a provider every claim is sent to. `/critic` writes a
+# user-tier store that OUTRANKS this, and settings.json rejects the key by
+# name at every tier. null means no special routing.
+critic_model: null
+
+# AUTHORITY -- names a provider that receives claim text and the text of every
+# page a run fetched. `/embedder` outranks this. null means no special
+# routing.
+embedder_model: null
+
+# AUTHORITY -- names a provider that receives a whole conversation. When a
+# provider stops a reply for its content, the same request goes to this model
+# once, unchanged, and it answers for the rest of that turn or research pass.
+# `/fallback` outranks this. null means the turn ends there and says why.
+fallback_model: null
+
+# Run Pass 1 once per `ensemble_models` entry. A settings.json
+# `ensemble_mode` outranks this; the roster below has no settings key.
+ensemble_mode: false
+
+# AUTHORITY -- no settings.json key exists at any tier, because a roster chooses
+# which providers N research passes call. N is its length and is never
+# configured separately. Fewer than two DISTINCT (provider_name, model)
+# pairs is refused: one model cannot disagree with itself.
+# null, with ensemble_mode false, is the shipped configuration. Example:
+#   ensemble_models:
+#     - {provider_name: ANTHROPIC, model: claude-opus-5}
+#     - {provider_name: OPENAI, model: gpt-5.1}
+ensemble_models: null
 
 # How many more times ONE model call is attempted when the provider fails in
 # a way that can pass: a dropped connection, a timeout, a 408/409/429/5xx, or
@@ -80,358 +122,76 @@ model_call_retry_base_delay_s: 3.0
 # Takes effect on the next launch.
 model_call_read_timeout_s: 600
 
-# ======================================================================
-# Subagents
-# ======================================================================
+# For a model that facts.yaml and `models` do not have and that cannot be
+# asked. Logged at WARNING once per model, because a wrong window decides
+# when every thread folds.
+default_context_window: 256000
 
-# How deep spawn_subagent may nest, checked against
-# ToolContext.subagent_depth.
-subagent_max_depth: 2
-
-# How many calls of one response may run at once, for tools whose ToolSpec
-# declares `parallel`. A ceiling, not a target: more calls run in waves of
-# this size. 1 makes the parallel path behave exactly like the sequential
-# one, which is the escape hatch if concurrency is ever suspect.
-subagent_max_parallel: 3
-
-# ======================================================================
-# The active agent
-# ======================================================================
-
-# The agents shift+tab steps through in the TUI's prompt, in this order.
-# The plain harness ("default") is always the first stop and is not
-# listed. A name no agent tier provides is skipped and named once. An
-# empty list gives shift+tab back to moving focus. /agent <name> reaches
-# every agent, listed here or not.
-agent_cycle:
-  - plan
-  - build
+# Your own facts about models, on top of the ones the harness ships in
+# facts.yaml beside this file. One entry per model, holding only what you
+# change, so a release can still correct everything else. The fields:
+#   context_window   tokens the model can hold
+#   effort_levels    the reasoning efforts it accepts; [] for none
+#   sampling_params  false for a model that refuses or ignores temperature,
+#                    top_p and top_k
+#   similarity       {floor, ceiling}: the cosine band of an embedder, whose
+#                    entry is matched as a piece of the model's name
+#   embed_prefixes   {query, passage}: what that embedder wants in front of
+#                    each text
+# The entry named `default` is for a model nothing matches. It takes
+# effort_levels, similarity and google_thinking_tokens (a budget for each
+# effort). null takes a shipped fact away. Example:
+#   models:
+#     my-model-32k:
+#       context_window: 32768
+models: {}
 
 # ======================================================================
-# Deep research pipeline
+# Spending and limits
 # ======================================================================
 
-# Revise/re-validate loop iterations per claim before the pipeline falls
-# back.
-max_pipeline_retries: 2
+# The most tokens, input and output together, that one turn, one research
+# pass or one /init may be billed. null is no limit. settings.json
+# max_token_budget outranks it. A limit at your provider is the stronger one:
+# it sees the same bill and no code path can forget it.
+max_token_budget: null
 
-# Corrective follow-up attempts when a pass returns malformed JSON.
-# Total attempts per pass is this plus one.
-max_json_retries: 2
+# The default step ceiling: every chat turn, every research pass, and any
+# agent whose frontmatter names no max_steps or names an invalid one.
+max_steps: 250
 
-# ======================================================================
-# Ensemble mode
-# ======================================================================
-
-# Run Pass 1 once per `ensemble_models` entry. A settings.json
-# `ensemble_mode` outranks this; the roster below has no settings key.
-ensemble_mode: false
-
-# AUTHORITY -- no settings.json key exists at any tier, because a roster chooses
-# which providers N research passes call. N is its length and is never
-# configured separately. Fewer than two DISTINCT (provider_name, model)
-# pairs is refused: one model cannot disagree with itself.
-# null, with ensemble_mode false, is the shipped configuration. Example:
-#   ensemble_models:
-#     - {provider_name: ANTHROPIC, model: claude-opus-5}
-#     - {provider_name: OPENAI, model: gpt-5.1}
-ensemble_models: null
-
-# ======================================================================
-# Sampling-parameter support
-# ======================================================================
-
-# Models that reject temperature / top_p / top_k outright, or ignore them.
-# core/client.py omits those parameters entirely for anything listed, with a
-# WARNING. Steering on these happens through prompting and
-# model_effort_levels instead.
+# Network limits: a ceiling on what the harness pulls and pushes over any
+# rolling window, for a metered connection. Every ceiling ships at 0, which means no limit,
+# no counting and no file. Each one is in decimal megabytes (1 MB =
+# 1,000,000 bytes, the way carriers count) and covers both directions.
 #
-# The two gemini names IGNORE the parameters (ROADMAP_v3 §87): no error and
-# no effect. Google says every later Gemini will do the same, then refuse
-# them with a 400, so a new Gemini model belongs here when it ships. OpenAI's
-# reasoning models are not listed: core/client.py drops the parameters on
-# OPENAI whenever a reasoning effort other than "none" is sent, which is
-# OpenAI's own rule and needs no model names.
+# Three meters, enabled separately, because they are not the same kind of
+# traffic: a local Ollama or a local MCP server costs no allowance.
+#   tools     fetch_url, arxiv_search, web_search and the scholar lookup.
+#   provider  every model call: chat, the research passes, the embedder.
+#             The upload is the big part, since every step re-sends the
+#             thread.
+#   mcp       MCP servers reached over "http" or "sse".
 #
-# On ANTHROPIC every model drops them since batch 234 (API version
-# 2026-10-21 refuses them on all of them), so the claude names below matter
-# for Claude reached through an OpenAI-compatible gateway, by its bare name.
-models_rejecting_sampling_params:
-  - claude-fable-5
-  - claude-fable-5-1
-  - claude-haiku-5-5
-  - claude-mythos-5
-  - claude-mythos-5-1
-  - claude-opus-4-7
-  - claude-opus-4-8
-  - claude-opus-5
-  - claude-opus-5-5
-  - claude-sonnet-5
-  - claude-sonnet-5-5
-  - gemini-3.5-flash-lite
-  - gemini-3.6-flash
+# A call is checked before it starts. One that would pass its ceiling is
+# refused with a reason, and one already running is never cut off, so a
+# meter can end up over by one response. Counts are kept in
+# ~/.config/venastine/network.db, shared by every harness process, and
+# written at most once a minute. Entries older than the window are deleted.
+#
+# What these CANNOT count: shell commands (containers, WSL, SSH), "stdio"
+# MCP servers, sign-in and token-refresh traffic, /plugin's downloads and lookups, and
+# TLS/TCP overhead.
+# web_search's figure is an estimate, measured at about 21 kB per result
+# asked for, because its client has no way to count. /network shows every
+# meter, what it has used, and when room returns.
+network_window_hours: 24
+network_limit_tools_mb: 0
+network_limit_provider_mb: 0
+network_limit_mcp_mb: 0
 
 # ======================================================================
-# Critic and embedder routing
-# ======================================================================
-
-# AUTHORITY -- names a provider every claim is sent to. `/critic` writes a
-# user-tier store that OUTRANKS this, and settings.json rejects the key by
-# name at every tier. null means no special routing.
-critic_model: null
-
-# AUTHORITY -- names a provider that receives claim text and the text of every
-# page a run fetched. `/embedder` outranks this. null means no special
-# routing.
-embedder_model: null
-
-# Per-embedder similarity floor and ceiling, matched by model-name PREFIX
-# (the longest matching prefix wins).
-similarity_calibration:
-  text-embedding-3:
-    floor: 0.1
-    ceiling: 0.65
-  text-embedding-ada:
-    floor: 0.7
-    ceiling: 0.92
-  e5-:
-    floor: 0.7
-    ceiling: 0.92
-  multilingual-e5:
-    floor: 0.7
-    ceiling: 0.92
-  bge-:
-    floor: 0.55
-    ceiling: 0.85
-  gte-:
-    floor: 0.55
-    ceiling: 0.88
-  nomic-embed:
-    floor: 0.4
-    ceiling: 0.8
-  embed-english:
-    floor: 0.25
-    ceiling: 0.8
-  voyage:
-    floor: 0.35
-    ceiling: 0.85
-  gemini-embedding:
-    floor: 0.35
-    ceiling: 0.85
-
-# For an embedder that matches no prefix above.
-default_similarity_calibration:
-  floor: 0.25
-  ceiling: 0.85
-
-# The query/passage prefixes asymmetric embedders need, matched by
-# model-name prefix. An embedder absent from here is sent bare text.
-embedder_prefixes:
-  e5-:
-    query: 'query: '
-    passage: 'passage: '
-  multilingual-e5:
-    query: 'query: '
-    passage: 'passage: '
-  bge-:
-    query: 'Represent this sentence for searching relevant passages: '
-    passage: ''
-  gte-:
-    query: ''
-    passage: ''
-  nomic-embed:
-    query: 'search_query: '
-    passage: 'search_document: '
-  gemini-embedding:
-    query_task_type: RETRIEVAL_QUERY
-    passage_task_type: RETRIEVAL_DOCUMENT
-  text-embedding-004:
-    query_task_type: RETRIEVAL_QUERY
-    passage_task_type: RETRIEVAL_DOCUMENT
-
-# ======================================================================
-# Source authority: domain classes
-# ======================================================================
-
-# Class name -> authority score. The second table, below, maps hosts onto
-# these names, so a score is changed in one place.
-domain_authority_classes:
-  restricted_registry: 0.9 # .gov .mil .int .edu, gov.uk, ac.uk...
-  intergovernmental: 0.9 # WHO, UN, World Bank, OECD, EU
-  standards_body: 0.88 # IETF, W3C, ISO, NIST, IEC
-  peer_reviewed_publisher: 0.85
-  established_news: 0.65
-  preprint_server: 0.6 # not peer reviewed; §45 SQ5 refines this
-  reference_tertiary: 0.55 # encyclopaedias -- a pointer to a source
-  generic_org: 0.55 # an unrestricted registry, small bump
-  generic_commercial: 0.45
-  blog_platform: 0.3
-  forum_qa: 0.25
-  social_media: 0.15
-  content_farm: 0.1
-
-# The score for a host that matches no suffix below; its class reads
-# "unknown".
-default_domain_authority: 0.45
-
-# Host suffix -> a class name from the table above. The `<kind>.<cc>`
-# second-level forms are derived in source_scoring.py, not listed here.
-domain_authority_suffixes:
-
-  # Restricted registries. The bare TLDs; the `<kind>.<cc>`
-  # second-level forms are derived in source_scoring.py rather than
-  # listed.
-  gov: restricted_registry
-  mil: restricted_registry
-  int: restricted_registry
-  edu: restricted_registry
-
-  # Intergovernmental bodies, whose hosts are ordinary .org/.int
-  # names.
-  who.int: intergovernmental
-  un.org: intergovernmental
-  europa.eu: intergovernmental
-  oecd.org: intergovernmental
-  imf.org: intergovernmental
-  worldbank.org: intergovernmental
-  iaea.org: intergovernmental
-
-  # Standards bodies.
-  ietf.org: standards_body
-  rfc-editor.org: standards_body
-  w3.org: standards_body
-  iso.org: standards_body
-  iec.ch: standards_body
-  ieee.org: standards_body
-  unicode.org: standards_body
-  ecma-international.org: standards_body
-
-  # Peer-reviewed publishers and indexes.
-  nature.com: peer_reviewed_publisher
-  science.org: peer_reviewed_publisher
-  sciencemag.org: peer_reviewed_publisher
-  nejm.org: peer_reviewed_publisher
-  thelancet.com: peer_reviewed_publisher
-  bmj.com: peer_reviewed_publisher
-  cell.com: peer_reviewed_publisher
-  pnas.org: peer_reviewed_publisher
-  sciencedirect.com: peer_reviewed_publisher
-  springer.com: peer_reviewed_publisher
-  link.springer.com: peer_reviewed_publisher
-  onlinelibrary.wiley.com: peer_reviewed_publisher
-  wiley.com: peer_reviewed_publisher
-  tandfonline.com: peer_reviewed_publisher
-  sagepub.com: peer_reviewed_publisher
-  acm.org: peer_reviewed_publisher
-  aps.org: peer_reviewed_publisher
-  acs.org: peer_reviewed_publisher
-  plos.org: peer_reviewed_publisher
-  frontiersin.org: peer_reviewed_publisher
-  mdpi.com: peer_reviewed_publisher
-  jstor.org: peer_reviewed_publisher
-  pubmed.ncbi.nlm.nih.gov: peer_reviewed_publisher
-
-  # Preprint servers and repositories -- not peer reviewed.
-  arxiv.org: preprint_server
-  biorxiv.org: preprint_server
-  medrxiv.org: preprint_server
-  chemrxiv.org: preprint_server
-  ssrn.com: preprint_server
-  papers.ssrn.com: preprint_server
-  osf.io: preprint_server
-  researchsquare.com: preprint_server
-  semanticscholar.org: preprint_server
-
-  # News organisations with a correction policy and a masthead.
-  # An ALLOWLIST, because "news site" is not a property of a
-  # domain suffix and the alternative is scoring every .com that
-  # publishes articles.
-  reuters.com: established_news
-  apnews.com: established_news
-  bbc.com: established_news
-  bbc.co.uk: established_news
-  ft.com: established_news
-  economist.com: established_news
-  nytimes.com: established_news
-  washingtonpost.com: established_news
-  wsj.com: established_news
-  theguardian.com: established_news
-  npr.org: established_news
-  pbs.org: established_news
-  bloomberg.com: established_news
-  nikkei.com: established_news
-  afp.com: established_news
-  dw.com: established_news
-
-  # Tertiary references -- they summarise sources rather than
-  # being one.
-  wikipedia.org: reference_tertiary
-  wikimedia.org: reference_tertiary
-  wiktionary.org: reference_tertiary
-  britannica.com: reference_tertiary
-  org: generic_org
-
-  # Blog and newsletter platforms: the host says nothing about
-  # the author.
-  medium.com: blog_platform
-  substack.com: blog_platform
-  wordpress.com: blog_platform
-  blogspot.com: blog_platform
-  blogger.com: blog_platform
-  tumblr.com: blog_platform
-  wixsite.com: blog_platform
-  ghost.io: blog_platform
-  reddit.com: forum_qa
-  quora.com: forum_qa
-
-  # Forums and Q&A. Often correct, never attributable.
-  stackexchange.com: forum_qa
-  stackoverflow.com: forum_qa
-  news.ycombinator.com: forum_qa
-  4chan.org: content_farm
-
-  # Social media. Speculation and unattributed claims travel here
-  # fastest, which is the whole reason a claim needs grounding
-  # elsewhere.
-  x.com: social_media
-  twitter.com: social_media
-  facebook.com: social_media
-  instagram.com: social_media
-  tiktok.com: social_media
-  threads.net: social_media
-  linkedin.com: social_media
-  mastodon.social: social_media
-  bsky.app: social_media
-  youtube.com: social_media
-  vk.com: social_media
-  weibo.com: social_media
-  t.me: social_media
-
-  # Aggregators that republish without attribution, and image
-  # boards with no text to ground anything in. The measured
-  # case: a Pinterest pin scored similarity 1.0 on a Nobel
-  # Prize claim.
-  pinterest.com: content_farm
-  answers.com: content_farm
-  ehow.com: content_farm
-  scribd.com: content_farm
-  coursehero.com: content_farm
-  chegg.com: content_farm
-
-# How far a stated reason may move a source's authority score, in either
-# direction.
-authority_adjustment_cap: 0.15
-
-# ======================================================================
-# The sources/ artifact
-# ======================================================================
-
-# Whether the sources/ artifact keeps the fetched page text alongside the
-# scores, or the scores alone.
-persist_source_text: true
-
-# ======================================================================
-# The report
+# Research
 # ======================================================================
 
 # Which file a research run's report.md is: `synthesis`, the report written
@@ -441,13 +201,232 @@ persist_source_text: true
 # the shells show.
 report_style: synthesis
 
+# Revise/re-validate loop iterations per claim before the pipeline falls
+# back.
+research_revision_rounds: 2
+
+# Whether a finished research run is reviewed. A settings.json
+# `research.subagent_review` outranks this; --no-review escapes it for one
+# run.
+research_review: false
+
+# Whether a research run asks about each gated tool call. `none` hides those
+# tools; `attended` asks, as --attended does. A settings.json
+# `research.approval_mode` outranks this.
+research_approval_mode: none
+
+# Whether a research run is unattended: nothing in it asks anything.
+# Gated tools are hidden as on a piped run, review findings are recorded
+# and not applied, and the sources questions are recorded and skipped. A
+# settings.json `research.unattended` outranks this; --unattended and
+# /research --unattended turn it on for one run, and it excludes
+# --attended.
+research_unattended: false
+
+# Whether the sources/ artifact keeps the fetched page text alongside the
+# scores, or the scores alone.
+persist_source_text: true
+
+# Corrective follow-up attempts when a pass returns malformed JSON.
+# Total attempts per pass is this plus one.
+research_format_retries: 2
+
+# How many claims Passes 3a, 3b, 4, 6a and 6b ask about in one call
+# (ROADMAP_v3 section 104, OC2). More claims than this are split into
+# batches, each claim with the others that name the same entity first, and
+# a batch the output ceiling cuts is asked again as two halves, once. 0
+# asks about every claim in one call, as before.
+research_claims_per_call: 20
+
+# Ceiling on granted tool calls in one run, across every grant.
+research_max_granted_calls: 150
+
+# How long a research run's question about the sources it could not read
+# waits for an answer, in seconds. 0 waits until it is answered. The run
+# asks after Pass 1 and again after Pass 3a, each once, and only where
+# someone can answer: a piped CLI and an unattended run never ask.
+wanted_sources_wait_s: 0
+
+# How many of the sources a research run could not read it fetches again
+# at once, when you answer its question with "I've connected access: try
+# them again". Each fetch goes through fetch_url, its URL policy and its
+# network meter as the model's own would; this is only how many run side
+# by side.
+wanted_sources_retry_parallel: 4
+
+# Findings kept from one review; the rest are dropped with a warning.
+max_review_findings: 25
+
+# Rounds a single finding may be refined before it is recorded as
+# rejected.
+max_review_refinements: 3
+
+# Whether the plan also writes three to six searches in the words another
+# field would use, and the draft is told to try them. Work on the same
+# problem often goes uncited by the literature a question comes from. Off,
+# because no study has yet shown the answer is better for it;
+# docs/STUDIES.md says how to run one.
+plan_wider_queries: false
+
+# Whether the draft is told to read the whole of each source it relies on,
+# asking for a long document's pages together, and to search for a citation
+# rather than write one from memory. Once the draft is written, the harness
+# asks once for the documents it opened and did not finish, and the draft is
+# written again from what that reads. A run then reads more and costs more,
+# and max_steps is what bounds it. Off, because no study has yet shown
+# the answer is better for it; docs/STUDIES.md says how to run one.
+read_whole_sources: false
+
+# Whether the passes that read sources (1, 3a and 6b) are told to ask for all
+# the pages they need of a long document in one reply, and not one page a
+# reply: every reply sends everything before it again. A pass told this also
+# tends to ask for more pages, so a run is not sure to cost less. Off, because
+# no study has yet shown what it does to a run; docs/STUDIES.md says how to
+# run one.
+read_pages_together: false
+
+# Whether a conclusion that rests on a weak claim is revised once more. The
+# claims a report's conclusions are reasoned from are checked against sources
+# and can come out LOW or UNVERIFIED; with this on, a synthesis or speculative
+# claim that names one of those as a premise goes back through Passes 6a and
+# 6b, told which premise and why it is weak, to say what is left of it. Its
+# score is not lowered for the premise. Costs up to a few more calls, in a run
+# that has such a conclusion. Off, because no study has yet shown the report is
+# better for it; docs/STUDIES.md says how to run one.
+recheck_conclusions: false
+
+# Whether the model that writes the synthesis is given the draft's outline:
+# its headings, with the claims made under each, to follow rather than
+# arrange the claims afresh. Off, because no study has yet shown that the
+# report is better for it; docs/STUDIES.md says how to run one.
+synthesis_outline: false
+
+# Whether the completeness pass is given that lineage and asked what is
+# missing from it: a line of work the run read nothing in, or a literature
+# that is not there at all. What it names goes to the report's writer as a
+# gap. Does nothing while scholar_lookup is off. Off, because no study has
+# yet shown the report is better for it; docs/STUDIES.md says how to run one.
+completeness_lineage: false
+
+# The lineage of a research run's papers (ROADMAP_v3 §112), built after
+# Pass 1 while scholar_lookup is on: what each paper the run read or
+# cited cites, what cites it, and what the field cites beyond them, in
+# lineage.json and a report section. Nothing is scored from it, and no pass
+# reads it unless completeness_lineage, above, is on. At most this many seed
+# papers, the most cited kept.
+lineage_max_seeds: 10
+
+# How many of each seed's citing works are kept, the best by OpenAlex's
+# field-and-age citation percentile, or by citations per year where a
+# work has none. One request per seed ranks its 200 most cited.
+lineage_citers_per_seed: 20
+
+# How many works the report lists that the kept citing works cite and no
+# seed does, the most cited by them first...
+lineage_field_works: 15
+
+# ...each cited by at least this many of them.
+lineage_field_min_citers: 3
+
+# When two of the run's papers count as one literature: the works around
+# them (their references, their citing works, and what those cite) share at
+# least this part of the smaller set...
+#
+# CHANGE THESE TWO ONLY TO EXPERIMENT: they are measured values, not
+# preferences, and others are not supported. From 0.015 to 0.03 here, with
+# 3 to 10 below, the groups hardly change. Outside that they stop being
+# reliable: lower, unrelated fields run together; at 0.05 here, or 20 or
+# more below, one subject breaks into pieces. Groups from two runs with
+# different values cannot be compared.
+lineage_group_min_share: 0.02
+
+# ...and at least this many works. Both must hold.
+lineage_group_min_works: 5
+
+# How many lines of work the report lists around the run's papers: groups of
+# works that cite the same literature, the largest first, saying which hold
+# none of the papers the run read or cited. All of them are in lineage.json.
+# Twelve is the most any of the 24 topics measured had. 0 turns the grouping
+# off; it takes no extra request, and seconds of time where a run's papers
+# have a thousand or more works around them.
+lineage_nearby_groups: 12
+
+# How a claim's score is put together (Pass 5). Each of these can be set for
+# one project in settings.json, under `confidence`, by the same name without
+# the prefix. The first two weigh the evidence and the critic; each
+# assumption the critic flags takes confidence_assumption_flag_penalty off.
+confidence_grounding_weight_factor: 0.5
+confidence_critic_weight_factor: 0.35
+confidence_assumption_flag_penalty: 0.15
+
+# The ceiling for a claim that was never checked against a source, so that
+# it cannot reach HIGH.
+confidence_non_factual_score_cap: 0.65
+
+# How little support can be worth when its sources are weak. Never zero as
+# shipped: weak support is still better than none.
+confidence_source_quality_floor: 0.25
+
+# The authority at or above which a source is not what limits the claim.
+confidence_authority_full_credit: 0.85
+
+# What each verdict on a claim is worth.
+confidence_grounding_weights:
+  grounded: 1.0
+  partial: 0.5
+  ungrounded: 0.0
+
+# The score each tier starts at. They must descend: HIGH, MEDIUM, LOW.
+confidence_tier_thresholds:
+  HIGH: 0.8
+  MEDIUM: 0.55
+  LOW: 0.3
+
 # ======================================================================
-# Scholarly authority (OpenAlex)
+# Sources and search
 # ======================================================================
 
 # Whether the OpenAlex lookup runs at all. Off ships no outbound
 # scholarly requests.
 scholar_lookup: false
+
+# Sent as OpenAlex's `mailto` parameter when non-empty, which is their
+# polite-pool convention. Blank sends no address and is the shipped value:
+# an address here leaves the machine on every lookup.
+scholar_mailto: ''
+
+# Whether fetch_url asks a site's robots.txt before fetching from it, and
+# refuses a page it disallows for this harness (User-agent:
+# venastine-research-harness) or for every crawler (User-agent: *). The
+# refusal names the file and the rule. robots.txt is read once an hour per
+# site and counts against network_limit_tools_mb. One that cannot be read
+# (a server error, no answer) disallows the whole site for a minute, as RFC
+# 9309 says; one that is missing (a 404) disallows nothing.
+respect_robots_txt: true
+
+# How much fetch_url downloads of one HTML page or one PDF, in decimal
+# megabytes. What the model reads is the extracted TEXT -- a page without
+# its navigation, a PDF's words -- held up to 200,000 characters at a time
+# and paged through; an offset past that fetches again and serves the rest.
+#
+# An HTML page past its limit is read as far as the limit and says the rest
+# was never retrieved. A PDF cannot be read in part (its index is at the
+# end), so one past its limit is refused whole, before it is downloaded
+# when the server states its size. PDFs are parsed with pypdf in a separate
+# process that tool_compute_timeout_s stops. Text that is neither (JSON,
+# plain text, XML) keeps its 64 KB read limit.
+fetch_max_html_mb: 2
+fetch_max_pdf_mb: 32
+
+# The shortest gap, in seconds, between the starts of two requests a tool
+# sends to one site (ROADMAP_v3 §107, OA2): fetch_url (each redirect hop
+# and each robots.txt included), the scholarly lookup and web_search, across
+# every pass, subagent and harness window on this machine. Requests to a
+# site may still overlap; only their starts are spaced. A site that
+# documents its own limit is paced at that limit whatever this says --
+# OpenAlex at 10 a second, 30 with OPENALEX_API_KEY -- and arXiv keeps its
+# own three seconds (§135). 0 turns it off for every other site.
+site_request_gap_s: 1.0
 
 # The OpenAlex base URL.
 scholar_api_url: https://api.openalex.org
@@ -467,26 +446,11 @@ scholar_retry_base_delay_s: 1.0
 # How long a lookup is cached in-process, in seconds.
 scholar_cache_ttl_s: 900
 
-# Sent as OpenAlex's `mailto` parameter when non-empty, which is their
-# polite-pool convention. Blank sends no address and is the shipped value:
-# an address here leaves the machine on every lookup.
-scholar_mailto: ''
-
 # The three weights below split one score and a settings.json
 # `source_scoring` block can override each. They are expected to sum to 1.
 scholar_venue_weight: 0.4
 scholar_citation_weight: 0.4
 scholar_author_weight: 0.2
-
-# OpenAlex location type -> venue credit. `unknown` is the fallback for an
-# unrecognised type, and a work with no location at all takes
-# `repository`.
-scholar_venue_credit:
-  journal: 1.0
-  conference: 1.0
-  book series: 0.85
-  repository: 0.55 # arXiv, bioRxiv, institutional repositories
-  unknown: 0.6
 
 # The h-index at which author credit saturates.
 scholar_h_saturation: 60
@@ -503,81 +467,119 @@ scholar_min_citation_age_days: 60
 # scores.
 scholar_retracted_authority: 0.05
 
-# ======================================================================
-# Reasoning effort
-# ======================================================================
+# The score for a website that nothing below or in facts.yaml matches; its
+# class reads "unknown".
+default_domain_authority: 0.45
 
-# Reasoning effort when nothing more specific speaks: --effort >
-# settings.json `effort` > this, with settings.json `tui.effort` winning
-# inside the TUI. null sends no effort at all.
-default_effort: high
+# How far a stated reason may move a source's authority score, in either
+# direction.
+authority_adjustment_cap: 0.15
 
-# Known effort levels per model, for providers whose API exposes no
-# capability query. An EMPTY list means the model accepts none, which is
-# different from being absent -- absent falls through to the list below.
-model_effort_levels:
-  gpt-4o: []
-  gpt-4o-mini: []
-  gpt-4.1: []
-  gpt-4.1-mini: []
-  gpt-4.1-nano: []
-  gpt-3.5-turbo: []
+# How a claim is matched to the text of a source with an embedder: the
+# source is cut into windows of this many characters, at most
+# source_max_windows of them, and the best source_top_k decide. A claim
+# shorter than source_claim_min_chars is searched with its subject added.
+# settings.json `source_scoring` can override each, without the prefix.
+source_window_chars: 480
+source_max_windows: 24
+source_claim_min_chars: 80
+source_top_k: 3
 
-# Used for a model with no entry above.
-default_effort_levels:
-  - low
-  - medium
-  - high
-  - xhigh
-  - max
-  - ultra
-
-# Effort level -> Google thinking_budget in tokens. -1 hands the choice to
-# the model.
-google_thinking_budgets:
-  low: 2048
-  medium: 8192
-  high: 16384
-  xhigh: 24576
-  ultra: 32768
-  max: -1
+# Your own scores for websites, on top of the ones the harness ships in
+# facts.yaml beside this file. Only what you change goes here, so a release
+# can still correct everything else:
+#   domains  a website, or the end of one, to a class or to a score from 0
+#            to 1. The longest match wins
+#   classes  a class to its score
+#   venues   a kind of publication to its credit
+# null takes a shipped entry away. A settings.json
+# `source_scoring.domain_overrides` outranks `domains`. Example:
+#   sites:
+#     domains:
+#       journal.example.org: peer_reviewed_publisher
+#       blog.example.com: 0.2
+sites:
+  domains: {}
+  classes: {}
+  venues: {}
 
 # ======================================================================
-# Database
+# Protection
 # ======================================================================
 
-# The SQLite file behind the conversation database. APP_DB_PATH overrides;
-# the npm launcher points it at ~/.config/venastine so state is global
-# while artifacts stay local.
-db_path: app.db
+# AUTHORITY -- which preset the security and tool keys below were last set
+# from (ROADMAP_v3 §141):
+#   default     the values this file ships with
+#   hardened    every protection that ships off because it can break a
+#               setup turns on: shell_approval_mode always, the container
+#               runs as you with no capabilities and a read-only image,
+#               shell_max_disk_growth_mb 4096, shell_max_file_mb 1024,
+#               and the tools stay disabled. Best on a fresh setup: chown,
+#               changing a file an earlier root command made and installing
+#               into the image fail (a venv in the workspace or /tmp works).
+#               A file path a link leads out of the workspace is refused,
+#               and every file prompt about a path outside it is marked
+#   permissive  read, write, edit, view_image, shell and the shell
+#               sessions on, shell_approval_mode contained, allow_git_writes
+#               on. The host fallback and its auto-approve stay off
+# Run with --preset NAME, or /config preset NAME in the TUI, to apply one:
+# it WRITES that preset's value into each of the keys it covers, here, and
+# sets this line, and later launches keep it. The keys it covers are the
+# shell_approval_mode, host_*, wsl_commands, ssh_commands, allow_git_writes,
+# sandbox_* flag and disk keys, redact_tool_outputs, file_link_escape,
+# file_outside_warning and file_hook_write, and the tools that ship disabled
+# -- never the classifier's settings, the provider rosters, or anything else
+# in this file.
+# Edit one of those keys afterwards, by hand or with /config, and the
+# config is `custom (from <this preset>)`: run exactly as the file says,
+# and named that way at launch, in the TUI sidebar and in /config. Applying
+# the preset again puts every one of those keys back.
+preset: default
 
-# ======================================================================
-# File-ops workspace
-# ======================================================================
+# AUTHORITY -- THE gate for shell approval, and part of the frozen posture.
+#   always    -- every command asks, except host commands you `allowed`
+#   tiered    -- read-only commands from read_only_commands, every argument
+#                inside the workspace, run unprompted; every other command
+#                asks, including anything that can run code
+#   classified -- tiered, plus a decision model (the shell_classifier_*
+#                keys below) asked about a single command that runs in the
+#                container and that tiered would ask about. If it passes
+#                your thresholds, the command runs unprompted. Compound
+#                commands (any of ; | & $ ` > < ( ) { } ! # ~ ' " \),
+#                reads outside the workspace, native host commands, WSL and
+#                SSH are never sent to it and follow the tiered rules
+#   contained -- anything that runs in the container without network runs
+#                unprompted, code included; reads outside the workspace and
+#                network commands still ask
+#   never     -- nothing asks. Host commands need host_commands `allowed`
+# An unknown value raises at startup rather than falling back, because one
+# direction of a fallback asks about everything and the other about
+# nothing, and a typo cannot pick. Rejected by name from settings.json at
+# every tier: a cloned repo could otherwise set `never`.
+# host_commands, wsl_commands and ssh_commands apply to their own backends.
+shell_approval_mode: tiered
 
-# The file tools' read-write root, and a PERMISSION BOUNDARY: file_ops
-# auto-approves writes inside it, and the sandbox mounts it read-write.
-# AGENT_WORKSPACE overrides, and naming it also makes the resolved
-# workspace the project path. Writing the path HERE moves the workspace
-# alone; the key below moves the project with it.
-#
-# `.` -- the folder you launch from -- since ROADMAP_v3 §123, because an
-# existing project is rarely laid out around a ./workspace subfolder. A
-# subfolder made for the agent (./workspace, say) is still the narrower
-# choice: whatever the agent can change without asking is what lies under
-# this path. Your home folder, a folder that contains it and a drive root
-# are refused as a workspace, whichever way they are named, and the
-# project's .git is read-only to the agent unless allow_git_writes says
-# otherwise.
-workspace_dir: .
+# AUTHORITY -- part of the frozen security posture (ROADMAP_v3 §123, WD5).
+# Whether the agent may write the workspace's .git. Off, the sandbox
+# mounts .git read-only and `write` and `edit` refuse anything under it:
+# git RUNS what is in there -- a hook, or a command .git/config names --
+# on this machine, outside every sandbox, at your next git command.
+# Measured, a read-only hooks folder alone does not hold: a command could
+# rename .git away, or point git elsewhere with .git/commondir. On, git
+# commands that write (commit, branch, checkout) work inside the sandbox,
+# and the agent can plant a hook that runs on your machine. Shown on the
+# startup banner and the TUI badge whenever it is on.
+allow_git_writes: false
 
-# Whether that workspace is also the PROJECT: what workspace trust asks about,
-# which .venastine/ supplies settings and agents, where /init scaffolds, and
-# what project-scoped memories belong to. Naming AGENT_WORKSPACE has always
-# done this; the key is the same statement made in the file, for the reader
-# who has no variable to set. Either route suffices, and neither is needed to
-# work inside a project you launched from -- that is already the project.
-workspace_is_project: false
+# AUTHORITY -- the master switch for pattern-based redaction of everything
+# leaving a tool, and part of the frozen posture. There is deliberately no
+# settings.json key. VENASTINE_REDACT_OFF can only ever turn redaction
+# OFF for a run, never on, and is bound at the same moment as this.
+redact_tool_outputs: true
+
+# How long a question about a tool call waits for an answer before it is
+# taken as a no: in the TUI, and in a research run that asks.
+approval_wait_s: 600
 
 # AUTHORITY -- part of the frozen security posture (ROADMAP_v3 §142). What
 # read, view_image, write and edit do with a path that is inside the
@@ -608,279 +610,6 @@ file_outside_warning: false
 # A shell command that names one of these asks either way, and the sandbox
 # mounts the ones that exist read-only, as it does .git.
 file_hook_write: ask
-
-# Hard reject before opening, in both directions (25 MB).
-max_file_size_bytes: 25000000
-
-# Per-read line ceiling. A larger `count` is clamped, with a note in the
-# result rather than silently.
-max_read_lines: 500
-
-# Per-read character ceiling, the truncation point for sandboxed stdout and
-# stderr, and the bound on an MCP tool's whole result.
-max_read_chars: 50000
-
-# ROADMAP_v3 §81 (IM7). The largest image `view_image` attaches, in bytes of
-# the file (3.75 MiB). Base64 inflates it by 4/3, so the encoded payload stays
-# under 5 MiB -- the smallest per-image limit of the wires that carry it --
-# and the image is resent with every request for as long as it stays in view.
-max_image_bytes: 3932160
-
-# ======================================================================
-# /init
-# ======================================================================
-
-# The agent /init runs.
-initializer_agent: initializer
-
-# Most characters read_project_doc returns per file.
-init_read_chars: 20000
-
-# Step ceiling for the /init run when its agent names none.
-init_max_steps: 12
-
-# Largest existing AGENTS.md /init will revise, in characters. Above it
-# /init stops before any model call: the reply replaces the whole file.
-init_max_hub_chars: 1000000
-
-# Most lines of the proposed diff /init prints before asking.
-init_diff_shown_lines: 2000
-
-# ======================================================================
-# MCP teardown
-# ======================================================================
-
-# Seconds allowed for MCP session teardown at shutdown before the harness
-# stops waiting. Never exceeded: a value too small for a server to be
-# stopped may leave its process running, and the warning names it.
-teardown_budget_s: 10.0
-
-# ======================================================================
-# MCP results
-# ======================================================================
-
-# Largest single server-sent event, in bytes, a Streamable HTTP ("http")
-# MCP server may stream back. A bigger one fails that tool call with an
-# error naming the limit; the session survives. An answer sent as plain
-# JSON is not an event and is not bounded by this. Legacy "sse" servers
-# keep the MCP SDK's own 1 MiB, which it gives no way to change. 16 MiB.
-# What reaches the model is bounded separately, by max_read_chars.
-mcp_max_event_bytes: 16777216
-
-# ======================================================================
-# Network limits
-# ======================================================================
-
-# A ceiling on what the harness pulls and pushes over any rolling window,
-# for a metered connection. Every ceiling ships at 0, which means no limit,
-# no counting and no file. Each one is in decimal megabytes (1 MB =
-# 1,000,000 bytes, the way carriers count) and covers both directions.
-#
-# Three meters, enabled separately, because they are not the same kind of
-# traffic: a local Ollama or a local MCP server costs no allowance.
-#   tools     fetch_url, arxiv_search, web_search and the scholar lookup.
-#   provider  every model call: chat, the research passes, the embedder.
-#             The upload is the big part, since every step re-sends the
-#             thread.
-#   mcp       MCP servers reached over "http" or "sse".
-#
-# A call is checked before it starts. One that would pass its ceiling is
-# refused with a reason, and one already running is never cut off, so a
-# meter can end up over by one response. Counts are kept in
-# ~/.config/venastine/network.db, shared by every harness process, and
-# written at most once a minute. Entries older than the window are deleted.
-#
-# What these CANNOT count: shell commands (containers, WSL, SSH), "stdio"
-# MCP servers, sign-in and token-refresh traffic, and TLS/TCP overhead.
-# web_search's figure is an estimate, measured at about 21 kB per result
-# asked for, because its client has no way to count. /network shows every
-# meter, what it has used, and when room returns.
-network_window_hours: 24
-network_limit_tools_mb: 0
-network_limit_provider_mb: 0
-network_limit_mcp_mb: 0
-
-# ======================================================================
-# Reading web pages and PDFs
-# ======================================================================
-
-# How much fetch_url downloads of one HTML page or one PDF, in decimal
-# megabytes. What the model reads is the extracted TEXT -- a page without
-# its navigation, a PDF's words -- held up to 200,000 characters at a time
-# and paged through; an offset past that fetches again and serves the rest.
-#
-# An HTML page past its limit is read as far as the limit and says the rest
-# was never retrieved. A PDF cannot be read in part (its index is at the
-# end), so one past its limit is refused whole, before it is downloaded
-# when the server states its size. PDFs are parsed with pypdf in a separate
-# process that tool_compute_timeout_s stops. Text that is neither (JSON,
-# plain text, XML) keeps its 64 KB read limit.
-fetch_max_html_mb: 2
-fetch_max_pdf_mb: 32
-
-# Whether fetch_url asks a site's robots.txt before fetching from it, and
-# refuses a page it disallows for this harness (User-agent:
-# venastine-research-harness) or for every crawler (User-agent: *). The
-# refusal names the file and the rule. robots.txt is read once an hour per
-# site and counts against network_limit_tools_mb. One that cannot be read
-# (a server error, no answer) disallows the whole site for a minute, as RFC
-# 9309 says; one that is missing (a 404) disallows nothing.
-respect_robots_txt: true
-
-# The shortest gap, in seconds, between the starts of two requests a tool
-# sends to one site (ROADMAP_v3 §107, OA2): fetch_url (each redirect hop
-# and each robots.txt included), the scholarly lookup and web_search, across
-# every pass, subagent and harness window on this machine. Requests to a
-# site may still overlap; only their starts are spaced. A site that
-# documents its own limit is paced at that limit whatever this says --
-# OpenAlex at 10 a second, 30 with OPENALEX_API_KEY -- and arXiv keeps its
-# own three seconds (§135). 0 turns it off for every other site.
-network_host_min_interval_s: 1.0
-
-# ======================================================================
-# Preset
-# ======================================================================
-
-# AUTHORITY -- which preset the security and tool keys below were last set
-# from (ROADMAP_v3 §141):
-#   default     the values this file ships with
-#   hardened    every protection that ships off because it can break a
-#               setup turns on: shell_approval_mode always, the container
-#               runs as you with no capabilities and a read-only image,
-#               sandbox_max_disk_growth_mb 4096, sandbox_max_file_mb 1024,
-#               and write and edit ask. Best on a fresh setup: chown,
-#               changing a file an earlier root command made and installing
-#               into the image fail (a venv in the workspace or /tmp works).
-#               A file path a link leads out of the workspace is refused,
-#               and every file prompt about a path outside it is marked
-#   permissive  read, write, edit, view_image, shell and the shell
-#               sessions on, shell_approval_mode contained, allow_git_writes
-#               on. The host fallback and its auto-approve stay off
-# Run with --preset NAME, or /config preset NAME in the TUI, to apply one:
-# it WRITES that preset's value into each of the keys it covers, here, and
-# sets this line, and later launches keep it. The keys it covers are the
-# shell_approval_mode, allow_*, sandbox_* flag and disk keys,
-# redact_tool_outputs, file_link_escape, file_outside_warning and
-# file_hook_write, the tool_permissions entries that ship false, and
-# tool_approvals write and edit -- never the classifier's settings, the
-# provider rosters, or anything else in this file.
-# Edit one of those keys afterwards, by hand or with /config, and the
-# config is `custom (from <this preset>)`: run exactly as the file says,
-# and named that way at launch, in the TUI sidebar and in /config. Applying
-# the preset again puts every one of those keys back.
-preset: default
-
-# ======================================================================
-# Shell and sandbox
-# ======================================================================
-
-# The shell the sandbox runs commands through. EMPTY means auto-detect,
-# which is the shipped value. AGENT_SHELL overrides.
-shell_binary: ''
-
-# AUTHORITY -- part of the frozen security posture. Enables the weak
-# host-subprocess backend, which is unbounded code on the host. Bound once
-# at first read and frozen, so no tool call, settings file, environment
-# variable or slash command can move it.
-allow_insecure_sandbox_fallback: false
-
-# AUTHORITY -- runs that fallback with no per-run prompt. The pair above and
-# here reads as worse than either alone. Honoured under `tiered` and
-# `contained`; under `always` every command still asks, this one included.
-auto_approve_sandbox_fallback: false
-
-# AUTHORITY -- part of the frozen security posture. Lets the agent ask
-# for a command to run in WSL (ROADMAP_v3 §49, slice 3). It is NOT a
-# weaker container: a command there reaches this harness's own
-# config.yaml and ~/.config, gets no memory, CPU or process limit, and
-# can start Windows programs with your full authority -- Windows
-# interop is a kernel feature there and survives an emptied
-# environment. Only a read-only command whose every argument is inside
-# the workspace runs there without asking; everything else meets a
-# prompt under `tiered` and `contained` alike. Shown on the startup
-# banner and the TUI badge whenever it is on.
-allow_wsl_backend: false
-
-# Which WSL distribution the backend runs in. EMPTY means the first one
-# `wsl.exe -l -q` lists, which is WSL's own default. A name that is not
-# installed is refused with the installed names, rather than passed to
-# `wsl.exe` -- which answers an unknown distro by exiting 4294967295
-# and writing its complaint to stdout in UTF-16, so the failure would
-# read as the command's rather than the configuration's.
-wsl_distro: ''
-
-# AUTHORITY -- part of the frozen security posture. Lets the agent ask
-# for a command to run on the active SSH target, which you choose with
-# `/ssh` (ROADMAP_v3 §49, slice 4; §149). A remote host is not a sandbox and not a weaker one: it
-# is a machine this harness cannot look at. It gets no memory, CPU or
-# process limit -- those belong to the remote -- and the credentials it
-# uses are ones you issued, not ones this harness controls.
-# NOTHING runs there without asking you first, not even a read-only
-# command: "inside the workspace" is a question about a filesystem this
-# process cannot resolve, so it is not asked. Shown on the startup
-# banner and the TUI badge whenever it is on.
-allow_ssh_backend: false
-
-# AUTHORITY -- part of the frozen security posture (ROADMAP_v3 §123, WD5).
-# Whether the agent may write the workspace's .git. Off, the sandbox
-# mounts .git read-only and `write` and `edit` refuse anything under it:
-# git RUNS what is in there -- a hook, or a command .git/config names --
-# on this machine, outside every sandbox, at your next git command.
-# Measured, a read-only hooks folder alone does not hold: a command could
-# rename .git away, or point git elsewhere with .git/commondir. On, git
-# commands that write (commit, branch, checkout) work inside the sandbox,
-# and the agent can plant a hook that runs on your machine. Shown on the
-# startup banner and the TUI badge whenever it is on.
-allow_git_writes: false
-
-# RETIRED (ROADMAP_v3 §149) and NOT READ. SSH targets -- the host, user,
-# port, key file, remote folder and pinned host key of each, and which
-# passwords the secrets store keeps for it -- are saved in
-# ~/.config/venastine/ssh_targets.json and edited with `/ssh`. The agent
-# asks for `backend: "ssh"` and gets the target you made active; it never
-# names a machine itself.
-# A launch that finds `ssh_host` set while no target is saved makes these
-# values a target named after the host, makes it active and clears them
-# here. Once any target is saved, a launch that finds one of them set says
-# it is not read. They stay in this file, empty, so an update carries your
-# values to the launch that imports them; a later version removes them.
-ssh_host: ''
-ssh_user: ''
-ssh_port: 22
-ssh_identity_file: ''
-ssh_remote_workspace: ''
-ssh_host_key: ''
-
-# Which `ssh` program to run. EMPTY prefers the operating system's own
-# (%SYSTEMROOT%\System32\OpenSSH\ssh.exe on Windows) and falls back to
-# PATH. Not PATH first: on the machine this was built, PATH resolves to
-# a git-for-Windows build while the OS ships its own, and the two report
-# different text for the same failure.
-ssh_binary: ''
-
-# AUTHORITY -- THE gate for shell approval, and part of the frozen posture.
-#   always    -- every command asks
-#   tiered    -- read-only commands from inert_commands, every argument
-#                inside the workspace, run unprompted; every other command
-#                asks, including anything that can run code
-#   classified -- tiered, plus a decision model (the shell_classifier_*
-#                keys below) asked about a single command that runs in the
-#                container and that tiered would ask about. If it passes
-#                your thresholds, the command runs unprompted. Compound
-#                commands (any of ; | & $ ` > < ( ) { } ! # ~ ' " \),
-#                reads outside the workspace, the host fallback, WSL and
-#                SSH are never sent to it and ask exactly as under tiered
-#   contained -- anything that runs in the container without network runs
-#                unprompted, code included; reads outside the workspace and
-#                network commands still ask
-#   never     -- nothing asks
-# An unknown value raises at startup rather than falling back, because one
-# direction of a fallback asks about everything and the other about
-# nothing, and a typo cannot pick. Rejected by name from settings.json at
-# every tier: a cloned repo could otherwise set `never`.
-# Shell approval is governed solely here: `tool_approvals` deliberately has
-# no `shell` key, so there is no second switch that can disagree with this.
-shell_approval_mode: tiered
 
 # AUTHORITY -- the decision model `classified` asks (ROADMAP_v3 §56). Only
 # read when shell_approval_mode is `classified`; `/classifier test <command>`
@@ -953,23 +682,261 @@ shell_classifier_max_modification: 0.5
 # networked command may run on the model's word about the other three.
 shell_classifier_max_network: 0.5
 
+# AUTHORITY -- read-only inspection commands eligible for the auto-approved
+# inert tier under `shell_approval_mode: tiered`. Sound as a bare token list only
+# because that tier executes argv with no shell, so the tokens ARE the
+# arguments.
+#
+# WHAT BELONGS HERE, after batch 117 found two things that did not. A
+# command qualifies only if it cannot write, and "cannot write" has to hold
+# for its ARGUMENTS as well as its name:
+#
+#   * A writing FLAG is guarded by `_DANGEROUS_FLAGS` in security/sandbox.py
+#     -- `tree -o FILE` and `date -s TIME` were inert with no entry there
+#     until batch 117, so the tier reported `writes=False` about a write.
+#   * A writing POSITIONAL cannot be guarded at all. `uniq IN OUT` writes to
+#     its second argument with no flag to catch, so `uniq` was REMOVED from
+#     this list rather than given an entry that could not work. Teaching the
+#     classifier which positions are outputs would make it a shell parser,
+#     which security/sandbox.py's own G2 argument forbids.
+#
+# The bound that still held throughout: `_escapes_workspace` reads every
+# token after the first as a path, so a write aimed outside the workspace
+# was refused regardless. What was wrong was the profile's claim, not the
+# containment.
+read_only_commands:
+  - ls
+  - cat
+  - pwd
+  - echo
+  - grep
+  - wc
+  - head
+  - tail
+  - date
+  - whoami
+  - uname
+  - which
+  - where
+  - type
+  - file
+  - stat
+  - du
+  - df
+  - tree
+  - diff
+  - md5sum
+  - sha256sum
+
+# AUTHORITY -- first words that make a sandboxed command need the network, so
+# each one here can download and send. Anything not listed runs with
+# networking off.
+network_allowed_commands:
+  - pip
+  - pip3
+  - curl
+  - wget
+  - git
+  - npm
+  - yarn
+  - pnpm
+  - apt
+  - apt-get
+  - yum
+  - dnf
+  - brew
+  - cargo
+
+# ======================================================================
+# Tools
+# ======================================================================
+
+# AUTHORITY -- whether each tool may be used, and whether it asks first:
+#   disabled  it cannot be called. Nothing at runtime can turn it back on:
+#             not an agent, not a skill, not a settings file
+#   ask       it asks you before each call
+#   allowed   it runs without asking. An agent's own definition can still
+#             make it ask, never the other way round
+# read, view_image, write, edit, shell and the tools that start or type into
+# a shell session ship disabled. shell, shell_background, shell_monitor and
+# shell_interactive take only `disabled` or `allowed`, because
+# shell_approval_mode alone decides when a command asks. `shell_input` types
+# into a session you already approved, so it does not ask once allowed; set
+# it to `ask` to be asked about every line.
+# shell_sessions, shell_output and shell_kill only list, read and stop this
+# conversation's own sessions, background subagents among them (ROADMAP_v3
+# §100). view_image also needs a provider marked `accepts_images` in
+# providers.json (§81, IM6). read_source is offered only in a research run
+# that you gave files (§113, WT3). citations asks OpenAlex what a paper
+# cites or what cites it, whether or not scholar_lookup is on (§112, LG1).
+# A tool set to `ask` is not offered at all where nothing can ask, which is
+# why ask_user, pin and todo_write do not. Every registered tool must be
+# here or the harness refuses to start (D24).
+tools:
+  web_search: allowed
+  fetch_url: allowed
+  get_time: allowed
+  arxiv_search: allowed
+  citations: allowed
+  symbolic_math: allowed
+  linear_algebra: allowed
+  probability_stats: allowed
+  discrete_math: allowed
+  logic: allowed
+  geometry: allowed
+  read: disabled
+  view_image: disabled
+  write: disabled
+  edit: disabled
+  shell: disabled
+  shell_background: disabled
+  shell_monitor: disabled
+  shell_interactive: disabled
+  shell_input: disabled
+  shell_sessions: allowed
+  shell_output: allowed
+  shell_kill: allowed
+  load_skill: allowed
+  spawn_subagent: ask
+  pin: allowed
+  unpin: allowed
+  remember: ask
+  read_project_doc: allowed
+  write_project_doc: ask
+  ask_user: allowed
+  todo_write: allowed
+  read_source: allowed
+
+# AUTHORITY -- whether installed plugins load at all. A plugin's skills
+# and agents become part of the model's instructions in every project
+# you have not turned it off in (/plugin disable), and each plugin is
+# installed only through /plugin install and its trust modal. false hides
+# every installed plugin without uninstalling it, which is the way back
+# from one that breaks startup. A hosted deployment loads none, whatever
+# this says. Plugin settings are each plugin's own, edited with
+# /plugin config; none of them is a key in this file.
+plugins_enabled: true
+
+# AUTHORITY -- the GitHub repository whose plugins/ folder /plugin
+# install and /plugin list read, as owner/name. Installs come from its
+# default branch, at the commit resolved when you install, and every file
+# is checked against that commit's record of it. Point a fork at its own
+# marketplace here; whatever repository this names is the one the trust
+# modal calls reviewed.
+plugin_marketplace: YahyaHammad/Venastine-Research-Harness
+
+# AUTHORITY -- where a plugin's tools and MCP servers run. container (the
+# default): each plugin's runner, and each of its MCP servers, in a
+# container of its own, from sandbox_image, with the
+# shell's limits, no host but those the project granted, and no workspace
+# unless it granted one; it needs Docker or Podman. process: each plugin as a process of its
+# own on this computer, with its dependencies built for this Python. On
+# Linux the process holds itself to the grant with Landlock, seccomp and a
+# network of its own, or refuses every call (Ubuntu 24.04 as shipped does
+# not let it have one); on Windows and macOS NOTHING holds it, and its code
+# can read, write and send anything you can. Changing this means
+# reinstalling a plugin that has dependencies, which are built for one or
+# the other.
+plugin_tool_isolation: container
+
+# ======================================================================
+# Shell and sandbox
+# ======================================================================
+
+# AUTHORITY -- commands on this computer's own shell, as you, with your
+# files and your network. That is not a sandbox. All presets leave it off.
+#   disabled  no command runs there
+#   ask       the agent may ask for backend "host", and each command asks
+#   allowed   those commands run without asking, EVEN under
+#             `shell_approval_mode: always`. Protected paths, hooks and
+#             elevation checks still apply
+# Under `shell_approval_mode: never`, only `allowed` runs host commands,
+# since there is no asking.
+host_commands: disabled
+
+# AUTHORITY -- also use this computer's own shell when a command names no
+# backend and no Docker or Podman runtime answers. Does nothing while
+# host_commands is disabled. An explicit container request always needs a
+# container, and a failed run is never retried.
+host_fallback: false
+
+# AUTHORITY -- commands in WSL (ROADMAP_v3 §49, slice 3): `disabled`, `ask`
+# or `allowed`. It is NOT a weaker container: a command there reaches this
+# harness's own config.yaml and ~/.config, gets no memory, CPU or process
+# limit, and can start Windows programs with your full authority -- Windows
+# interop is a kernel feature there and survives an emptied environment.
+# Under `ask`, only a read-only command whose every argument is inside the
+# workspace runs without asking. Under `allowed`, ordinary commands run
+# without asking under tiered, classified and contained, and root commands
+# still ask. Shown on the startup banner and the TUI badge while it is on.
+wsl_commands: disabled
+
+# AUTHORITY -- commands on the SSH target you chose with `/ssh`: `disabled`
+# or `ask` (ROADMAP_v3 §49, slice 4; §149). There is no `allowed`: NOTHING
+# runs there without asking you first, not even a read-only command, since
+# "inside the workspace" is a question about a filesystem this process cannot
+# resolve. A remote host is not a sandbox and not a weaker one: it is a
+# machine this harness cannot look at. It gets no memory, CPU or process
+# limit -- those belong to the remote -- and the credentials it uses are ones
+# you issued. Shown on the startup banner and the TUI badge while it is on.
+ssh_commands: disabled
+
 # The image sandboxed commands run in, under Docker or Podman (whichever
 # runs the sandbox -- ROADMAP_v3 §49, SS22). Fully qualified so Podman
 # resolves it without a short-name alias (SS23). AGENT_SANDBOX_IMAGE
 # overrides.
-sandbox_docker_image: docker.io/library/python:3.13-slim
+sandbox_image: docker.io/library/python:3.13-slim
 
-# Wall-clock ceiling for one sandboxed command.
-sandbox_timeout_seconds: 120
+# Wall-clock ceiling for one shell command, in seconds, wherever it runs:
+# the sandbox, this computer, WSL or an SSH target.
+shell_timeout_s: 120
 
-# Memory ceiling for the sandbox, in MB.
-sandbox_memory_mb: 2048
+# AUTHORITY -- give commands on this computer's own shell your environment
+# and PATH, including any keys in it. Harness variables are still stripped,
+# and Windows executable lookup protection remains. Has no effect while
+# host_commands is disabled.
+host_inherit_environment: false
 
-# CPU-time ceiling for the sandbox, in seconds.
-sandbox_cpu_seconds: 30
+# AUTHORITY -- lift the CPU, memory and file-size limits on those commands
+# (Linux and macOS; Windows sets none). Timeouts and disk monitoring remain.
+# Has no effect while host_commands is disabled.
+host_no_limits: false
+
+# Memory ceiling for a command, in MB: in the sandbox, and for commands on
+# this computer's own shell on Linux and macOS.
+shell_memory_mb: 2048
+
+# CPU-time ceiling, in seconds, for a command on this computer's own shell
+# on Linux and macOS. The sandbox has none: shell_timeout_s bounds it.
+host_cpu_s: 30
 
 # Process ceiling for the sandbox.
 sandbox_max_pids: 200
+
+# AUTHORITY -- the disk a command may use (ROADMAP_v3 §140), for every
+# command that runs on this machine: the container, the native host shell and
+# WSL, one-shot or session. The harness watches the disks holding the
+# workspace and your home folder (and / on Linux and macOS) while the
+# command runs, and stops it. 0 turns each off.
+#
+# This one: stop a command once a disk it is writing to has less than this
+# many MB free (or, on Linux and macOS, less than 1% of its inodes). It
+# acts only once the disk has lost space since the command started, so a
+# disk that was already low does not stop every command. Ships on.
+shell_min_free_disk_mb: 1024
+
+# AUTHORITY -- stop a command once it has used more than this many MB of a
+# disk since it started. Off: a large download or install would be stopped
+# part way. Another program writing to the same disk at the same time
+# counts too.
+shell_max_disk_growth_mb: 0
+
+# AUTHORITY -- no single file a command writes may grow past this many MB
+# (--ulimit fsize in the container, RLIMIT_FSIZE for native commands on
+# Linux and macOS). Measured: the writer is killed with "File size limit
+# exceeded" and its file is cut at the limit. Off: it stops a large
+# download.
+shell_max_file_mb: 0
 
 # AUTHORITY -- the container's own flags, part of the frozen security
 # posture (ROADMAP_v3 §132). Each was measured against Docker before its
@@ -1011,30 +978,36 @@ sandbox_read_only_root: false
 # sandbox_drop_capabilities drops both already when it is on.
 sandbox_drop_mknod_setfcap: true
 
-# AUTHORITY -- the disk a command may use (ROADMAP_v3 §140), for every
-# command that runs on this machine: the container, the host fallback and
-# WSL, one-shot or session. The harness watches the disks holding the
-# workspace and your home folder (and / on Linux and macOS) while the
-# command runs, and stops it. 0 turns each off.
-#
-# This one: stop a command once a disk it is writing to has less than this
-# many MB free (or, on Linux and macOS, less than 1% of its inodes). It
-# acts only once the disk has lost space since the command started, so a
-# disk that was already low does not stop every command. Ships on.
-sandbox_min_free_disk_mb: 1024
+# AUTHORITY -- under Podman, give a sandbox command that has network access
+# this computer's proxy settings (HTTP_PROXY, HTTPS_PROXY, FTP_PROXY,
+# NO_PROXY and their lower-case forms). Off, no sandbox command gets them.
+# Turn it on if this computer reaches the network only through a proxy and a
+# networked command fails. On, the command and the agent can read them, a
+# user name and password in the address included. A command without network
+# access never gets them. Docker passes none by itself; its own settings
+# (`proxies` in ~/.docker/config.json) name a proxy for its containers.
+# /config warns when it is turned on and does not ask, and the startup
+# banner and the TUI badge say so while it is on.
+sandbox_pass_proxy: false
 
-# AUTHORITY -- stop a command once it has used more than this many MB of a
-# disk since it started. Off: a large download or install would be stopped
-# part way. Another program writing to the same disk at the same time
-# counts too.
-sandbox_max_disk_growth_mb: 0
+# The shell the sandbox runs commands through. EMPTY means auto-detect,
+# which is the shipped value. AGENT_SHELL overrides.
+shell_binary: ''
 
-# AUTHORITY -- no single file a command writes may grow past this many MB
-# (--ulimit fsize in the container, RLIMIT_FSIZE for the host fallback on
-# Linux and macOS). Measured: the writer is killed with "File size limit
-# exceeded" and its file is cut at the limit. Off: it stops a large
-# download.
-sandbox_max_file_mb: 0
+# Which WSL distribution the backend runs in. EMPTY means the first one
+# `wsl.exe -l -q` lists, which is WSL's own default. A name that is not
+# installed is refused with the installed names, rather than passed to
+# `wsl.exe` -- which answers an unknown distro by exiting 4294967295
+# and writing its complaint to stdout in UTF-16, so the failure would
+# read as the command's rather than the configuration's.
+wsl_distro: ''
+
+# Which `ssh` program to run. EMPTY prefers the operating system's own
+# (%SYSTEMROOT%\System32\OpenSSH\ssh.exe on Windows) and falls back to
+# PATH. Not PATH first: on the machine this was built, PATH resolves to
+# a git-for-Windows build while the OS ships its own, and the two report
+# different text for the same failure.
+ssh_binary: ''
 
 # Background and monitor shell sessions (ROADMAP_v3 §49, SS12-SS13).
 #
@@ -1052,7 +1025,7 @@ shell_session_idle_timeout_s: 600
 
 # How many sessions of any kind may be live at once, counted across the
 # main agent and every subagent. Each is its own container under the
-# memory ceiling above. An interactive shell counts here -- it holds a
+# memory ceiling, shell_memory_mb. An interactive shell counts here -- it holds a
 # container like any other -- even though it does not block your prompt.
 shell_session_max_live: 4
 
@@ -1068,130 +1041,99 @@ shell_session_output_head_chars: 10000
 shell_session_output_tail_chars: 190000
 
 # ======================================================================
-# Output redaction and tool isolation
+# Files and workspace
 # ======================================================================
 
-# AUTHORITY -- the master switch for pattern-based redaction of everything
-# leaving a tool, and part of the frozen posture. There is deliberately no
-# settings.json key. VENASTINE_REDACT_OFF can only ever turn redaction
-# OFF for a run, never on, and is bound at the same moment as this.
-redact_tool_outputs: true
+# The file tools' read-write root, and a PERMISSION BOUNDARY: file_ops
+# auto-approves writes inside it, and the sandbox mounts it read-write.
+# AGENT_WORKSPACE overrides, and naming it also makes the resolved
+# workspace the project path. Writing the path HERE moves the workspace
+# alone; the key below moves the project with it.
+#
+# `.` -- the folder you launch from -- since ROADMAP_v3 §123, because an
+# existing project is rarely laid out around a ./workspace subfolder. A
+# subfolder made for the agent (./workspace, say) is still the narrower
+# choice: whatever the agent can change without asking is what lies under
+# this path. Your home folder, a folder that contains it and a drive root
+# are refused as a workspace, whichever way they are named, and the
+# project's .git is read-only to the agent unless allow_git_writes says
+# otherwise.
+workspace_dir: .
+
+# Whether that workspace is also the PROJECT: what workspace trust asks about,
+# which .venastine/ supplies settings and agents, where /init scaffolds, and
+# what project-scoped memories belong to. Naming AGENT_WORKSPACE has always
+# done this; the key is the same statement made in the file, for the reader
+# who has no variable to set. Either route suffices, and neither is needed to
+# work inside a project you launched from -- that is already the project.
+workspace_is_project: false
+
+# The SQLite file behind the conversation database. APP_DB_PATH overrides;
+# the npm launcher points it at ~/.config/venastine so state is global
+# while artifacts stay local.
+db_path: app.db
+
+# Hard reject before opening, in both directions (25 MB).
+max_file_size_bytes: 25000000
+
+# Per-read line ceiling. A larger `count` is clamped, with a note in the
+# result rather than silently.
+max_read_lines: 500
+
+# The most characters one file read returns.
+max_read_chars: 50000
+
+# The most characters of anything else a tool returns: a command's output,
+# which keeps its beginning and its end, an MCP tool's or a plugin tool's
+# whole result, and what a maths tool answers.
+max_tool_output_chars: 50000
+
+# ROADMAP_v3 §81 (IM7). The largest image `view_image` attaches, in bytes of
+# the file (3.75 MiB). Base64 inflates it by 4/3, so the encoded payload stays
+# under 5 MiB -- the smallest per-image limit of the wires that carry it --
+# and the image is resent with every request for as long as it stays in view.
+max_image_bytes: 3932160
 
 # Wall clock for one BUDGET_COMPUTE tool call, and the CPU ceiling handed
 # to the isolated child process that runs it.
 tool_compute_timeout_s: 20
 
-# First words that make a sandboxed command need the network. Anything not
-# listed runs with networking off.
-network_allowed_commands:
-  - pip
-  - pip3
-  - curl
-  - wget
-  - git
-  - npm
-  - yarn
-  - pnpm
-  - apt
-  - apt-get
-  - yum
-  - dnf
-  - brew
-  - cargo
+# Memory ceiling, in MB, for that same child process, on Linux and macOS.
+tool_compute_memory_mb: 2048
 
-# Read-only inspection commands eligible for the auto-approved inert tier
-# under `shell_approval_mode: tiered`. Sound as a bare token list only
-# because that tier executes argv with no shell, so the tokens ARE the
-# arguments.
-#
-# WHAT BELONGS HERE, after batch 117 found two things that did not. A
-# command qualifies only if it cannot write, and "cannot write" has to hold
-# for its ARGUMENTS as well as its name:
-#
-#   * A writing FLAG is guarded by `_DANGEROUS_FLAGS` in security/sandbox.py
-#     -- `tree -o FILE` and `date -s TIME` were inert with no entry there
-#     until batch 117, so the tier reported `writes=False` about a write.
-#   * A writing POSITIONAL cannot be guarded at all. `uniq IN OUT` writes to
-#     its second argument with no flag to catch, so `uniq` was REMOVED from
-#     this list rather than given an entry that could not work. Teaching the
-#     classifier which positions are outputs would make it a shell parser,
-#     which security/sandbox.py's own G2 argument forbids.
-#
-# The bound that still held throughout: `_escapes_workspace` reads every
-# token after the first as a path, so a write aimed outside the workspace
-# was refused regardless. What was wrong was the profile's claim, not the
-# containment.
-inert_commands:
-  - ls
-  - cat
-  - pwd
-  - echo
-  - grep
-  - wc
-  - head
-  - tail
-  - date
-  - whoami
-  - uname
-  - which
-  - where
-  - type
-  - file
-  - stat
-  - du
-  - df
-  - tree
-  - diff
-  - md5sum
-  - sha256sum
+# The agent /init runs.
+initializer_agent: initializer
+
+# Most characters read_project_doc returns per file.
+init_read_chars: 20000
+
+# Step ceiling for the /init run when its agent names none.
+init_max_steps: 12
+
+# Largest existing AGENTS.md /init will revise, in characters. Above it
+# /init stops before any model call: the reply replaces the whole file.
+init_max_hub_chars: 1000000
+
+# Most lines of the proposed diff /init prints before asking.
+init_diff_shown_lines: 2000
 
 # ======================================================================
-# Research grants and review
+# Conversations and memory
 # ======================================================================
 
-# Ceiling on granted tool calls in one run, across every grant.
-max_granted_tool_calls: 150
+# How many tokens a chat may reach before its older part is condensed.
+# `auto` works it out from the model's own context window with the keys
+# below, and is what suits most people. A number is used for every model as
+# it is. A settings.json `compaction.trigger_tokens`, and /trigger for one
+# session, outrank it.
+compaction_trigger_tokens: auto
 
-# How long an attended approval waits for an answer before giving up on
-# it.
-attended_approval_timeout_s: 600
+# Default fold strength: one of the keys of `compaction_target_ratios`.
+compaction_strength: 3
 
-# How long a research run's question about the sources it could not read
-# waits for an answer, in seconds. 0 waits until it is answered. The run
-# asks after Pass 1 and again after Pass 3a, each once, and only where
-# someone can answer: a piped CLI and an unattended run never ask.
-wanted_sources_wait_s: 0
-
-# How many of the sources a research run could not read it fetches again
-# at once, when you answer its question with "I've connected access: try
-# them again". Each fetch goes through fetch_url, its URL policy and its
-# network meter as the model's own would; this is only how many run side
-# by side.
-wanted_sources_retry_parallel: 4
-
-# Whether a research run is unattended: nothing in it asks anything.
-# Gated tools are hidden as on a piped run, review findings are recorded
-# and not applied, and the sources questions are recorded and skipped. A
-# settings.json `research.unattended` outranks this; --unattended and
-# /research --unattended turn it on for one run, and it excludes
-# --attended.
-research_unattended: false
-
-# Whether a finished research run is reviewed. A settings.json
-# `research.subagent_review` outranks this; --no-review escapes it for one
-# run.
-subagent_review: false
-
-# Findings kept from one review; the rest are dropped with a warning.
-max_review_findings: 25
-
-# Rounds a single finding may be refined before it is recorded as
-# rejected.
-max_review_refinements: 3
-
-# ======================================================================
-# Compaction
-# ======================================================================
+# Memories injected into a prompt at once. 0 disables the `remember` tool
+# rather than injecting nothing.
+max_injected_memories: 50
 
 # How much of the model's context window a thread may fill before
 # compaction folds it. What the fraction really names is the HEADROOM --
@@ -1216,10 +1158,6 @@ compaction_min_headroom_tokens: 16000
 # above keep_recent_tokens at the bottom of the range.
 compaction_max_headroom_fraction: 0.25
 
-# The trigger used when NO MODEL IS IN SCOPE. A settings.json
-# `compaction.trigger_tokens` overrides it.
-compaction_trigger_tokens: 40000
-
 # The early warning fires this many tokens BEFORE the trigger. Must stay
 # strictly below the trigger, or the warning arrives after the thing it
 # warns about; the loader refuses a pair that cannot work.
@@ -1231,19 +1169,13 @@ compaction_keep_recent_tokens: 4000
 # Recent turns held out of a fold verbatim, whichever bound binds first.
 compaction_keep_recent_turns: 3
 
-# The share of the trigger that pinned content may occupy, so a pin cannot
-# force permanent compaction.
-pin_max_trigger_fraction: 0.5
-
-# Default fold strength: one of the keys of `compaction_target_ratios`.
-compaction_strength: 3
-
 # Attempts at one fold before it is abandoned.
 compaction_max_retries: 2
 
 # Strength -> the fraction of the original character count a fold aims
 # for. INTEGER keys, and they are the closed set a settings.json
-# `compaction.strength` is checked against.
+# `compaction.strength` is checked against. A summary has to fit one reply,
+# so a fold never aims for more than half of `max_output_tokens`.
 compaction_target_ratios:
   1: 0.4
   2: 0.25
@@ -1259,32 +1191,14 @@ compaction_ratio_tolerance: 0.5
 #   rederive -- re-summarise the whole thread from the archive
 compaction_strategy: chain
 
-# The closed vocabulary `compaction_strategy` and any settings.json
-# `compaction.strategy` are checked against.
-compaction_strategies:
-  - rederive
-  - chain
+# Research passes compact only this far from the model's actual context
+# window -- a safety net against a hard provider error mid-pipeline, not a
+# working-set policy.
+compaction_pipeline_backstop_tokens: 20000
 
-# Memories injected into a prompt at once. 0 disables the `remember` tool
-# rather than injecting nothing.
-max_injected_memories: 50
-
-# ======================================================================
-# Catalog text
-# ======================================================================
-
-# Cap on a skill's or agent's `name` and `description` -- the two strings
-# that reach every run's system prompt from a .md file with no tool call
-# and no further consent. The newline collapse that comes with it matters
-# more than the number.
-max_catalog_text_chars: 300
-
-# ======================================================================
-# Summaries, references and the checklist
-# ======================================================================
-
-# The agent that does the summarising, for both folds and /summary.
-compactor_agent: compactor
+# The share of the trigger that pinned content may occupy, so a pin cannot
+# force permanent compaction.
+pin_max_trigger_fraction: 0.5
 
 # How long a whole-thread summary may be, in characters. ABSOLUTE rather
 # than a ratio: this summary is injected into every turn of a REFERENCING
@@ -1295,52 +1209,58 @@ summary_target_chars: 2000
 # dropping the oldest, because a reference is something a person named.
 max_injected_refs: 3
 
-# The checklist vocabulary, and the enum in todo_write's own schema. A
-# plain list rather than an enum so a list stored under an older
-# vocabulary reads back as data instead of raising.
-todo_statuses:
-  - pending
-  - in_progress
-  - completed
-
 # Checklist ceiling. REFUSES rather than truncating: a list silently cut
 # would leave the model believing it had recorded work it has forgotten.
 max_todo_items: 50
 
-# Research passes compact only this far from the model's actual context
-# window -- a safety net against a hard provider error mid-pipeline, not a
-# working-set policy.
-compaction_pipeline_backstop_tokens: 20000
+# The agent that does the summarising, for both folds and /summary.
+compactor_agent: compactor
 
 # ======================================================================
-# Context windows
+# Agents
 # ======================================================================
 
-# Model -> input window, in tokens. A FALLBACK now, not the only source:
-# core/client.py queries the provider where the SDK exposes it, and
-# core/model_windows.py holds the user's own `/window` answer, which
-# outranks both. A miss here warns once per model.
-model_context_windows:
-  claude-opus-5: 1000000
-  claude-sonnet-5: 1000000
-  claude-fable-5: 1000000
-  claude-opus-4-8: 1000000
-  claude-opus-4-7: 1000000
-  claude-opus-4-6: 1000000
-  claude-sonnet-4-6: 1000000
-  claude-haiku-4-5: 200000
-  gpt-5.1: 400000
-  gemini-2.5-pro: 1000000
-  qwen3.8-max-preview: 983616
+# The agents shift+tab steps through in the TUI's prompt, in this order.
+# The plain harness ("default") is always the first stop and is not
+# listed. A name no agent tier provides is skipped and named once. An
+# empty list gives shift+tab back to moving focus. /agent <name> reaches
+# every agent, listed here or not.
+agent_cycle:
+  - plan
+  - build
 
-# For a model absent from the table above and unqueryable. Logged at
-# WARNING once per model, because a wrong window now decides when every
-# thread folds.
-default_context_window: 256000
+# How deep spawn_subagent may nest, checked against
+# ToolContext.subagent_depth.
+subagent_max_depth: 2
+
+# How many calls of one response may run at once, for tools whose ToolSpec
+# declares `parallel`. A ceiling, not a target: more calls run in waves of
+# this size. 1 makes the parallel path behave exactly like the sequential
+# one, which is the escape hatch if concurrency is ever suspect.
+subagent_max_parallel: 3
+
+# Cap on a skill's or agent's `name` and `description` -- the two strings
+# that reach every run's system prompt from a .md file with no tool call
+# and no further consent. The newline collapse that comes with it matters
+# more than the number.
+max_catalog_text_chars: 300
 
 # ======================================================================
-# Connecting a model
+# Connections
 # ======================================================================
+
+# Largest single server-sent event, in bytes, a Streamable HTTP ("http")
+# MCP server may stream back. A bigger one fails that tool call with an
+# error naming the limit; the session survives. An answer sent as plain
+# JSON is not an event and is not bounded by this. Legacy "sse" servers
+# keep the MCP SDK's own 1 MiB, which it gives no way to change. 16 MiB.
+# What reaches the model is bounded separately, by max_tool_output_chars.
+mcp_max_event_bytes: 16777216
+
+# Seconds allowed for MCP session teardown at shutdown before the harness
+# stops waiting. Never exceeded: a value too small for a server to be
+# stopped may leave its process running, and the warning names it.
+shutdown_wait_s: 10.0
 
 # The Hugging Face OAuth app /connect huggingface signs in through, by its
 # client id -- a PUBLIC value, not a secret. This one is the project's own
@@ -1351,102 +1271,20 @@ default_context_window: 256000
 hf_oauth_client_id: "3a823316-767d-4abe-8e55-6c0354ce2c27"
 
 # ======================================================================
-# Tool permissions and approvals
+# Display
 # ======================================================================
 
-# AUTHORITY -- whether each registered tool may be called AT ALL.
-# is_tool_allowed() reads this before any context or approval logic and a
-# tool context can never widen it, so a false here cannot be re-enabled at
-# runtime by an agent, a skill or a settings file -- only by editing this
-# file. read / view_image / write / edit / shell ship false for that reason,
-# and so do the four tools that START a session or TYPE INTO one
-# (shell_background, shell_monitor, shell_interactive, shell_input): a
-# session is a shell command that keeps running. shell_sessions,
-# shell_output and shell_kill ship TRUE since ROADMAP_v3 §100: they list,
-# read and stop this conversation's own sessions and cannot start or type
-# anything, and a background subagent (spawn_subagent with background: true)
-# is a session -- these are how the agent sees and stops one. With the four
-# above off, a background subagent is the only session they can ever reach.
-# view_image follows read because it reads a file
-# off disk the same way; it also needs a provider marked `accepts_images` in
-# providers.json before it is offered at all (ROADMAP_v3 §81, IM6).
-# read_source pages through the files you supplied for a research run, and
-# is offered only in a run that has some (ROADMAP_v3 §113, WT3).
-# Every registered tool must appear in BOTH tables or the harness refuses
-# to start (D24).
-tool_permissions:
-  web_search: true
-  fetch_url: true
-  get_time: true
-  arxiv_search: true
-  symbolic_math: true
-  linear_algebra: true
-  probability_stats: true
-  discrete_math: true
-  logic: true
-  geometry: true
-  read: false
-  view_image: false
-  write: false
-  edit: false
-  shell: false
-  shell_background: false
-  shell_monitor: false
-  shell_interactive: false
-  shell_input: false
-  shell_sessions: true
-  shell_output: true
-  shell_kill: true
-  load_skill: true
-  spawn_subagent: true
-  pin: true
-  unpin: true
-  remember: true
-  read_project_doc: true
-  write_project_doc: true
-  ask_user: true
-  todo_write: true
-  read_source: true
+# The TUI's look. settings.json `tui.theme` and its siblings outrank these,
+# and a theme picked with /theme is remembered over both until the value set
+# here or there changes. null is the default theme; /theme lists the names.
+theme: null
 
-# AUTHORITY -- whether each tool needs a human yes before it runs. Approval ORs
-# across every layer, so a true here is a one-way ratchet that can only
-# add prompts. `shell`, `shell_background`, `shell_monitor` and
-# `shell_interactive` are deliberately absent: their approval is governed
-# solely by `shell_approval_mode` above -- there is no second switch, so
-# there is nothing here that can disagree with it. Listing, reading and
-# stopping a session ask nothing: they act only on this conversation's own
-# sessions. `shell_input` is here and ships false because approving the
-# shell approved what you type into it (SS29) -- set it true to be asked
-# about every line instead.
-# A tool gated here is not merely denied where nothing can ask -- it stops
-# being advertised at all, which is why ask_user, pin and todo_write are
-# ungated.
-tool_approvals:
-  web_search: false
-  fetch_url: false
-  get_time: false
-  arxiv_search: false
-  symbolic_math: false
-  linear_algebra: false
-  probability_stats: false
-  discrete_math: false
-  logic: false
-  geometry: false
-  read: false
-  view_image: false
-  write: false
-  edit: false
-  shell_input: false
-  shell_sessions: false
-  shell_output: false
-  shell_kill: false
-  load_skill: false
-  spawn_subagent: true
-  pin: false
-  unpin: false
-  remember: true
-  read_project_doc: false
-  write_project_doc: true
-  ask_user: false
-  todo_write: false
-  read_source: false
+# Whether the raven and the transitions move.
+animations: true
+
+# Whether a turn's reasoning is shown as it arrives. Off, one line says it is
+# thinking. /thinking switches it for a session.
+show_thinking: true
+
+# Where the checklist is: `side`, `top` or `bottom`.
+todo_position: side

@@ -233,11 +233,13 @@ class TestTheContainerRouteOrNothing:
     served differently."""
 
     def test_no_runtime_is_refused(self, tmp_path):
+        workspace = tmp_path / "never" / "made"
         with pytest.raises(SandboxUnavailable) as caught:
-            sandbox.start_interactive(str(tmp_path), profile=_profile(),
+            sandbox.start_interactive(str(workspace), profile=_profile(),
                                       docker_available=False, timeout_s=60,
                                       prompt_token="VENa1>")
         assert "container runtime" in str(caught.value)
+        assert not workspace.parent.exists()
 
     def test_the_refusal_says_why_there_is_no_fallback(self, tmp_path):
         with pytest.raises(SandboxUnavailable) as caught:
@@ -256,9 +258,11 @@ class TestTheContainerRouteOrNothing:
         kinds that are never typed into, and fatal for this one, which
         would come up with nothing to write to and no error saying so.
         """
+        workspace = tmp_path / "new" / "workspace"
         seen = {}
 
         def spy(args, **kwargs):
+            assert workspace.is_dir()
             seen.update(kwargs)
             seen["args"] = args
             raise FileNotFoundError("stop here; the argv is all we wanted")
@@ -268,7 +272,7 @@ class TestTheContainerRouteOrNothing:
         monkeypatch.setattr(sandbox, "_log_image_identity", lambda _r: None)
 
         with pytest.raises(SandboxUnavailable):
-            sandbox.start_interactive(str(tmp_path), profile=_profile(),
+            sandbox.start_interactive(str(workspace), profile=_profile(),
                                       docker_available=True, timeout_s=60,
                                       prompt_token="VENa1>")
 
@@ -1125,7 +1129,7 @@ class TestTheTwoCountsAreNotTheSameQuestion:
 
     def test_it_counts_toward_the_cap(self, manager):
         _open(manager)
-        assert manager.live_for("t1") == 1
+        assert len([r for r in manager.live_rows() if r.owner_thread == "t1"]) == 1
 
     def test_it_does_not_block_the_users_prompt(self, manager):
         _open(manager)
@@ -1198,7 +1202,7 @@ class TestItsEndIsHeldNotWokenFor:
         assert _until(lambda: manager.row(opened["session"]).state
                       not in ss.LIVE_STATES)
 
-        assert manager.take_wake("t1") is None
+        assert manager.wait_for_wake("t1", timeout=0) is None
         assert [e.session_id for e in manager.take_held("t1")] == [
             opened["session"]]
 
@@ -1209,7 +1213,7 @@ class TestItsEndIsHeldNotWokenFor:
         started = _background(manager)
         _process(interactive_starter).exit(0)
 
-        assert _until(lambda: manager.take_wake("t1") is not None
+        assert _until(lambda: manager.wait_for_wake("t1", timeout=0) is not None
                       or manager.row(started["session"]).state
                       not in ss.LIVE_STATES)
 

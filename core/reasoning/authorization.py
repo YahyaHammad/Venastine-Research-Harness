@@ -17,11 +17,6 @@ headless -- "an injected question from fetched web content would be least
 noticed" there.
 """
 
-import logging
-
-logger = logging.getLogger(__name__)
-
-
 # What both shells say when nothing in this run can be granted (#106).
 #
 # One string, two callers, for the same reason the module exists: they
@@ -47,7 +42,7 @@ NOTHING_TO_GRANT = (
 GRANT_PICKER = object()
 
 
-def candidates(context=None) -> list[tuple[str, str]]:
+def candidates() -> list[tuple[str, str]]:
     """(name, description) for every tool a pipeline grant could cover.
 
     Three filters, and the composition is the point:
@@ -85,7 +80,7 @@ def candidates(context=None) -> list[tuple[str, str]]:
     from tools.registry import registry
 
     out = []
-    for name in sorted(registry.headless_hidden(context)):
+    for name in sorted(registry.headless_hidden()):
         if (not registry.grantable(name)
                 or registry.grant_policy(name) != GRANT_ANYWHERE):
             continue

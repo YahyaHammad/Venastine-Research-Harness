@@ -286,6 +286,55 @@ def test_tools_empty_returns_none():
     assert _tools_for_provider("ANTHROPIC", None) is None
 
 
+def test_tools_google_flattens_type_arrays():
+    schemas = [
+        {
+            "name": "mcp__srv__search",
+            "description": "Search items",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": ["string", "null"], "description": "Optional filter"},
+                    "limit": {"type": ["string", "integer"], "description": "Flexible limit"},
+                    "tags": {
+                        "type": ["array", "string"],
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                    },
+                    "payload": {
+                        "type": ["object", "string"],
+                        "properties": {"id": {"type": "integer"}},
+                        "required": ["id"],
+                    },
+                },
+            },
+        }
+    ]
+    out = _tools_for_provider("GOOGLE", schemas)
+    props = out[0].function_declarations[0].parameters["properties"]
+    assert props["query"] == {
+        "type": "string",
+        "description": "Optional filter",
+        "nullable": True,
+    }
+    assert props["limit"] == {
+        "description": "Flexible limit",
+        "anyOf": [{"type": "string"}, {"type": "integer"}],
+    }
+    assert props["tags"] == {
+        "anyOf": [
+            {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            {"type": "string"},
+        ],
+    }
+    assert props["payload"] == {
+        "anyOf": [
+            {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
+            {"type": "string"},
+        ],
+    }
+
+
 # ---------------------------------------------------------------------------
 # ---- _messages_for_provider: Anthropic ---------------------------------
 # ---------------------------------------------------------------------------

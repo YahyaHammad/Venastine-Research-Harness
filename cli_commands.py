@@ -41,7 +41,14 @@ from typing import Optional
 from uuid import UUID
 
 from core import ansi, usage_view
-from core.commands import CATALOG, CLI, CommandRegistry, absent_reason, bind
+from core.commands import (
+    CATALOG,
+    CLI,
+    CommandRegistry,
+    absent_reason,
+    bind,
+    parse_slash_command,
+)
 from core.usage_view import UsageLedger, report_lines
 
 logger = logging.getLogger(__name__)
@@ -81,6 +88,8 @@ class ChatSession:
     active_skills: list = field(default_factory=list)
     authorization: object = None
     ask: Callable[[str], str] = _ask_nothing
+    # What was typed, unseen, or None. ROADMAP_v4 §166 (PN56).
+    ask_masked: Callable[[str], Optional[str]] = lambda prompt: None
     replay: Callable[[UUID], None] = lambda thread_id: None
     show: Callable[[str, str], None] = lambda role, text: print(text)
     # Left for run_chat by /quit and /grill-me.
@@ -94,6 +103,11 @@ class ChatSession:
     # turn records into it too.
     usage: object = field(default_factory=UsageLedger)
     usage_thread: Optional[UUID] = None
+    # ROADMAP_v3 §109 (LC1). Where the session's provider, model and effort
+    # came from, updated on /model and /effort so `/doctor` stays truthful.
+    provider_origin: str = ""
+    model_origin: str = ""
+    effort_origin: str = ""
 
     def memory(self):
         """The current thread, created if there is none yet.
@@ -150,9 +164,11 @@ def _out(text: str = "") -> None:
 #: because each changes what the wait is waiting FOR -- the thread, the
 #: model, the history -- underneath it. `/grill-me` is one of them because
 #: the TUI's refuses for its running turn, and its wait is one.
-#: `/submodel` only when it would change something, as in the TUI.
+#: `/submodel` and `/fallback` only when they would change something, as in
+#: the TUI.
 REFUSED_WHILE_WAITING = {
     "compact": "compact this thread",
+    "fallback": "change the second model",
     "grill-me": "run /grill-me",
     "model": "change the model",
     "new": "start a new thread",
@@ -171,9 +187,12 @@ def _refused_while_waiting(session: ChatSession, line: str) -> bool:
     """
     from core import shell_sessions
 
-    name, _, args = line[1:].partition(" ")
-    action = REFUSED_WHILE_WAITING.get(name)
-    if action is None or (name == "submodel" and not args.strip()):
+    name, args = parse_slash_command(line)
+    command = registry.get(name) if name else None
+    canonical = command.name if command is not None else name
+    action = REFUSED_WHILE_WAITING.get(canonical)
+    if action is None or (canonical in ("submodel", "fallback")
+                          and not args):
         return False
     thread_id = session.thread_id
     sessions = shell_sessions.sessions
@@ -201,7 +220,7 @@ def run_command(session: ChatSession, line: str, *,
     prompt rather than leaving the harness, which is what it does during a
     turn.
     """
-    name = line[1:].split(" ")[0]
+    name, _ = parse_slash_command(line)
     if waiting and _refused_while_waiting(session, line):
         return
     try:
@@ -362,20 +381,11 @@ def _note_skills(session: ChatSession) -> None:
     Advisory, as in the TUI (review §19-20 f21): enforcement still happens
     per call, and a note now beats the model finding out as a denied call.
     """
-    from agents.manager import manager as agents
     from skills.manager import manager as skills
 
-    agent = session.active_agent
-    context = agents.active_context(agent) if agent is not None else None
-    label = agent.name if agent is not None else "default"
-    for name in session.active_skills:
-        skill = skills.get(name)
-        if skill is None:
-            continue
-        missing = skills.missing_tools(skill, context)
-        if missing:
-            _out(f"Note: {name} expects {', '.join(missing)}, which are not "
-                 f"available under agent {label}.")
+    for line in skills.incompatible_skill_notes(
+            session.active_skills, session.active_agent):
+        _out(line)
 
 
 def _cmd_agent(session: ChatSession, args: str) -> None:
@@ -407,58 +417,13 @@ def _cmd_agent(session: ChatSession, args: str) -> None:
 def _cmd_skill(session: ChatSession, args: str) -> None:
     """Activate a skill for this session: its full body is pinned into
     every later turn's prompt until deactivated (§19 K1)."""
-    from agents.manager import manager as agents
     from skills.manager import manager as skills
 
-    args = (args or "").strip()
-    if not args:
-        grouped = skills.by_category()
-        if not grouped:
-            _out("No skills discovered.")
-            return
-        _out("Skills (* = active):")
-        for category in sorted(grouped):
-            if category:
-                _out(f"  [{category}]")
-            for skill in grouped[category]:
-                mark = "*" if skill.name in session.active_skills else "-"
-                _out(f"  {mark} {skill.name}: {skill.description}")
-        _out(f"Active: {', '.join(session.active_skills) or 'none'}.")
-        _out("/skill <name> to activate, /skill off <name>, /skill clear.")
-        return
-    if args == "clear":
-        session.active_skills = []
-        _out("All skills deactivated.")
-        return
-    if args.startswith("off "):
-        name = args[4:].strip()
-        if name not in session.active_skills:
-            _out(f"{name!r} is not active.")
-            return
-        session.active_skills = skills.deactivate(name, session.active_skills)
-        _out(f"Deactivated {name}.")
-        return
-
-    skill = skills.get(args)
-    if skill is None:
-        _out(f"Unknown skill {args!r}. "
-             f"Available: {', '.join(skills.names()) or 'none'}.")
-        return
-    already = args in session.active_skills
-    session.active_skills = skills.activate(args, session.active_skills)
-    if already:
-        _out(f"{skill.name} is already active.")
-        return
-    _out(f"Activated {skill.name} — {skill.description}. Its full "
-         "instructions now apply to every turn until /skill off.")
-    # K2: report, do not refuse -- the TUI's reasoning, unchanged.
-    context = (agents.active_context(session.active_agent)
-               if session.active_agent is not None else None)
-    missing = skills.missing_tools(skill, context)
-    if missing:
-        _out(f"Note: {skill.name} expects {', '.join(missing)}, which "
-             f"{'is' if len(missing) == 1 else 'are'} not available in this "
-             "session. The skill is active; those steps will not be.")
+    session.active_skills, messages = skills.skill_command(
+        args, session.active_skills, session.active_agent)
+    for _kind, text in messages:
+        for line in text.splitlines():
+            _out(line)
 
 
 def _cmd_grill(session: ChatSession, args: str) -> None:
@@ -476,7 +441,7 @@ def _cmd_grill(session: ChatSession, args: str) -> None:
 
 # ---- model and effort -----------------------------------------------------
 
-def _effort_levels(session: ChatSession, provider: str, model: str):
+def _effort_levels(provider: str, model: str):
     from core.client import api_initialization, effort_levels_for_model
 
     return effort_levels_for_model(api_initialization(provider), provider,
@@ -489,7 +454,7 @@ def _cmd_effort(session: ChatSession, args: str) -> None:
     from core.client import effort_choice
 
     try:
-        levels = _effort_levels(session, session.provider_name, session.model)
+        levels = _effort_levels(session.provider_name, session.model)
     except Exception as e:  # noqa: BLE001 -- reported, as in the TUI
         _out(f"Could not read effort levels: {e}")
         return
@@ -497,6 +462,8 @@ def _cmd_effort(session: ChatSession, args: str) -> None:
                                           session.model)
     if not refused:
         session.effort = effort
+        if args.strip():
+            session.effort_origin = "session /effort"
     _out(line)
 
 
@@ -523,6 +490,8 @@ def _cmd_model(session: ChatSession, args: str) -> None:
         _out(error)
         return
     session.provider_name, session.model = provider, model
+    session.provider_origin = "session /model"
+    session.model_origin = "session /model"
     _out(f"Now using {provider} | {model} for this session.")
     missing = missing_credential_message(provider, providers[provider])
     if missing:
@@ -549,12 +518,23 @@ def _cmd_submodel(session: ChatSession, args: str) -> None:
         _out(text)
 
 
+def _cmd_fallback(session: ChatSession, args: str) -> None:
+    """Choose the second model (ROADMAP_v4 §180, FB2): what a turn goes on
+    with when its provider stops a reply for its content.
+    `core.connect.fallback_command` decides and says it, for both shells."""
+    from core import connect
+
+    for _kind, text in connect.fallback_command(
+            args, session.provider_name, session.model):
+        _out(text)
+
+
 def _revalidate_effort(session: ChatSession) -> None:
     """Effort is per-model: a level the old model took may be refused
     outright by the new one, and every turn would then fail with a
     provider 400. The TUI runs the same check after its /model."""
     try:
-        levels = _effort_levels(session, session.provider_name, session.model)
+        levels = _effort_levels(session.provider_name, session.model)
     except Exception as e:  # noqa: BLE001 -- keep a deliberate choice
         _out(f"Could not verify effort {session.effort!r} ({e}); keeping it.")
         return
@@ -565,6 +545,7 @@ def _revalidate_effort(session: ChatSession) -> None:
     _out(f"Effort {session.effort!r} is not usable: {detail}. Falling back "
          f"to auto.")
     session.effort = None
+    session.effort_origin = "auto (previous level unsupported by model)"
 
 
 # ---- compaction, summaries, references ------------------------------------
@@ -760,6 +741,36 @@ def _cmd_classifier(session: ChatSession, args: str) -> None:
         lines = decision_classifier.command_lines(args)
     for line in lines:
         _out(line)
+
+
+def _cmd_plugin(session: ChatSession, args: str) -> None:
+    """ROADMAP_v4 §166. The TUI's /plugin, line for line: both run
+    `core.plugin_commands`. The trust modal is its text printed whole and
+    a yes/no at the prompt, where anything but yes is no."""
+    from core import plugin_commands
+
+    def confirm(title: str, body: str) -> bool:
+        _out(title)
+        for line in body.splitlines():
+            _out(line)
+        verb = "Replace" if title.startswith("Replace") else "Install"
+        try:
+            answer = session.ask(f"{verb} it? [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        return answer in ("y", "yes")
+
+    def ask_secret(title: str, body: str):
+        _out(title)
+        for line in body.splitlines():
+            _out(line)
+        try:
+            return session.ask_masked("  (not shown as you type): ")
+        except (EOFError, KeyboardInterrupt):
+            return None
+
+    plugin_commands.run(args, plugin_commands.Shell(
+        out=_out, error=_out, confirm=confirm, ask_secret=ask_secret))
 
 
 def _cmd_network(session: ChatSession, args: str) -> None:
@@ -968,6 +979,56 @@ def _cmd_call(session: ChatSession, args: str) -> None:
     _show_call(session, session.thread_id, kind, call_id)
 
 
+# ---- doctor (ROADMAP_v3 §109) ---------------------------------------------
+
+def _cmd_doctor(session: ChatSession, args: str) -> None:
+    """Print the resolved launch, posture, provider flags, tool permissions
+    and sandbox state (ROADMAP_v3 §109, LC1/LC3/LC5/LC7)."""
+    if args.strip():
+        _out("Usage: /doctor (takes no arguments).")
+        return
+    from core import config_loader, doctor, workspace_trust
+
+    settings = config_loader.get_settings()
+    project_path = config_loader.get_project_path()
+    has_content = (
+        bool(workspace_trust.content_files(project_path))
+        if project_path else False
+    )
+    trusted = workspace_trust.is_trusted(project_path) if project_path else None
+    provider_origin = (
+        session.provider_origin
+        or doctor.describe_provider_origin(None, settings)
+    )
+    model_origin = (
+        session.model_origin
+        or doctor.describe_model_origin(None, settings)
+    )
+    effort_origin = (
+        session.effort_origin
+        or doctor.describe_effort_origin(None, settings)
+    )
+    ctx = doctor.DoctorContext(
+        surface="cli",
+        mode="chat",
+        provider=session.provider_name,
+        provider_origin=provider_origin,
+        model=session.model,
+        model_origin=model_origin,
+        effort=session.effort,
+        effort_origin=effort_origin,
+        project_path=project_path,
+        project_trusted=trusted,
+        has_project_content=has_content,
+        active_agent=(session.active_agent.name
+                      if session.active_agent is not None else None),
+        active_skills=tuple(session.active_skills),
+        mcp_connected=True,
+    )
+    for line in doctor.report_lines(ctx):
+        _out(line)
+
+
 # ---- the registry -----------------------------------------------------------
 
 registry = CommandRegistry(CLI)
@@ -983,6 +1044,7 @@ def register_cli_commands() -> None:
         bind("claims", _cmd_claims),
         bind("classifier", _cmd_classifier),
         bind("compact", _cmd_compact),
+        bind("doctor", _cmd_doctor),
         bind("effort", _cmd_effort),
         bind("forget", _cmd_forget),
         bind("goal", _cmd_goal),
@@ -992,12 +1054,14 @@ def register_cli_commands() -> None:
         bind("model", _cmd_model),
         bind("network", _cmd_network),
         bind("new", _cmd_new),
+        bind("plugin", _cmd_plugin),
         bind("usage", _cmd_usage),
         bind("quit", _cmd_quit),
         bind("ref", _cmd_ref),
         bind("resume", _cmd_resume),
         bind("skill", _cmd_skill),
         bind("submodel", _cmd_submodel),
+        bind("fallback", _cmd_fallback),
         bind("summary", _cmd_summary),
         bind("threads", _cmd_threads),
     ):

@@ -46,7 +46,7 @@ PERSISTENCE, AND WHY THERE'S NO NORMALIZATION STEP HERE:
 from typing import Optional
 from uuid import UUID
 
-from core.client import OUTPUT_CEILING
+from core.client import CONTENT_STOP, OUTPUT_CEILING
 from storage import (
     THREAD_KIND_CHAT,
     create_thread,
@@ -339,13 +339,7 @@ class ConversationMemory:
         ("keep this conversation") is unambiguous and there is nothing to
         clarify.
         """
-        if turns < 1:
-            return 0
-        starts = turn_start_ids(self.thread_id)
-        if not starts:
-            return 0
-        first = starts[max(0, len(starts) - turns)]
-        return set_pinned(message_ids_from(self.thread_id, first))
+        return self._set_last_pinned(turns, pinned=True)
 
     def unpin_last(self, turns: int = 1) -> int:
         """Release the protection on the last `turns` turns (#89). The
@@ -357,6 +351,9 @@ class ConversationMemory:
         the thread has releases everything -- the intent is unambiguous),
         same return contract (rows actually flipped, so "nothing was
         pinned" reads as zero)."""
+        return self._set_last_pinned(turns, pinned=False)
+
+    def _set_last_pinned(self, turns: int, *, pinned: bool) -> int:
         if turns < 1:
             return 0
         starts = turn_start_ids(self.thread_id)
@@ -364,7 +361,7 @@ class ConversationMemory:
             return 0
         first = starts[max(0, len(starts) - turns)]
         return set_pinned(message_ids_from(self.thread_id, first),
-                          pinned=False)
+                          pinned=pinned)
 
     @property
     def extra(self) -> dict:
@@ -467,9 +464,22 @@ class ConversationMemory:
         # so a live turn and a resumed one carry the same shape. Nothing
         # sends it to a provider: translation reads text, calls and
         # reasoning by name.
-        cut = getattr(response, "finish_reason", None) == OUTPUT_CEILING
-        if cut:
-            entry["finish_reason"] = OUTPUT_CEILING
+        #
+        # ROADMAP_v4 §179 (SF4): and one the provider stopped for its
+        # content, with what it said, so replay can show both.
+        ended = {}
+        finish_reason = getattr(response, "finish_reason", None)
+        if finish_reason in (OUTPUT_CEILING, CONTENT_STOP):
+            ended["finish_reason"] = finish_reason
+        refusal = getattr(response, "refusal", None)
+        if finish_reason == CONTENT_STOP and refusal:
+            ended["refusal"] = refusal
+        # ROADMAP_v4 §180 (FB6): the second model gave this one, on the same
+        # terms.
+        switch = getattr(response, "second_model", None)
+        if isinstance(switch, dict):
+            ended["second_model"] = switch
+        entry.update(ended)
         self._messages.append(entry)
         # Persist only the assistant-specific payload, not the whole
         # entry -- "role" is already carried by save_message's own
@@ -477,9 +487,7 @@ class ConversationMemory:
         # exactly the redundancy that caused the resume-shape bug. The
         # reasoning has its own column for the same reason: it is not
         # part of what the model said.
-        content = {"text": response.text, "tool_calls": tool_calls}
-        if cut:
-            content["finish_reason"] = OUTPUT_CEILING
+        content = {"text": response.text, "tool_calls": tool_calls, **ended}
         save_message(
             self.thread_id,
             role="assistant",

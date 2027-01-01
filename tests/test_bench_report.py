@@ -453,8 +453,8 @@ class TestTheEffort:
 
     def test_the_levels_are_the_harnesss_own(self):
         import yaml
-        config = yaml.safe_load((REPO / "config.yaml").read_text(encoding="utf-8"))
-        assert list(effort.LEVELS) == config["default_effort_levels"]
+        facts = yaml.safe_load((REPO / "facts.yaml").read_text(encoding="utf-8"))
+        assert list(effort.LEVELS) == facts["default_effort_levels"]
         assert effort.DEFAULT in effort.LEVELS
 
 

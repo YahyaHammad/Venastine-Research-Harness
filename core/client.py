@@ -11,8 +11,11 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import config
+import config_moves
+import config_schema
 import credentials
 from core import provider_errors
+from core.ansi import for_display
 from safety.policy_enforcement import redact_diagnostic_text
 
 # A name of this module's own, not a from-import of the function: the suite
@@ -273,6 +276,16 @@ def forget_client(provider_name: str) -> None:
     _client_cache.pop(provider_name, None)
 
 
+def entry_accepts_images(entry) -> bool:
+    """Whether one provider entry opts into image delivery (ROADMAP_v3 §81, IM4).
+
+    The test is `is True`, never truthiness: `bool("false")` is True, and a
+    quoted flag is a hand edit away (A29). Shared by `accepts_images()` and
+    `core/doctor.py` so reporting and runtime never disagree.
+    """
+    return isinstance(entry, dict) and entry.get("accepts_images") is True
+
+
 def accepts_images(provider_name: str) -> bool:
     """ROADMAP_v3 §81 (IM4). Whether an image in a tool result is DELIVERED
     to this provider, as opposed to replaced by a note saying it was not.
@@ -289,8 +302,7 @@ def accepts_images(provider_name: str) -> bool:
     FunctionResponse had no field an image could go in, and the wire that
     does work -- a harness turn after the batch -- had not been measured.
     """
-    entry = load_provider_data().get(provider_name, {})
-    return isinstance(entry, dict) and entry.get("accepts_images") is True
+    return entry_accepts_images(load_provider_data().get(provider_name, {}))
 
 
 def reasoning_not_echoed(provider_name: str) -> bool:
@@ -310,6 +322,37 @@ def reasoning_not_echoed(provider_name: str) -> bool:
     return (isinstance(entry, dict)
             and bool(entry.get("is_v1_compatible", False))
             and not entry.get("echoes_reasoning", False))
+
+
+# ---------------------------------------------------------------------------
+# ---- A turn sent without its reasoning (ROADMAP_v3 §152) -------------------
+# ---------------------------------------------------------------------------
+
+#: What stands in for the reasoning of a turn that has none this model may be
+#: sent (RP2): another model's turn (§44's pair), or its own that came with
+#: none. One space, which says nothing a model could take for its own thought.
+#: Not the empty string, which a server that tests the field for truth reads
+#: as the field missing. Measured accepted on one such provider.
+_NO_REASONING = " "
+
+#: (provider, model) pairs that refused a request for a turn sent without its
+#: reasoning and took it with those turns filled in, for the life of the
+#: process (RP4). The effort cache's rule: written only when the resend was
+#: ACCEPTED.
+_wants_every_reasoning: set = set()
+
+# ---------------------------------------------------------------------------
+# ---- Reasoning written before the conversation was edited ------------------
+# ---------------------------------------------------------------------------
+
+#: The beta that lets a request say what happens to a thinking block that no
+#: longer matches the conversation it was written in.
+_BLOCK_BINDING_BETA = "thinking-binding-controls-2026-08-01"
+
+#: (provider, model) pairs that refused a request for reasoning written
+#: before the conversation changed, and took it with that reasoning left out,
+#: for the life of the process. Written only when the resend was ACCEPTED.
+_leaves_out_unmatched: set = set()
 
 
 # ============================================================================
@@ -338,6 +381,10 @@ class ToolCallRequest:
 #: reply" on a ModelResponse: the OpenAI-compatible wire's own, which
 #: `_tool_arguments` was already reading (§33 W4).
 OUTPUT_CEILING = "length"
+#: ROADMAP_v4 §179 (SF1). The one spelling of "the provider stopped this
+#: reply for its content", whichever of the providers' words it said so in.
+#: `ModelResponse.finish_reason`'s other value.
+CONTENT_STOP = "refused"
 
 
 def output_ceiling(sent: Optional[int] = None) -> str:
@@ -373,6 +420,74 @@ def ceiling_for(provider_name: str, model: str) -> int:
     lower one this model took in its place this session (§127, OC8)."""
     learned = _output_ceilings.get((provider_name, model))
     return min(config.MAX_TOKENS, learned) if learned else config.MAX_TOKENS
+
+
+def _leaving_out_unmatched(kwargs: dict) -> dict:
+    """An Anthropic request that has the API leave out the thinking blocks
+    which no longer match their conversation, in place of refusing it.
+
+    `block_binding` goes on adaptive thinking only. That is what every model
+    that makes the check runs when `thinking` is left out, so naming it
+    changes nothing else about a request that set no effort.
+    """
+    return {
+        **kwargs,
+        "thinking": {
+            **(kwargs.get("thinking") or {"type": "adaptive"}),
+            "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+        "extra_headers": {"anthropic-beta": _BLOCK_BINDING_BETA},
+    }
+
+
+def _open_leaving_out(open_request, kwargs: dict, provider_name: str,
+                      model: str):
+    """Make an Anthropic request; if the model refuses it because the
+    conversation was edited under its reasoning, make it once more with the
+    reasoning that no longer matches left out.
+
+    WHY THERE IS SUCH REASONING. A turn's system prompt holds the goal, the
+    notes, the skills and the memories as they stand, so it can differ from
+    the one an earlier turn was written under, and a fold replaces the
+    messages in front of the ones it keeps. Anthropic's newest models refuse
+    the request for it, and a retry of the same request fails the same way,
+    so the thread was stuck.
+
+    The fifth resend this file makes, and `_resend_without_effort`'s kind: a
+    different request, never the same one again. AFTER A REFUSAL AND NOT
+    BEFORE ONE, so a model that makes no such check, or a gateway that does
+    not know the beta, is never sent a field it might refuse. Only the API
+    can tell which blocks match, so it is asked to leave them out rather than
+    guessing here, which keeps the reasoning of the turn being worked on.
+
+    Believed only if the resend is accepted, and then remembered. One refused
+    too raises the FIRST refusal, unless it failed the way a retry is for.
+    """
+    if (provider_name, model) in _leaves_out_unmatched:
+        _research_adjustment(provider_name, model, "thinking_blocks", "all",
+                             "matching", "remembered_unmatched_left_out")
+        return open_request(_leaving_out_unmatched(kwargs))
+    try:
+        return open_request(kwargs)
+    except Exception as refusal:
+        if not provider_errors.refuses_edited_history(refusal):
+            raise
+        try:
+            opened = open_request(_leaving_out_unmatched(kwargs))
+        except Exception as failure:
+            if provider_errors.is_transient(failure):
+                raise failure from refusal
+            raise refusal from None
+        _leaves_out_unmatched.add((provider_name, model))
+        _research_adjustment(provider_name, model, "thinking_blocks", "all",
+                             "matching", "provider_accepted_unmatched_left_out")
+        logger.warning(
+            "%s/%s refused a request because this conversation changed after "
+            "some of its reasoning was written: the system prompt was "
+            "updated, or older messages were summarized. Sent again without "
+            "the reasoning that no longer matches, which it accepted, so this "
+            "model is sent that from now on this session. The messages "
+            "themselves are all sent.", provider_name, model)
+        return opened
 
 
 def _research_adjustment(provider, model, setting, requested, applied, reason) -> None:
@@ -553,7 +668,21 @@ class ModelResponse:
     # `max_output_tokens`. One value rather than four, so no reader has to
     # know which provider it is reading. The loop turns it into the
     # `max_tokens` stop on a reply that asked for no tool.
+    #
+    # ROADMAP_v4 §179 (SF1). CONTENT_STOP when the provider said it stopped
+    # the reply for its content after some of it had arrived, on the same
+    # terms: every branch sets it. The loop ends the turn on it, and runs no
+    # tool call the reply holds.
     finish_reason: Optional[str] = None
+    # ROADMAP_v4 §179 (SF2). What the provider said about that stop, by
+    # `_stopped_for`: its word for it, and its category and sentence where it
+    # sent them. None on every reply that was not stopped for its content.
+    refusal: Optional[dict] = None
+    # ROADMAP_v4 §180 (FB6). Which model gave this reply, and in place of
+    # which, when the run went on with the second model: `second_model.
+    # record`'s shape. Set by the loop. None on every reply the run's own
+    # model gave.
+    second_model: Optional[dict] = None
     # ROADMAP_v3 §127 (OC8). The output ceiling this call was SENT, which is
     # `max_tokens` unless the model refused that and took a lower one, so
     # the message about a cut reply names the figure it reached. None from
@@ -897,12 +1026,16 @@ class NoReply(RuntimeError):
     def __init__(self, message: str, *, kind: str,
                  http_status: Optional[int] = None,
                  content_type: Optional[str] = None,
-                 reason: Optional[str] = None):
+                 reason: Optional[str] = None,
+                 refusal: Optional[dict] = None):
         super().__init__(message)
         self.kind = kind
         self.http_status = http_status
         self.content_type = content_type
         self.reason = reason
+        # ROADMAP_v4 §179 (SF2): `ModelResponse.refusal`'s shape, for a
+        # reply that was withheld whole.
+        self.refusal = refusal
 
 
 def _media_type(headers) -> Optional[str]:
@@ -1041,18 +1174,46 @@ def _nothing_streamed(provider_name: str, response, unit: str) -> NoReply:
         kind=NO_REPLY_EMPTY_STREAM, http_status=status, content_type=media)
 
 
-def _withheld(provider_name: str, field_name: str, reason,
-              said=None) -> NoReply:
+def _stopped_for(reason, category=None, said=None) -> dict:
+    """ROADMAP_v4 §179 (SF2). What a provider said about a reply it stopped
+    for its content: its own word for it, the category it names and its
+    sentence, each present only when it was sent.
+
+    ONE SHAPE for a reply withheld whole and one cut part way, because it is
+    stored with the turn and read back by replay. Both free fields are the
+    provider's text, so they go through `_body_excerpt`: redacted, one line,
+    bounded. And without terminal controls, because a log line prints them
+    where no shell's own filter reaches."""
+    record = {"reason": _body_excerpt(str(getattr(reason, "value", reason)))}
+    for key, value in (("category", category), ("said", said)):
+        excerpt = _body_excerpt(for_display(value) if isinstance(value, str)
+                                else value)
+        if excerpt:
+            record[key] = excerpt
+    return record
+
+
+def _withheld(provider_name: str, field_name: str, refusal: dict) -> NoReply:
     """NR3. A reply the provider withheld and said so, with no text and no
-    tool call. `said` is the provider's own sentence where it sends one."""
-    reason = str(getattr(reason, "value", reason))
-    excerpt = _body_excerpt(said)
-    told = f" It said: {excerpt}" if excerpt else ""
+    tool call. `refusal` is `_stopped_for`'s: ROADMAP_v4 §179 (SF2) added
+    the category to the message."""
+    category = refusal.get("category")
+    named = f", category {category}" if category else ""
+    told = f" It said: {refusal['said']}" if refusal.get("said") else ""
     return NoReply(
-        f"{provider_name} withheld the reply ({field_name} {reason}): no "
+        f"{provider_name} withheld the reply ({field_name} "
+        f"{refusal['reason']}{named}): no "
         f"text and no tool call came back, so it was not retried.{told} "
         f"{_THREAD_AGAIN}",
-        kind=NO_REPLY_REFUSED, reason=reason)
+        kind=NO_REPLY_REFUSED, reason=refusal["reason"], refusal=refusal)
+
+
+def _content_refusal(exc: BaseException) -> Optional[dict]:
+    """ROADMAP_v4 §179 (SF5). `_stopped_for` an exception whose error object
+    says the provider declined the content, or None. Which codes say so is
+    `core/provider_errors.py`'s to know."""
+    declined = provider_errors.content_refusal(getattr(exc, "body", None))
+    return _stopped_for(*declined) if declined else None
 
 
 def _google_refused(reason) -> bool:
@@ -1179,6 +1340,36 @@ def _reduce_for_google(node, accepted: set):
             out["nullable"] = True
         return out
 
+    type_list = node.get("type")
+    if isinstance(type_list, list):
+        live_types = [t for t in type_list if isinstance(t, str) and t != "null"]
+        nullable = "null" in type_list
+        if len(live_types) > 1 and ("anyOf" in accepted or "any_of" in accepted):
+            type_keys = {
+                "array": ("items", "minItems", "maxItems"),
+                "object": ("properties", "required"),
+                "string": ("minLength", "maxLength", "pattern"),
+            }
+            routed = {k for ks in type_keys.values() for k in ks}
+            siblings = {k: v for k, v in node.items() if k != "type" and k not in routed}
+            out = _reduce_for_google(siblings, accepted)
+            branches = []
+            for t in live_types:
+                branch = {"type": t}
+                for k in type_keys.get(t, ()):
+                    if k in node:
+                        branch[k] = node[k]
+                branches.append(_reduce_for_google(branch, accepted))
+            out["anyOf"] = branches
+        else:
+            siblings = {k: v for k, v in node.items() if k != "type"}
+            out = _reduce_for_google(siblings, accepted)
+            if len(live_types) == 1 and "type" in accepted:
+                out["type"] = live_types[0]
+        if nullable and "nullable" in accepted:
+            out["nullable"] = True
+        return out
+
     out = {}
     for key, value in node.items():
         if key not in accepted:
@@ -1186,7 +1377,7 @@ def _reduce_for_google(node, accepted: set):
         if key == "properties" and isinstance(value, dict):
             out[key] = {name: _reduce_for_google(sub, accepted)
                         for name, sub in value.items()}
-        elif key in ("items", "anyOf"):
+        elif key == "items":
             out[key] = _reduce_for_google(value, accepted)
         else:
             out[key] = value
@@ -1303,8 +1494,9 @@ def _echoed_blocks(provider_name: str, model: Optional[str],
     a signature the model verifies against its own state, so handing it to
     a different model is at best ignored and at worst a 400 -- and after a
     /model switch the thread is full of blocks the new model never wrote.
-    Dropping them is always safe: the harness then does exactly what it did
-    before this batch.
+    Dropping them does what the harness did before this batch, which one kind
+    of provider refuses: such a turn then carries a blank, never another
+    model's words (ROADMAP_v3 §152).
 
     Empty for every message written before §44, which is what keeps the
     translation byte-identical for every existing thread.
@@ -1518,7 +1710,9 @@ def _google_image_turn(pending: list, genai_types):
 def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
                            model: Optional[str] = None,
                            echo_reasoning: bool = False,
-                           images: bool = False) -> list:
+                           images: bool = False,
+                           fill_reasoning: bool = False,
+                           filled_out: Optional[list] = None) -> list:
     """The wire shape for one provider.
 
     `model` and `echo_reasoning` are §44's: they decide whether a stored
@@ -1534,6 +1728,12 @@ def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
     to the note, so a caller that does not pass it sends no bytes. GOOGLE
     reads it too since batch 173 (IM9); it ignored it while that wire was
     deferred.
+
+    `fill_reasoning` is ROADMAP_v3 §152's (RP2): on an OpenAI-compatible
+    provider that echoes, an assistant turn with no reasoning to send back
+    carries `_NO_REASONING` in its place. Only a request this model already
+    refused without it asks for that, so it defaults to off and every other
+    request is what it was.
 
     CHATGPT (ROADMAP_v3 §83) gets the Responses API's `input` items, each
     shape measured on the plan route in slice 2a. Its reasoning goes back
@@ -1751,11 +1951,11 @@ def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
             entry: dict = {"role": "assistant", "content": msg.get("text") or None}
             # §44, and OPT-IN PER PROVIDER rather than on by default.
             # There is no standard for sending reasoning back on this wire
-            # the way there is for receiving it: DeepSeek documents that
-            # reasoning_content must not be supplied on input and 400s,
-            # while OpenRouter accepts it for some models and ignores it
-            # for others. Off means today's behaviour exactly, so a
-            # provider that has never been tried cannot be broken by this.
+            # the way there is for receiving it: a server may refuse the
+            # field, ignore it, take it for some models only, or refuse a
+            # tool call that comes back without it (ROADMAP_v3 §152). Off
+            # means today's behaviour exactly, so a provider that has never
+            # been tried cannot be broken by this.
             if echo_reasoning:
                 echoed = "\n\n".join(
                     b.get("text", "") for b in _echoed_blocks(
@@ -1763,6 +1963,10 @@ def _messages_for_provider(provider_name: str, neutral_messages: list[dict],
                     if b.get("text"))
                 if echoed:
                     entry["reasoning_content"] = echoed
+                elif fill_reasoning:
+                    entry["reasoning_content"] = _NO_REASONING
+                    if filled_out is not None:
+                        filled_out.append(True)
             if msg.get("tool_calls"):
                 entry["tool_calls"] = [
                     {
@@ -2060,6 +2264,42 @@ def effort_choice(levels, requested: str, current: Optional[str],
             f"Available: {available}.", True)
 
 
+#: Providers whose effort levels come from a live API query on first send
+#: rather than purely from config.yaml's static table.
+LIVE_EFFORT_PROVIDERS = frozenset({"ANTHROPIC", "CHATGPT"})
+
+
+def _filter_chatgpt_effort_levels(levels: list[str]) -> list[str]:
+    """CG22 and CG24: drop levels the ChatGPT backend refuses or never offers."""
+    return [
+        lv for lv in levels
+        if lv in CHATGPT_EFFORT_VOCABULARY and lv not in CHATGPT_NEVER_OFFERED
+    ]
+
+
+def _local_effort_levels(
+    provider_name: str, model: str
+) -> tuple[list[str], bool]:
+    """Non-network effort-level resolution: `(levels, from_table)`.
+
+    Reads `config.MODEL_EFFORT_LEVELS` / `config.DEFAULT_EFFORT_LEVELS` and
+    applies the ChatGPT filter without making a network call, logging a
+    warning, or touching the cache. Shared by `_effort_levels()` (the real
+    fallback path) and `describe_effort_levels()` (read-only inspection) so
+    the two cannot drift.
+    """
+    table_levels = config.MODEL_EFFORT_LEVELS.get(model)
+    if table_levels is not None:
+        levels = list(table_levels)
+        from_table = True
+    else:
+        levels = list(config.DEFAULT_EFFORT_LEVELS)
+        from_table = False
+    if provider_name == "CHATGPT":
+        levels = _filter_chatgpt_effort_levels(levels)
+    return levels, from_table
+
+
 def _effort_levels(client, provider_name: str, model: str) -> tuple:
     """(levels, authoritative).
 
@@ -2154,20 +2394,17 @@ def _effort_levels(client, provider_name: str, model: str) -> tuple:
                 levels = list(config.DEFAULT_EFFORT_LEVELS)
 
     if levels is None:
-        levels = config.MODEL_EFFORT_LEVELS.get(model)
-        if levels is None:
+        levels, from_table = _local_effort_levels(provider_name, model)
+        if not from_table:
             logger.warning(
-                "No effort levels known for %r on %s; assuming %s. Add an entry "
-                "to model_effort_levels in config.yaml if this is wrong.",
+                "No effort levels known for %r on %s; assuming %s. Set "
+                "effort_levels for it under models in config.yaml if this is "
+                "wrong.",
                 model, provider_name, config.DEFAULT_EFFORT_LEVELS,
             )
-            levels = list(config.DEFAULT_EFFORT_LEVELS)
-
-    if provider_name == "CHATGPT":
-        # CG22 and CG24, applied to the static table's answer as well: its
-        # default set ends in `ultra`, which the route refuses.
-        levels = [lv for lv in levels if lv in CHATGPT_EFFORT_VOCABULARY
-                  and lv not in CHATGPT_NEVER_OFFERED]
+    elif provider_name == "CHATGPT":
+        # CG22 and CG24, applied to the live/unlisted answer as well.
+        levels = _filter_chatgpt_effort_levels(levels)
 
     if query_failed:
         # Do NOT cache a failure-derived guess. Caching it made one
@@ -2314,6 +2551,48 @@ def _record_window(provider_name: str, model: str, value) -> Optional[int]:
     return window
 
 
+def known_effort_levels(provider_name: str, model: str) -> Optional[list[str]]:
+    """Cached effort levels for `(provider_name, model)`, or None (LC1/LC5).
+
+    CACHE ONLY -- never makes a network call or logs a warning.
+    """
+    cached = _effort_levels_cache.get((provider_name, model))
+    return list(cached) if cached is not None else None
+
+
+def describe_effort_levels(
+    provider_name: str, model: str
+) -> tuple[list[str], str, bool]:
+    """`(levels, origin, known)` for `(provider_name, model)` without any
+    network call, warning log, or cache mutation (ROADMAP_v3 §109, LC1/LC5).
+
+    Shares `_local_effort_levels()` with `_effort_levels()` so `/doctor` and
+    `--doctor` stay in lockstep with runtime resolution. For live-queried
+    providers (`ANTHROPIC`, `CHATGPT`) that have not been cached yet, `known`
+    is False because the provider API is authoritative on first send (and a
+    failed query returns `authoritative=False`).
+    """
+    cached = known_effort_levels(provider_name, model)
+    if cached is not None:
+        return cached, "cached for this session", True
+
+    if provider_name == "GOOGLE" and not _google_supports_thinking_budget():
+        return [], "google-genai SDK exposes no thinking budget", True
+
+    levels, from_table = _local_effort_levels(provider_name, model)
+    origin = (config_schema.fact_origin(model, "effort_levels")
+              if from_table else "default levels, from " +
+              config_schema.fact_origin(config_moves.DEFAULT_MODEL_ENTRY,
+                                        "effort_levels"))
+    if provider_name in LIVE_EFFORT_PROVIDERS:
+        return (
+            levels,
+            f"{origin}, as the fallback (provider API queried on first send)",
+            False,
+        )
+    return levels, origin, from_table
+
+
 def known_context_window(provider_name: str, model: str) -> Optional[int]:
     """The queried window for (provider, model), or None if none is known.
 
@@ -2382,11 +2661,9 @@ def context_window_for(client, provider_name: str, model: str) -> tuple:
         if info is _NOT_LISTED:
             # Asked and answered by a listing that did not name it.
             return _record_window(provider_name, model, None), True
-        window = _window_from_model_object(info)
-        if window is not None:
-            return _record_window(provider_name, model, window), True
-        # Asked and answered: this provider reports no window.
-        return _record_window(provider_name, model, None), True
+        # Asked and answered: None when this provider reports no window.
+        return _record_window(
+            provider_name, model, _window_from_model_object(info)), True
     except Exception as e:
         # Network failure, a provider with no models endpoint at all, or a
         # model the endpoint does not know. Not cached as an ANSWER -- see
@@ -2397,7 +2674,7 @@ def context_window_for(client, provider_name: str, model: str) -> tuple:
         giving_up = attempts >= MAX_CONTEXT_WINDOW_QUERY_ATTEMPTS
         logger.warning(
             "Could not read a context window for %r from %s (%s); "
-            "model_context_windows in config.yaml will answer instead.%s",
+            "config.yaml or facts.yaml will answer instead.%s",
             model, provider_name, e,
             " Not asking again this session." if giving_up else "")
         if giving_up:
@@ -2638,6 +2915,10 @@ def _chatgpt_open(client, request: dict):
             refusal = _chatgpt_refusal(getattr(exc, "body", None))
             if refusal is not None:
                 raise refusal from exc
+            # ROADMAP_v4 §179 (SF5).
+            declined = _content_refusal(exc)
+            if declined is not None:
+                raise _withheld("CHATGPT", "error code", declined) from exc
             if getattr(exc, "status_code", None) != 401:
                 raise
             if attempt == 2:
@@ -2653,6 +2934,21 @@ def _chatgpt_open(client, request: dict):
     raise AssertionError("unreachable: the second attempt returns or raises")
 
 
+def _record_cache_usage(usage: dict, details) -> None:
+    """Record reported OpenAI-style cache token counts from `details`."""
+    for key, attribute in (("cache_read_tokens", "cached_tokens"),
+                           ("cache_write_tokens", "cache_write_tokens")):
+        reported = _token_count(details, attribute)
+        if reported is not None:
+            usage[key] = reported
+
+
+def _close_quietly(stream) -> None:
+    close = getattr(stream, "close", None)
+    if callable(close):
+        close()
+
+
 def _chatgpt_stream_failure(source) -> Exception:
     """An `error` event or a `response.failed` as an exception. Neither has
     been seen: nothing failed in slice 2a.
@@ -2663,8 +2959,6 @@ def _chatgpt_stream_failure(source) -> Exception:
     `core/provider_errors.py` applies to a stream that failed after it
     opened, on every provider.
     """
-    from core import provider_errors
-
     body = _wire_dict(source)
     refusal = _chatgpt_refusal(body)
     if refusal is not None:
@@ -2723,6 +3017,7 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
     # own word for a reply withheld for its content.
     events = 0
     withheld = None
+    withheld_field = "incomplete_details reason"
     # §126 (NR1). A copy of a body whose type says it is not a stream.
     kept = _keep_what_is_read(getattr(stream, "response", None))
     try:
@@ -2759,44 +3054,52 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
                         usage[key] = reported
                 # §97 (UF4). Part of `input_tokens` already on this API,
                 # so UF5 adds nothing here; only what was sent is kept.
-                cached = getattr(usage_obj, "input_tokens_details", None)
-                for key, attribute in (("cache_read_tokens", "cached_tokens"),
-                                       ("cache_write_tokens",
-                                        "cache_write_tokens")):
-                    reported = _token_count(cached, attribute)
-                    if reported is not None:
-                        usage[key] = reported
+                _record_cache_usage(
+                    usage, getattr(usage_obj, "input_tokens_details", None))
                 details = getattr(response, "incomplete_details", None)
                 if getattr(details, "reason", None) == "max_output_tokens":
                     finish_reason = OUTPUT_CEILING
                 elif getattr(details, "reason", None) == _OPENAI_REFUSAL:
-                    withheld = _OPENAI_REFUSAL
-            elif kind == "response.failed":
-                raise _chatgpt_stream_failure(
-                    getattr(getattr(event, "response", None), "error", None))
-            elif kind == "error":
-                raise _chatgpt_stream_failure(event)
+                    withheld = _stopped_for(_OPENAI_REFUSAL)
+            elif kind in ("response.failed", "error"):
+                source = (event if kind == "error" else getattr(
+                    getattr(event, "response", None), "error", None))
+                # ROADMAP_v4 §179 (SF5). A policy code is how OpenAI stops a
+                # reply for its content part way, so it ends the reply as
+                # `content_filter` does and is not a failed stream.
+                declined = provider_errors.content_refusal(_wire_dict(source))
+                if declined is None:
+                    raise _chatgpt_stream_failure(source)
+                withheld = _stopped_for(*declined)
+                withheld_field = "error code"
+                break
     except Exception as exc:
         # An error the SDK raised mid-stream may still carry a code CG10
-        # names; anything else, ours included, goes up as it is.
+        # names, or one that says the content was declined (§179, SF5);
+        # anything else, ours included, goes up as it is.
         refusal = _chatgpt_refusal(getattr(exc, "body", None))
-        if refusal is None:
+        if refusal is not None:
+            raise refusal from exc
+        withheld = _content_refusal(exc)
+        if withheld is None:
             raise
-        raise refusal from exc
+        withheld_field = "error code"
     finally:
-        close = getattr(stream, "close", None)
-        if callable(close):
-            close()
+        _close_quietly(stream)
 
     # §126, above D21 for the OpenAI-compatible branch's reason.
-    if not events:
+    if not events and withheld is None:
         raise _no_reply("CHATGPT", getattr(stream, "response", None), kept,
                         "event")
     if (withheld is not None and not pending_calls
             and not "".join(text_parts).strip()):
-        raise _withheld("CHATGPT", "incomplete_details reason", withheld)
+        raise _withheld("CHATGPT", withheld_field, withheld)
 
-    usage, unreported = _stream_usage("CHATGPT", usage, supports_stream_usage)
+    # §179 (SF5): a stream an error ended sends no usage, and that is not
+    # D21's missing count.
+    usage, unreported = _stream_usage(
+        "CHATGPT", usage,
+        supports_stream_usage and withheld_field != "error code")
     calls = []
     for item in pending_calls:
         name = getattr(item, "name", None) or ""
@@ -2815,7 +3118,8 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
         thinking=_thinking_record("CHATGPT", model, reasoning_items),
         # ROADMAP_v3 §104 (OC1). Already mapped from `incomplete_details`
         # above, where it was read for the tool arguments alone.
-        finish_reason=finish_reason,
+        finish_reason=(finish_reason if withheld is None else CONTENT_STOP),
+        refusal=withheld,
         ceiling=ceiling,
     ))
 
@@ -2824,16 +3128,86 @@ def _chatgpt_stream(client, model: str, items: list, system_prompt: str,
 # ---- Streaming call + helpers -----------------------------------------------
 # ============================================================================
 
+def _create_filling_reasoning(client, provider_name: str, model: str,
+                              echoes: bool, fill, kwargs: dict):
+    """`chat.completions.create(**kwargs)`; and if the model refuses it for a
+    turn sent without its reasoning, once more with those turns filled in
+    (ROADMAP_v3 §152, RP3, the owner's choice).
+
+    The fourth resend this file makes, and `_resend_without_effort`'s kind: a
+    different request, never the same one again. `fill()` is the thread
+    translated again with `_NO_REASONING` in every turn that has no reasoning
+    this model may be sent.
+
+    AFTER A REFUSAL AND NOT BEFORE ONE, because nothing says beforehand which
+    providers need it. `echoes_reasoning` says a provider takes its reasoning
+    back, not that it requires it. Measured, one that requires it checks only
+    the tool calls it is answering now, and its documentation says every
+    turn. So a request that would have been taken is never changed.
+
+    BELIEVED ONLY IF THE RESEND IS ACCEPTED, and then remembered (RP4). One
+    refused for its reasoning again means the blanks were not the answer, so
+    the FIRST refusal is raised. One refused for anything else raises THAT,
+    chained: the reasoning may have been one of two things wrong. This is the
+    innermost of the resends, so `_open_lowering` and `_resend_without_effort`
+    each read a refusal of their own kind here and send again through it.
+
+    With `echoes` off no turn carries reasoning and the flag is the user's
+    (RO7), so the refusal is raised with the way out added (RP5).
+    """
+    create = client.chat.completions.create
+    try:
+        return create(**kwargs)
+    except Exception as refusal:
+        if not provider_errors.wants_reasoning(refusal):
+            raise
+        if not echoes:
+            provider_errors.explain_missing_reasoning(refusal, provider_name)
+            raise
+        filled = kwargs["messages"][:1] + fill()
+        if filled == kwargs["messages"]:
+            # Every turn already carried some, so this is about something else.
+            raise
+        try:
+            stream = create(**{**kwargs, "messages": filled})
+        except Exception as failure:
+            if provider_errors.wants_reasoning(failure):
+                raise refusal from None
+            raise failure from refusal
+        # §126 (NR1), as `_resend_without_effort` has it: not yet a stream
+        # that opened, so nothing is recorded on it.
+        if _says_not_a_stream(getattr(stream, "response", None)):
+            return stream
+        _wants_every_reasoning.add((provider_name, model))
+        _record_filled_reasoning(provider_name, model,
+                                 "provider_accepted_filled_reasoning")
+        logger.warning(
+            "%s/%s refused a request because earlier turns in this thread "
+            "came without reasoning (%s). Another model wrote them, or this "
+            "one gave none. Sent again with a blank in its place, which it "
+            "accepted, so this model is sent that from now on this session.",
+            provider_name, model, provider_errors.describe(refusal))
+        return stream
+
+
+def _record_filled_reasoning(provider_name: str, model: str,
+                             reason: str) -> None:
+    """A research run's record of what it was sent in place of what it had."""
+    _research_adjustment(provider_name, model, "reasoning_content", "absent",
+                         "blank", reason)
+
+
 def _resend_without_effort(client, provider_name: str, model: str,
                            kwargs: dict, thinking: dict, sampling: dict,
-                           temperature, effort: Optional[str], refusal):
+                           temperature, effort: Optional[str], refusal,
+                           create=None):
     """Send an OpenAI-compatible request once more, without the reasoning
     effort a model refused, and return its stream (batch 258).
 
     THE SECOND RESEND THIS FILE MAKES, and it is CG10's kind, not a retry:
     the request was wrong for this model, and the second attempt is a
-    different request. `default_effort: high` ships, and a model with no
-    `model_effort_levels` entry is assumed to take every level, so a local
+    different request. `effort: high` ships, and a model with no
+    known `effort_levels` is assumed to take every level, so a local
     model that cannot reason was sent `reasoning_effort` on its first turn
     and refused it -- a local Ollama: `"llama3.2:3b" does not support
     thinking`, a 400 (measured). The owner chose to drop it and resend.
@@ -2858,12 +3232,16 @@ def _resend_without_effort(client, provider_name: str, model: str,
 
     `sampling` is rebuilt for no effort: on OPENAI the effort decides
     whether a temperature may be sent at all (`_sampling_kwargs`).
+
+    `create` makes the request: the caller's, so that a model refusing its
+    effort AND a turn without reasoning is answered on both (§152, RP3).
     """
+    create = create or client.chat.completions.create
     resend = {key: value for key, value in kwargs.items()
               if key not in thinking and key not in sampling}
     resend.update(_sampling_kwargs(provider_name, model, temperature, None))
     try:
-        stream = client.chat.completions.create(**resend)
+        stream = create(**resend)
     except Exception as failure:
         if provider_errors.is_transient(failure):
             raise failure from refusal
@@ -2882,8 +3260,8 @@ def _resend_without_effort(client, provider_name: str, model: str,
     logger.warning(
         "%s/%s refused reasoning effort %r (%s). Sent again without it, "
         "which it accepted, so no effort is sent to this model again this "
-        "session. To make that permanent, add %r: [] under "
-        "model_effort_levels in config.yaml.",
+        "session. To make that permanent, set effort_levels: [] for %r "
+        "under models in config.yaml.",
         provider_name, model, effort, provider_errors.describe(refusal),
         model)
     return stream
@@ -2929,22 +3307,32 @@ def call_model_stream(
     # the Google and OpenAI-compatible branches"), which left the one
     # provider whose example config ships the flag `true` as the one provider
     # where setting it did nothing.
-    provider_data = load_provider_data()
-    supports_stream_usage = provider_data.get(provider_name, {}).get(
-        "supports_stream_usage", False
-    )
+    entry = load_provider_data().get(provider_name, {})
+    supports_stream_usage = entry.get("supports_stream_usage", False)
     # §44. Whether this OpenAI-compatible provider accepts its own
     # reasoning back on the next request. supports_stream_usage's
     # precedent: a per-provider fact that cannot be discovered and must not
     # be guessed, so it lives beside the endpoint it describes and defaults
     # to the conservative answer.
-    echoes_reasoning = provider_data.get(provider_name, {}).get(
-        "echoes_reasoning", False
-    )
+    echoes_reasoning = entry.get("echoes_reasoning", False)
+    images = entry_accepts_images(entry)
 
-    translated_messages = _messages_for_provider(
-        provider_name, messages, model, echoes_reasoning,
-        images=accepts_images(provider_name))
+    def translate(fill: bool = False,
+                  filled_out: Optional[list] = None) -> list:
+        return _messages_for_provider(
+            provider_name, messages, model, echoes_reasoning,
+            images=images, fill_reasoning=fill, filled_out=filled_out)
+
+    # §152 (RP4). A model that took the blanks once this session is sent them
+    # without being asked to refuse again.
+    remembered_fill = (provider_name, model) in _wants_every_reasoning
+    filled_any: list = []
+    translated_messages = translate(
+        fill=remembered_fill,
+        filled_out=filled_any if remembered_fill else None)
+    if filled_any:
+        _record_filled_reasoning(provider_name, model,
+                                 "remembered_filled_reasoning")
     sampling = _sampling_kwargs(provider_name, model, temperature, effort)
     thinking = _thinking_for_provider(provider_name, effort)
 
@@ -2973,10 +3361,14 @@ def call_model_stream(
         # ENTERED, so the manager is entered through a stack the lower resend
         # can enter a second one on; the stack exits whichever was opened.
         with contextlib.ExitStack() as opened:
-            stream, ceiling = _open_lowering(
-                lambda value: opened.enter_context(client.messages.stream(
-                    **{**stream_kwargs, "max_tokens": value})),
-                provider_name, model, ceiling)
+            def enter(kwargs):
+                return _open_lowering(
+                    lambda value: opened.enter_context(client.messages.stream(
+                        **{**kwargs, "max_tokens": value})),
+                    provider_name, model, ceiling)
+
+            stream, ceiling = _open_leaving_out(
+                enter, stream_kwargs, provider_name, model)
             # §38 O3. Iterating the STREAM rather than stream.text_stream,
             # because text_stream yields text deltas only and there is no
             # way to have both: `text_stream` is an instance attribute
@@ -3043,20 +3435,30 @@ def call_model_stream(
                 else:
                     calls.append(ToolCallRequest(
                         id=b.id, name=b.name, input=b.input))
-            # §126 (NR3). The model's own refusal, with nothing kept.
-            if (getattr(final_msg, "stop_reason", None) == _ANTHROPIC_REFUSAL
-                    and not calls and not text.strip()):
-                raise _withheld(provider_name, "stop_reason",
-                                _ANTHROPIC_REFUSAL)
+            # §126 (NR3), and ROADMAP_v4 §179 (SF1, SF2) for a reply that
+            # was stopped part way. `stop_details` is documented as null for
+            # a refusal that maps to no category, and its two fields too.
+            withheld = None
+            if getattr(final_msg, "stop_reason", None) == _ANTHROPIC_REFUSAL:
+                details = getattr(final_msg, "stop_details", None)
+                withheld = _stopped_for(
+                    _ANTHROPIC_REFUSAL, getattr(details, "category", None),
+                    getattr(details, "explanation", None))
+                if not calls and not text.strip():
+                    raise _withheld(provider_name, "stop_reason", withheld)
             # model_dump() rather than a hand-built dict: what goes back on
             # the wire has to be what came off it, field for field, or the
             # signature does not verify. redacted_thinking is included for
             # the same reason -- it is opaque to us and meaningful to the
             # model, so dropping it would silently break a turn that had
             # one.
+            #
+            # §179 (SF1): not a block the refusal ended in. It may have been
+            # cut before its signature, and one sent back unsigned is refused.
             thinking_blocks = [
                 b.model_dump() for b in final_msg.content
                 if b.type in ("thinking", "redacted_thinking")
+                and not (withheld is not None and b is last)
             ]
             usage_obj = getattr(final_msg, "usage", None)
             # §97 (UF4, UF5). This SDK reports the cached part of the
@@ -3101,7 +3503,9 @@ def call_model_stream(
             text=text, tool_calls=calls, usage=usage,
             usage_unreported=unreported,
             thinking=_thinking_record(provider_name, model, thinking_blocks),
-            finish_reason=OUTPUT_CEILING if cut else None,
+            finish_reason=(CONTENT_STOP if withheld is not None
+                           else OUTPUT_CEILING if cut else None),
+            refusal=withheld,
             ceiling=ceiling,
         ))
         return
@@ -3136,6 +3540,7 @@ def call_model_stream(
         # `billed` read short by them on a thinking model until this batch.
         google_counts = dict.fromkeys(_GOOGLE_COUNTS)
         google_finish = None
+        google_said = None
         # ROADMAP_v3 §126 (NR2, NR3). Whether any chunk carried a candidate,
         # the first chunk's HTTP record for the error, and a prompt block.
         # The rule reads candidates and not the content type: google-genai
@@ -3179,6 +3584,7 @@ def call_model_stream(
                 ended = getattr(candidate, "finish_reason", None)
                 if ended is not None:
                     google_finish = ended
+                    google_said = getattr(candidate, "finish_message", None)
                 content = candidate.content if candidate else None
                 # `or []`: Content.parts is Optional on the pinned type, and a
                 # chunk can carry a content with no parts at all.
@@ -3216,26 +3622,30 @@ def call_model_stream(
                         if reported is not None:
                             google_counts[attribute] = reported
         finally:
-            close = getattr(chunks, "close", None)
-            if callable(close):
-                close()
+            _close_quietly(chunks)
 
         # §126, above D21 for the OpenAI-compatible branch's reason. A
         # blocked prompt comes back with no candidate, so it is read first:
         # its reason says more than "nothing came back".
         empty = not calls and not "".join(text_parts).strip()
+        # ROADMAP_v4 §179 (SF1): kept for a reply that was not empty too.
+        withheld = None
+        if blocked is not None:
+            withheld = _stopped_for(
+                _google_block(blocked),
+                said=getattr(blocked, "block_reason_message", None))
+        elif _google_refused(google_finish):
+            withheld = _stopped_for(google_finish, said=google_said)
         if blocked is not None and empty:
-            raise _withheld(provider_name, "prompt block_reason",
-                            _google_block(blocked),
-                            getattr(blocked, "block_reason_message", None))
+            raise _withheld(provider_name, "prompt block_reason", withheld)
         if not candidates_seen:
             media = _media_type(getattr(first_http, "headers", None))
             if media is not None and media != EVENT_STREAM:
                 raise _not_a_stream(provider_name, None, media,
                                     getattr(first_http, "body", None))
             raise _nothing_streamed(provider_name, None, "candidate")
-        if _google_refused(google_finish) and empty:
-            raise _withheld(provider_name, "finish_reason", google_finish)
+        if withheld is not None and empty:
+            raise _withheld(provider_name, "finish_reason", withheld)
 
         # §97 (UF2, UF4). Each field kept per its own last report above,
         # then combined once: thoughts join the candidates in output
@@ -3260,8 +3670,10 @@ def call_model_stream(
             text="".join(text_parts), tool_calls=calls, usage=usage,
             usage_unreported=unreported,
             thinking=_thinking_record(provider_name, model, signatures),
-            finish_reason=(OUTPUT_CEILING if _google_cut(google_finish)
+            finish_reason=(CONTENT_STOP if withheld is not None
+                           else OUTPUT_CEILING if _google_cut(google_finish)
                            else None),
+            refusal=withheld,
             ceiling=ceiling,
         ))
         return
@@ -3288,23 +3700,34 @@ def call_model_stream(
     # unreported count from a zero one once it has been coerced.
     usage = {"input_tokens": None, "output_tokens": None}
 
+    def create(**kwargs):
+        return _create_filling_reasoning(
+            client, provider_name, model, bool(echoes_reasoning),
+            lambda: translate(fill=True), kwargs)
+
     finish_reason = None
     try:
         # §127 (OC8): a model that refuses the ceiling is sent a lower one,
         # before the effort is asked about; the effort resend below sends
         # the ceiling this call began with.
         stream, ceiling = _open_lowering(
-            lambda value: client.chat.completions.create(
+            lambda value: create(
                 **{**openai_kwargs, "max_completion_tokens": value}),
             provider_name, model, ceiling)
     except Exception as refusal:
+        # ROADMAP_v4 §179 (SF5). Before the effort is asked about: a policy
+        # sentence may well say "reasoning", and the same content sent again
+        # without an effort is declined again.
+        declined = _content_refusal(refusal)
+        if declined is not None:
+            raise _withheld(provider_name, "error code", declined) from refusal
         if not (thinking and provider_errors.refuses_effort(refusal)):
             # Batch 258: a page-not-found names the address, not a model.
             provider_errors.explain_route_miss(refusal)
             raise
         stream = _resend_without_effort(
             client, provider_name, model, openai_kwargs, thinking, sampling,
-            temperature, effort, refusal)
+            temperature, effort, refusal, create=create)
     # ROADMAP_v3 §118 (SC1). CLOSED HERE, however the loop below ends: a
     # stop closes this generator at a yield, an error leaves it, and a
     # stream read to the end is closed already. The SDK's `Stream` keeps a
@@ -3315,6 +3738,9 @@ def call_model_stream(
     # one too. `getattr` for the ChatGPT branch's reason: a stand-in
     # stream need not have `close`.
     chunks = 0
+    # ROADMAP_v4 §179 (SF5). What an error inside the open stream said, when
+    # it was the provider declining the content.
+    withheld = None
     # ROADMAP_v3 §126 (NR1). The SDK reads the body as events whatever its
     # content type says, so a body that says it is not a stream is copied as
     # it is read, for the error should nothing come of it.
@@ -3331,9 +3757,6 @@ def call_model_stream(
                 choice = chunk.choices[0]
                 finish_reason = getattr(choice, "finish_reason", None) or finish_reason
                 delta = choice.delta
-                if delta.content:
-                    text_parts.append(delta.content)
-                    yield StreamToken(text_delta=delta.content)
                 # §38 O3. Reasoning text, where the provider sends any. There
                 # is no standard field: DeepSeek, Qwen and Z.AI use
                 # `reasoning_content`, OpenRouter and Groq use `reasoning`,
@@ -3354,6 +3777,11 @@ def call_model_stream(
                 if isinstance(reasoning, str) and reasoning:
                     reasoning_parts.append(reasoning)
                     yield StreamToken(thinking_delta=reasoning)
+                # Answer text closes the thinking span, so yield it last
+                # when a single delta carries both fragments (#372).
+                if delta.content:
+                    text_parts.append(delta.content)
+                    yield StreamToken(text_delta=delta.content)
                 if delta.tool_calls:
                     for tc_delta in delta.tool_calls:
                         idx = tc_delta.index
@@ -3388,34 +3816,39 @@ def call_model_stream(
                 # §97 (UF4). Part of `prompt_tokens` already on this API, so
                 # UF5 adds nothing here. A provider that spells its cache
                 # counts some other way reports none, and /usage says so.
-                cached = getattr(usage_obj, "prompt_tokens_details", None)
-                for key, attribute in (("cache_read_tokens", "cached_tokens"),
-                                       ("cache_write_tokens",
-                                        "cache_write_tokens")):
-                    reported = _token_count(cached, attribute)
-                    if reported is not None:
-                        usage[key] = reported
+                _record_cache_usage(
+                    usage, getattr(usage_obj, "prompt_tokens_details", None))
+    except Exception as exc:
+        withheld = _content_refusal(exc)
+        if withheld is None:
+            raise
     finally:
-        close = getattr(stream, "close", None)
-        if callable(close):
-            close()
+        _close_quietly(stream)
 
     # ROADMAP_v3 §126. ABOVE D21, so a stream that brought back nothing is
     # named as that rather than as missing usage, which is the error D21
     # gave it under `supports_stream_usage` and the only one it ever got.
-    if not chunks:
+    if not chunks and withheld is None:
         raise _no_reply(provider_name, getattr(stream, "response", None),
                         kept, "chunk")
-    if (finish_reason == _OPENAI_REFUSAL and not tool_fragments
+    declined_by_error = withheld is not None
+    if finish_reason == _OPENAI_REFUSAL and withheld is None:
+        withheld = _stopped_for(_OPENAI_REFUSAL)
+    if (withheld is not None and not tool_fragments
             and not "".join(text_parts).strip()):
-        raise _withheld(provider_name, "finish_reason", finish_reason)
+        raise _withheld(
+            provider_name,
+            "error code" if declined_by_error else "finish_reason", withheld)
 
     # D21: if the provider is marked as supporting stream usage but we
     # got no usable usage, the stream was likely interrupted before the
     # final usage chunk arrived. Raise rather than silently reporting zero.
     # One copy for three branches since batch 147.
-    usage, unreported = _stream_usage(provider_name, usage,
-                                      supports_stream_usage)
+    # §179 (SF5): a stream an error ended sends no usage chunk, and that is
+    # not the missing count D21 is about.
+    usage, unreported = _stream_usage(
+        provider_name, usage,
+        supports_stream_usage and not declined_by_error)
 
     calls = []
     for idx in sorted(tool_fragments):
@@ -3458,8 +3891,10 @@ def call_model_stream(
         text="".join(text_parts), tool_calls=calls, usage=usage,
         usage_unreported=unreported,
         thinking=_thinking_record(provider_name, model, reasoning_blocks),
-        finish_reason=(OUTPUT_CEILING if finish_reason == OUTPUT_CEILING
+        finish_reason=(CONTENT_STOP if withheld is not None
+                       else OUTPUT_CEILING if finish_reason == OUTPUT_CEILING
                        else None),
+        refusal=withheld,
         ceiling=ceiling,
     ))
 

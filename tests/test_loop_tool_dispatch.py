@@ -96,7 +96,7 @@ def test_single_tool_call_dispatches_and_feeds_result_to_memory(mocker):
     assert memory.tool_results == [("t1", {"echoed": {"query": "x"}})]
     dispatch_mock.assert_called_once_with(
         "web_search", {"query": "x"}, context=None, parent_run=ANY,
-        approval_callback=None, response_channel=None, signoff=None,
+        approval_callback=None, approval_prompt=None, response_channel=None, signoff=None,
         memory=ANY, activity=None,
         # ROADMAP_v3 61 (CN7): the turn has no cancel token here, and
         # the point of pinning None is that the parameter is PRESENT.
@@ -289,7 +289,7 @@ def test_context_none_passes_every_tool_through_to_dispatch(mocker):
 
     dispatch_mock.assert_called_once_with(
         "arbitrary_tool_name", {"x": 1}, context=None, parent_run=ANY,
-        approval_callback=None, response_channel=None, signoff=None,
+        approval_callback=None, approval_prompt=None, response_channel=None, signoff=None,
         memory=ANY, activity=None,
         # ROADMAP_v3 61 (CN7): the turn has no cancel token here, and
         # the point of pinning None is that the parameter is PRESENT.
@@ -336,7 +336,7 @@ def test_context_is_forwarded_to_dispatch_and_approval_needed(mocker):
         assert call.args == ("get_time", {}, context)
     dispatch_mock.assert_called_once_with(
         "get_time", {}, context=context, parent_run=ANY,
-        approval_callback=None, response_channel=None, signoff=None,
+        approval_callback=None, approval_prompt=None, response_channel=None, signoff=None,
         memory=ANY, activity=None,
         # ROADMAP_v3 61 (CN7): the turn has no cancel token here, and
         # the point of pinning None is that the parameter is PRESENT.

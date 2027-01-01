@@ -14,7 +14,7 @@ runs at the same level as Venastine. `auto` sends no effort at all: each
 provider then uses its own default, so scores across providers stop
 meaning the same thing, which is why it is not the default.
 
-LEVELS is the harness's `default_effort_levels` (config.yaml); a test
+LEVELS is the harness's `default_effort_levels` (facts.yaml); a test
 holds the two lists together. A provider that takes fewer levels maps
 or refuses the rest itself, and the harness drops a refused level and
 asks again without it (core/client.py), so a run never stops on one.

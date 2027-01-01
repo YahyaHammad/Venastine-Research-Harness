@@ -103,7 +103,8 @@ class TestTheTally:
         # The shell's ledger is untouched by the run's: one call, research.
         sections, _runs = ledger.snapshot()
         assert list(sections) == [usage_view.RESEARCH]
-        assert this_run.calls == 1
+        assert sum(t.calls for blocks in this_run.snapshot()[0].values()
+                   for _pair, t in blocks) == 1
 
     def test_a_run_no_shell_counts_still_keeps_its_totals(self, tallying):
         """`--mode research` enters no ledger; its run's totals are kept."""
@@ -151,7 +152,8 @@ class TestTheTally:
         entry = tallying.to_dict(0)["passes"][0]
         assert entry["pass"] == "Pass 3a"
         assert entry["models"][0]["model"] == "sub-model"
-        assert this_run.calls == 1
+        assert sum(t.calls for blocks in this_run.snapshot()[0].values()
+                   for _pair, t in blocks) == 1
 
     def test_a_pass_run_twice_is_one_entry_with_two_runs(self):
         run_usage = RunUsage()

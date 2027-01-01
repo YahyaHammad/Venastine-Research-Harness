@@ -64,12 +64,12 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import NamedTuple, Optional
 
 import config
 from core import agent_activity
 from core.ansi import PtyStream
-from core.line_pattern import compile_pattern, validate
+from core.line_pattern import PatternError, compile_pattern, validate
 from safety.policy_enforcement import (
     TOKEN_CHARS,
     fragment_end,
@@ -493,6 +493,17 @@ class WakeEvent:
     # thread it ran in, so a wake can name both. Empty for every other kind.
     agent: str = ""
     child_thread: str = ""
+    # Why a background subagent that returned did not finish, in a sentence;
+    # empty when its answer is one (`SubagentAnswer`).
+    stopped_early: str = ""
+
+
+class SubagentAnswer(NamedTuple):
+    """What a background subagent's run ended on: its last text, and why
+    that is not a finished answer, or "" when it is one."""
+
+    text: Optional[str]
+    stopped_early: str = ""
 
 
 @dataclass(frozen=True)
@@ -506,7 +517,6 @@ class SessionRow:
     rationale: str
     pattern: Optional[str]
     owner_thread: str
-    owner_agent: Optional[str]
     owner_depth: int
     owner_span_id: Optional[str]
     call_id: str
@@ -530,6 +540,8 @@ class SessionRow:
     # -- the panel labels it with the first and opens the second.
     agent: str = ""
     child_thread: str = ""
+    # `WakeEvent.stopped_early`: a child that returned without finishing.
+    stopped_early: str = ""
 
 
 # ROADMAP_v3 §121 (SN1). ONE COUNTER FOR EVERY MANAGER, not one each, so
@@ -564,6 +576,14 @@ class SessionRows(list):
         super().__init__(rows)
         self.generation = generation
 
+    def __eq__(self, other):
+        """A list's equality: two sets holding the same rows are equal
+        whenever each was taken. `generation` orders sets; it is not part
+        of what one holds."""
+        return list.__eq__(self, other)
+
+    __hash__ = None  # a list's: mutable, so never a key
+
 
 @dataclass
 class _Session:
@@ -573,7 +593,6 @@ class _Session:
     rationale: str
     pattern: Optional[str]
     owner_thread: str
-    owner_agent: Optional[str]
     owner_depth: int
     owner_span_id: Optional[str]
     call_id: str
@@ -597,7 +616,6 @@ class _Session:
     # Interactive only. `pty` strips escape sequences and takes the
     # prompt token back out (SS27, SS34); `last_input_mono` is what the
     # idle deadline is measured from (SS25).
-    prompt_token: str = ""
     pty: object = None
     last_input_mono: float = 0.0
     # The agent's own kill takes the finish as its RESULT instead of a wake
@@ -608,19 +626,21 @@ class _Session:
     # Background subagent only (ROADMAP_v3 §100).
     agent: str = ""
     child_thread: str = ""
+    stopped_early: str = ""
 
     def row(self) -> SessionRow:
         return SessionRow(
             id=self.id, kind=self.kind, command=self.command,
             rationale=self.rationale, pattern=self.pattern,
-            owner_thread=self.owner_thread, owner_agent=self.owner_agent,
+            owner_thread=self.owner_thread,
             owner_depth=self.owner_depth, owner_span_id=self.owner_span_id,
             call_id=self.call_id, state=self.state,
             started_wall=self.started_wall, timeout_s=self.timeout_s,
             match_count=self.match_count, output_chars=self.output.total,
             ran_on=self.ran_on, tier=self.tier, return_code=self.return_code,
             finished_mono=self.finished_mono, agent=self.agent,
-            child_thread=self.child_thread)
+            child_thread=self.child_thread,
+            stopped_early=self.stopped_early)
 
 
 @dataclass
@@ -797,6 +817,11 @@ class SessionManager:
 
     # -- starting --------------------------------------------------------------
 
+    @staticmethod
+    def _pattern_refusal(reason: str) -> str:
+        return (f"Invalid pattern: {reason}. Patterns use RE2 syntax: "
+                f"no backreferences or lookaround.")
+
     def start_refusal(self, kind: str, pattern: Optional[str] = None,
                       owner_thread=None) -> Optional[str]:
         """Why a start would be refused, or None. Asked BEFORE approval by
@@ -808,8 +833,7 @@ class SessionManager:
         if kind == KIND_MONITOR:
             reason = validate(pattern)
             if reason is not None:
-                return (f"Invalid pattern: {reason}. Patterns use RE2 syntax: "
-                        f"no backreferences or lookaround.")
+                return self._pattern_refusal(reason)
         with self._lock:
             return self._capacity_refusal_locked(owner_thread)
 
@@ -846,15 +870,22 @@ class SessionManager:
               call_id: str = "", rationale: str = "",
               pattern: Optional[str] = None,
               open_wait_s: float = 10.0,
-              backend: str = "container",
+              backend: str | None = None,
               needs_root: bool = False) -> dict:
         """Start a session and return what the agent is told. Raises
         SessionRefused with the reason, or the backend's SandboxUnavailable."""
-        refusal = self.start_refusal(kind, pattern, owner_thread)
-        if refusal:
-            raise SessionRefused(refusal)
+        if not has_consumer():
+            raise SessionRefused(
+                "Background sessions can only be started from a chat "
+                "turn or a subagent -- something that is woken when they "
+                "finish. This run cannot be.")
+        matcher = None
+        if kind == KIND_MONITOR:
+            try:
+                matcher = compile_pattern(pattern)
+            except PatternError as e:
+                raise SessionRefused(self._pattern_refusal(str(e))) from None
         timeout_s, capped = self.effective_timeout(requested_timeout_s)
-        matcher = compile_pattern(pattern) if kind == KIND_MONITOR else None
         interactive = kind == KIND_INTERACTIVE
         token = _new_prompt_token() if interactive else ""
         span = agent_activity.current()
@@ -866,7 +897,6 @@ class SessionManager:
                 id=f"s{next(self._ids)}", kind=kind, command=command,
                 rationale=rationale or "", pattern=pattern,
                 owner_thread=str(owner_thread),
-                owner_agent=span.name if span else None,
                 owner_depth=span.depth if span else 0,
                 owner_span_id=span.id if span else None,
                 call_id=call_id or "",
@@ -876,7 +906,6 @@ class SessionManager:
                                     int(config.SHELL_SESSION_OUTPUT_TAIL_CHARS)),
                 matcher=matcher, started_mono=self._clock(),
                 started_wall=self._wall_clock(),
-                prompt_token=token,
                 pty=PtyStream(token) if interactive else None,
                 last_input_mono=self._clock())
             self._sessions[session.id] = session
@@ -890,10 +919,9 @@ class SessionManager:
         # rule and keeps its property: a starter written against slice 1 --
         # every fake in the suite -- sees the call it has always seen, and
         # one that wants to observe the backend opts in by accepting it.
-        # "container" and "no backend given" are the same request, so there
-        # is nothing a caller can express that this drops.
+        # Preserve explicit container selection. Only omission can fall back.
         extra = {"prompt_token": token} if interactive else {}
-        if not interactive and backend != "container":
+        if not interactive and backend is not None:
             extra["backend"] = backend
         # Slice 5b, on `backend`'s own terms: passed to the backend, not
         # stored on the session, and only when it is true -- so a slice-1
@@ -1033,7 +1061,8 @@ class SessionManager:
         `_dispatch_parallel` submits through `copy_context()`: the child's
         span finds its real parent through a ContextVar, and so does SS17's
         consumer mark. It calls `on_thread(thread_id)` once its thread
-        exists and returns the child's final text.
+        exists and returns a `SubagentAnswer`, or the final text alone from
+        a run that finished.
 
         `cancel` is the CHILD'S OWN CancelToken, set by a kill, its timeout
         and a quit, and by nothing else: the turn's escape leaves it running
@@ -1062,7 +1091,6 @@ class SessionManager:
                 id=f"a{next(self._agent_ids)}", kind=KIND_SUBAGENT,
                 command=task, rationale="", pattern=None,
                 owner_thread=str(owner_thread),
-                owner_agent=span.name if span else None,
                 owner_depth=span.depth if span else 0,
                 owner_span_id=span.id if span else None,
                 call_id=call_id or "",
@@ -1153,9 +1181,12 @@ class SessionManager:
             process.settled.set()
             self._post(rows)
 
-        code, text = 1, ""
+        code, text, stopped_early = 1, "", ""
         try:
-            text = run(on_thread) or ""
+            answer = run(on_thread)
+            if isinstance(answer, SubagentAnswer):
+                answer, stopped_early = answer
+            text = answer or ""
             code = 0
         except Exception as e:                  # noqa: BLE001 -- reported
             logger.exception("background subagent %s raised", session.id)
@@ -1170,6 +1201,7 @@ class SessionManager:
                     session.id, len(text))
             else:
                 session.output.append(text)
+                session.stopped_early = stopped_early
             process.finished(code)
 
     def _supervise_subagent(self, session: _Session) -> None:
@@ -1330,7 +1362,7 @@ class SessionManager:
 
     def _finish(self, session: _Session, code: Optional[int]) -> None:
         # REDACTED BEFORE THE CUT, not after it (A23). This read
-        # `last(int(config.MAX_READ_CHARS))` and every consumer redacted the
+        # `last(int(config.MAX_TOOL_OUTPUT_CHARS))` and every consumer redacted the
         # slice it was handed -- so a credential straddling character 50,000
         # of a session's output lost the half its pattern anchors on, and the
         # value inside the kept half survived whole. Measured through the
@@ -1346,7 +1378,7 @@ class SessionManager:
         # command, the matched lines, its own narrower budget.
         whole, truncated = session.output.last()
         clean = redact_output_text(whole)
-        tail = clean[-int(config.MAX_READ_CHARS):]
+        tail = clean[-int(config.MAX_TOOL_OUTPUT_CHARS):]
         truncated = truncated or len(tail) < len(clean)
         with self._lock:
             if session.kill_reason:
@@ -1409,7 +1441,8 @@ class SessionManager:
             kill_reason=session.kill_reason,
             kill_detail=session.kill_detail, pattern=session.pattern,
             timeout_s=session.timeout_s, agent=session.agent,
-            child_thread=session.child_thread)
+            child_thread=session.child_thread,
+            stopped_early=session.stopped_early)
 
     def _prune_locked(self) -> None:
         finished = sorted((s for s in self._sessions.values()
@@ -1420,23 +1453,12 @@ class SessionManager:
 
     # -- what the consumers ask --------------------------------------------------
 
-    def _live_locked(self, owner_thread, kinds=None) -> int:
-        """How many of this thread's sessions are live, of *kinds*.
-
-        The kinds are a parameter because two different questions are
-        asked of this one list and they have different answers (SS25):
-        what is RUNNING, which is every kind, and what the user's prompt
-        is waiting on, which is not. Defaulting to all of them keeps the
-        broad question the cheap one to ask.
-        """
+    def _live_locked(self, owner_thread, kinds) -> int:
+        """How many of this thread's sessions are live, of *kinds*."""
         owner = str(owner_thread)
         return sum(1 for s in self._sessions.values()
                    if s.owner_thread == owner and s.state in LIVE_STATES
-                   and (kinds is None or s.kind in kinds))
-
-    def live_for(self, owner_thread) -> int:
-        with self._lock:
-            return self._live_locked(owner_thread)
+                   and s.kind in kinds)
 
     def waited_on(self, owner_thread) -> int:
         """How many of this thread's sessions a post-turn wait is waiting
@@ -1497,17 +1519,6 @@ class SessionManager:
         batch, inbox.events = inbox.events, []
         inbox.consecutive_wakes += 1
         return batch, False
-
-    def take_wake(self, owner_thread) -> Optional[list[WakeEvent]]:
-        """Everything waiting to wake this thread, taken atomically -- or None
-        when nothing is, or when the consecutive-wake limit just stopped
-        waking (SS2), in which case the results move to `held`."""
-        with self._lock:
-            batch, suspended_now = self._take_locked(owner_thread)
-            rows = self._snapshot_locked() if suspended_now else None
-        if rows is not None:
-            self._post(rows)
-        return batch
 
     def wait_for_wake(self, owner_thread,
                       timeout: Optional[float] = None,
@@ -1646,7 +1657,7 @@ class SessionManager:
 
     def output(self, session_id: str, owner_thread, offset: int = 0,
                limit: Optional[int] = None) -> dict:
-        limit = int(limit or config.MAX_READ_CHARS)
+        limit = int(limit or config.MAX_TOOL_OUTPUT_CHARS)
         with self._lock:
             session = self._owned_locked(session_id, owner_thread)
             if session is None:
@@ -1654,12 +1665,15 @@ class SessionManager:
                                  f"conversation."}
             state = session.state
             buffer = session.output
+            stopped_early = session.stopped_early
         # A23: the redactor sees the buffer before this page is cut out
         # of it. dispatch()'s own check_output_policy still runs after the
         # return -- it covers the other keys and is the backstop -- but it
         # cannot put back a pattern this cut would have split.
         page = buffer.page(offset, limit, clean=redact_output_text)
         page.update(session=str(session_id), status=state)
+        if stopped_early:
+            page["stopped_early"] = stopped_early
         return page
 
     def send(self, session_id: str, owner_thread, *, text: str = "",
@@ -1681,12 +1695,10 @@ class SessionManager:
                              f"{', '.join(sorted(CONTROLS))}."}
         matcher = None
         if wait_for:
-            reason = validate(wait_for)
-            if reason is not None:
-                return {"error": f"Invalid pattern: {reason}. Patterns use "
-                                 f"RE2 syntax: no backreferences or "
-                                 f"lookaround."}
-            matcher = compile_pattern(wait_for)
+            try:
+                matcher = compile_pattern(wait_for)
+            except PatternError as e:
+                return {"error": self._pattern_refusal(str(e))}
         if control:
             payload = CONTROLS[control]
         elif text:
@@ -1817,7 +1829,7 @@ class SessionManager:
         # The MATCH slice a few lines up is deliberately raw -- the monitor
         # matches on raw output by design, and redacting what is searched
         # would stop a credential-shaped line waking the agent at all.
-        page = session.output.page(mark, int(config.MAX_READ_CHARS),
+        page = session.output.page(mark, int(config.MAX_TOOL_OUTPUT_CHARS),
                                    clean=redact_output_text)
         page.update(session=session.id, status=session.state, ended=ended,
                     ended_meaning=_ENDED_MEANING[ended])
@@ -1883,6 +1895,8 @@ class SessionManager:
             # §100. `output_tail` is its answer when one made it in before
             # the stop, and empty otherwise; the agent names which run.
             report["agent"] = event.agent
+            if event.stopped_early:
+                report["stopped_early"] = event.stopped_early
         if event.match_count:
             report["unreported_matches"] = {"count": event.match_count,
                                             "lines": list(event.lines)}
@@ -1961,7 +1975,7 @@ class SessionManager:
             session = self._sessions.get(str(session_id))
             return session.output if session else None
 
-    def close(self, reason: str = KILL_QUIT,
+    def close(self,
               budget_s: Optional[float] = None) -> dict[str, list[SessionRow]]:
         """Kill every live session, within one shared budget, and stop
         accepting new ones. Returns {owner thread: the rows killed}, for the
@@ -1975,7 +1989,7 @@ class SessionManager:
                     if s.state in LIVE_STATES]
             for session in live:
                 if not session.kill_reason:
-                    session.kill_reason = reason
+                    session.kill_reason = KILL_QUIT
             self._changed.notify_all()
         killers = [threading.Thread(target=s.process.kill, daemon=True)
                    for s in live if s.process is not None]
@@ -2000,7 +2014,7 @@ class SessionManager:
     def closing(self) -> bool:
         return self._closing
 
-    def _post(self, rows: Optional[SessionRows],
+    def _post(self, rows: SessionRows,
               wake_thread: Optional[str] = None) -> None:
         """Hand the sink a snapshot, and say a thread has results.
 
@@ -2012,17 +2026,16 @@ class SessionManager:
         a check made under the lock and a call made after it could still
         reach the sink in the other order.
         """
-        if rows is not None:
-            with self._post_lock:
-                if rows.generation > self._delivered:
-                    self._delivered = rows.generation
-                    # Handed over as it is: `_snapshot_locked` built it for
-                    # this one post and nothing else holds it, so a copy
-                    # would protect nothing.
-                    try:
-                        self._sink.changed(rows)
-                    except Exception:           # noqa: BLE001 -- contained
-                        logger.exception("session sink raised on changed")
+        with self._post_lock:
+            if rows.generation > self._delivered:
+                self._delivered = rows.generation
+                # Handed over as it is: `_snapshot_locked` built it for
+                # this one post and nothing else holds it, so a copy
+                # would protect nothing.
+                try:
+                    self._sink.changed(rows)
+                except Exception:           # noqa: BLE001 -- contained
+                    logger.exception("session sink raised on changed")
         sink = self._sink
         if wake_thread is not None:
             try:

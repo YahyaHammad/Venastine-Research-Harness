@@ -82,7 +82,7 @@ SINGLE_USER_DESCRIPTION = ("Set to 1 in a PRIVATE duplicate for single-user "
 # until someone triages it. One entry per triage, so each reason says what
 # was read and when.
 #
-# EMPTY since batch 262 (2026-11-15). Four entries had accepted 39 pillow
+# Batch 262 (2026-11-15) emptied it. Four entries had accepted 39 pillow
 # 12.3.0 advisories in the bridge (batches 169, 175, 192 and 210), each read
 # against what the bridge reaches, because Gradio up to 6.31.0 required
 # pillow<13 and 13.0.0 was the first fixed release. Three more refused every
@@ -90,7 +90,22 @@ SINGLE_USER_DESCRIPTION = ("Set to 1 in a PRIVATE duplicate for single-user "
 # Gradio 6.32.0 allows pillow<14, so GRADIO_VERSION moved to it, the bridge
 # resolves pillow 13.0.0, and the entries were removed rather than left to be
 # reported stale on every run.
-ACCEPTED: tuple = ()
+ACCEPTED: tuple = (
+    {"package": "pillow", "version": "13.0.0",
+     # The deploy's audit has refused it since 2026-12-22; accepted on
+     # 2026-12-25, the owner's call. The bridge's set is resolved at each
+     # deploy, so pillow 13.1.0 will leave this entry stale: remove it then.
+     "reason": (
+         "13.0.0 is the latest release, and none has the fix yet. Read on "
+         "2026-12-24 in all 72 wheels bridge.lock pins by hash with Gradio "
+         "6.33.1: the finding is in PIL.ImageMath alone, no wheel calls "
+         "that module, and pillow imports it from nowhere else. The "
+         "bridge's own code imports no pillow, and registers no image "
+         "component. A running bridge was sent a crafted image by Gradio's "
+         "upload, run and queue routes: it opened none and never loaded "
+         "ImageMath. session.lock, which runs the harness, has no pillow."),
+     "ids": ("CVE-2026-137940",)},
+)
 
 
 class DeployError(Exception):
@@ -335,12 +350,49 @@ class HfSpace:
             return resp.read().decode("utf-8", "replace")
 
 
+def only_plugins_since(live, commit: str, compare) -> bool:
+    """Whether every file changed from the live build `live` to `commit` is
+    under plugins/, which the bundle never ships (ROADMAP_v4 §166, PN38), so
+    a plugin-only merge does not rebuild the demo. Against the LIVE build,
+    not the commit's parent, so a core merge that was superseded before it
+    deployed is still deployed by the plugin-only merge after it.
+    `compare(base, head)` is GitHub's compare answer. Anything it cannot
+    show for certain -- no live build, a live build that is not an ancestor,
+    a list GitHub cut at 300 files -- is a deploy."""
+    if not live or live == commit:
+        return False
+    try:
+        answer = compare(live, commit)
+    except Exception as exc:  # noqa: BLE001 -- not knowing is a deploy
+        say(f"could not compare {live[:12]} with {commit[:12]} "
+            f"({type(exc).__name__}); deploying")
+        return False
+    files = answer.get("files") or []
+    if answer.get("status") != "ahead" or not files or len(files) >= 300:
+        return False
+    return all(str(f.get("filename", "")).startswith("plugins/")
+               and str(f.get("previous_filename") or "plugins/").startswith(
+                   "plugins/") for f in files)
+
+
+def github_compare(repo: str, token: str):
+    def compare(base: str, head: str) -> dict:
+        return gate._get(f"{gate.API}/repos/{repo}/compare/{base}...{head}",
+                         token)
+    return compare
+
+
 def deploy_hf(space, bundle_dir: Path, info: dict, *, sleep=time.sleep,
-              clock=time.monotonic) -> str:
+              clock=time.monotonic, compare=None) -> str:
     commit, sha12 = info["commit"], info["commit"][:12]
-    if retry("read the live build", space.live_commit, sleep=sleep) == commit:
+    live = retry("read the live build", space.live_commit, sleep=sleep)
+    if live == commit:
         say(f"{space.repo} already runs {sha12}; nothing sent")
         return "already live"
+    if compare is not None and only_plugins_since(live, commit, compare):
+        say(f"{space.repo} runs {live[:12]}, and every file changed since is "
+            f"under plugins/, which the demo does not ship; nothing sent")
+        return "unchanged (plugins only)"
     variables = retry("read the variables", space.variables, sleep=sleep)
     if variables.get("GRADIO_SSR_MODE") != "false":
         retry("set GRADIO_SSR_MODE",
@@ -591,7 +643,10 @@ def main(argv=None) -> int:
             else:
                 check_ci(github_repo(), commit, github_token())
             if args.platform == "hf":
-                outcome = deploy_hf(HfSpace(target, token), out, info)
+                outcome = deploy_hf(
+                    HfSpace(target, token), out, info,
+                    compare=None if args.unverified else github_compare(
+                        github_repo(), github_token()))
             else:
                 outcome = deploy_ms(ModelScopeStudio(target, token), out,
                                     info, scratch)

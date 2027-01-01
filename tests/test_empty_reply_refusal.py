@@ -620,7 +620,7 @@ def chatgpt_real(monkeypatch):
 
     monkeypatch.setattr("core.client.load_provider_data", lambda: {})
     monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-        signed_in=True, plan_usage=True, registered=True, expires_at=None))
+        signed_in=True, plan_usage=True, registered=True))
     with real_package("openai", "httpx"):
         import openai
 

@@ -55,6 +55,7 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from contextlib import closing
+from pathlib import Path
 from typing import Optional
 
 from cryptography.exceptions import InvalidTag
@@ -388,6 +389,25 @@ def _row_aad(store_id: str, name: str,
 #: The data key of each store this process has opened, by path.
 _open_keys: dict = {}
 _lock = threading.Lock()
+
+
+def store_metadata(path: Optional[str] = None) -> dict:
+    """Read-only view of the store's `meta` table (ROADMAP_v3 §109, LC1/LC5).
+
+    Returns `{}` when the store does not exist or cannot be read. Opens
+    SQLite in `mode=ro` URI mode so even a race where the file vanishes
+    after `exists(path)` never creates a file; never opens keys and never
+    touches the OS keystore.
+    """
+    path = path or store_path()
+    if not exists(path):
+        return {}
+    try:
+        uri = f"{Path(os.path.abspath(path)).as_uri()}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=5.0)) as conn:
+            return _meta(conn)
+    except (sqlite3.Error, OSError, ValueError):
+        return {}
 
 
 def unlock_method(path: Optional[str] = None) -> Optional[str]:

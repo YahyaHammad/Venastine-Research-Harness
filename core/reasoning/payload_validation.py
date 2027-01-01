@@ -158,6 +158,8 @@ class Spec:
     key_types         top-level key -> permitted Python type(s)
     entry_required    keys every entry must carry (top="array")
     entry_types       entry key -> permitted Python type(s)
+    entry_ranges      entry key -> (lowest, highest) for a number, both
+                      included; checked after its type
     key_member_types  top-level key -> permitted type for every MEMBER of
                       the container under it (a dict's values, a list's
                       elements)
@@ -176,6 +178,7 @@ class Spec:
     key_types: dict = field(default_factory=dict)
     entry_required: frozenset = frozenset()
     entry_types: dict = field(default_factory=dict)
+    entry_ranges: dict = field(default_factory=dict)
     key_member_types: dict = field(default_factory=dict)
     entry_member_types: dict = field(default_factory=dict)
     enums: dict = field(default_factory=dict)
@@ -225,7 +228,11 @@ _CRITIC_ENTRY = Spec(
     # `severity` is the arithmetic one: Pass 5 computes `1.0 - severity`,
     # so a string here raises a TypeError two passes downstream, in the
     # one stage that makes no model call and has nothing to retry.
+    #
+    # And it is a share: outside 0 to 1 the same subtraction pays a claim
+    # for being criticised, or costs it more than the whole component.
     entry_types={"claim_id": str, "severity": NUMBER},
+    entry_ranges={"severity": (0.0, 1.0)},
     ids="claim_id",
 )
 
@@ -514,6 +521,12 @@ def _validate_entries(pass_id, entries, spec, claim_ids, ensemble, at) -> None:
                     f"{pass_id}: entry {index}{at} has {key}="
                     f"{entry[key]!r}, which is {_type_name(entry[key])}; "
                     f"expected {_permitted(types)}."
+                )
+        for key, (low, high) in spec.entry_ranges.items():
+            if key in entry and not low <= entry[key] <= high:
+                raise PayloadShapeError(
+                    f"{pass_id}: entry {index}{at} has {key}="
+                    f"{entry[key]!r}; expected a number from {low} to {high}."
                 )
         _check_members(pass_id, entry, spec.entry_member_types, at,
                        prefix=f"entry {index} ")

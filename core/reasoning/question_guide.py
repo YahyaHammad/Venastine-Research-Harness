@@ -37,14 +37,15 @@ def short_lines() -> list[str]:
     return [
         "A research question that works well names three things:",
         *(f"  - {point}" for point in POINTS),
-        "The draft tends to follow the question's own structure, so ask its "
-        "parts in the order you want to read them.",
-        "The harness is strongest where the facts exist but are scattered "
-        "across fields, and weakest where the answer is a new idea: that "
-        "judgement stays yours.",
-        "--scout runs the plan and the draft only, and lists the sources the "
-        "run could not read, so you can supply them before the full run.",
-        "/research --models (or --model-table outside the TUI) shows how each "
-        "setup has done in the runs on this machine.",
+        ("The draft tends to follow the question's own structure, so ask "
+         "its parts in the order you want to read them."),
+        ("The harness is strongest where the facts exist but are scattered "
+         "across fields, and weakest where the answer is a new idea: that "
+         "judgement stays yours."),
+        ("--scout runs the plan and the draft only, and lists the sources "
+         "the run could not read, so you can supply them before the full "
+         "run."),
+        ("/research --models (or --model-table outside the TUI) shows how "
+         "each setup has done in the runs on this machine."),
         f"The whole guide: {GUIDE}",
     ]

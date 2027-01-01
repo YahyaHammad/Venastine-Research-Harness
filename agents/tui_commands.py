@@ -163,18 +163,9 @@ def _note_skills_under_new_context(app) -> None:
     happens per call via is_tool_allowed."""
     from skills.manager import manager as skill_manager
 
-    context = (manager.active_context(app.active_agent)
-               if app.active_agent is not None else None)
-    label = app.active_agent.name if app.active_agent is not None else "default"
-    for name in app.active_skills:
-        skill = skill_manager.get(name)
-        if skill is None:
-            continue
-        missing = skill_manager.missing_tools(skill, context)
-        if missing:
-            app._transcript.write_system(
-                f"Note: {name} expects {', '.join(missing)}, which are "
-                f"not available under agent {label}.")
+    for line in skill_manager.incompatible_skill_notes(
+            app.active_skills, app.active_agent):
+        app._transcript.write_system(line)
 
 
 def _cmd_goal(app, args: str) -> None:

@@ -47,6 +47,7 @@ from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header
 from textual.worker import Worker, WorkerState
 
@@ -78,7 +79,7 @@ from core.client import (
     effort_choice,
     effort_levels_for_model,
 )
-from core.commands import TUI, absent_reason
+from core.commands import TUI, absent_reason, parse_slash_command
 from core.file_mentions import FileIndex, active_mention
 from core.loop import (
     DEFAULT_PROVIDER,
@@ -144,6 +145,13 @@ from tui.screens import (
     SubagentSignoffScreen,
     ThreadPickerScreen,
     UsageRunPickerScreen,
+)
+from tui.settings_screens import (
+    Marks,
+    SettingEditor,
+    SettingsScreen,
+    SettingsSource,
+    settings_screen,
 )
 from tui.widgets import (
     ANIMATION_INTERVAL,
@@ -335,14 +343,18 @@ class PipelineEventMessage(Message):
 
 
 class StudyFinished(Message):
-    """`/research --study run` ended (ROADMAP_v3 §115, ME3): every cell
-    ran, or one failed (`error`), or the user quit (`abandoned`). No run
+    """`/research --study run` or `judge` ended (ROADMAP_v3 §115, ME3,
+    ME18): every cell ran or was graded, or one failed (`error`), or the
+    user quit (`abandoned`). `command` is what goes on from there. No run
     rides on it: a study's cells are many runs, each stored, and their
     reports are graded from a packet rather than read here."""
 
     def __init__(self, case_file: str, error: BaseException | None = None,
-                 abandoned: bool = False) -> None:
+                 abandoned: bool = False, action: str = "run",
+                 held_out: bool = False) -> None:
         self.case_file = case_file
+        self.action = action
+        self.command = _study_command(action, case_file, held_out)
         self.error = error
         self.abandoned = abandoned
         super().__init__()
@@ -783,9 +795,11 @@ def _panel_outcome(row) -> tuple[str, str]:
             and row.kind == shell_sessions.KIND_SUBAGENT:
         # ROADMAP_v3 §100. A background subagent that returned answered;
         # one whose run raised failed, and `1` is not a code anyone looks
-        # up -- it is `_run_subagent`'s word for "raised".
-        return (("done", "") if row.return_code == 0
-                else ("failed", "error"))
+        # up -- it is `_run_subagent`'s word for "raised". One that ran out
+        # of steps returned too, and is not done.
+        if row.return_code != 0:
+            return "failed", "error"
+        return ("failed", "unfinished") if row.stopped_early else ("done", "")
     if row.state == shell_sessions.EXITED:
         if row.return_code is None:
             return "failed", "exited"
@@ -1038,6 +1052,13 @@ class VenastineApp(App):
     # reachable precisely so the user can stop what is running there --
     # a second key meaning something adjacent would make neither clear.
     _cancel = None
+    # ROADMAP_v3 §109 (LC1). Launch and in-session provenance for provider,
+    # model and effort, updated on restore, /model, /effort and effort
+    # validation fallback so `/doctor` stays truthful without guessing from
+    # combined launch flags.
+    _provider_origin: str | None = None
+    _model_origin: str | None = None
+    _effort_origin: str | None = None
 
     def __init__(self, provider_name: str = DEFAULT_PROVIDER,
                  model: str = None, settings: dict | None = None,
@@ -1045,7 +1066,11 @@ class VenastineApp(App):
                  startup_notices: "list[str] | None" = None,
                  effort: str | None = None, effort_pinned: bool = False,
                  launch_thread: UUID | None = None,
-                 launch_refs: "list[str] | None" = None):
+                 launch_refs: "list[str] | None" = None,
+                 provider_origin: str | None = None,
+                 model_origin: str | None = None,
+                 effort_origin: str | None = None,
+                 launch_setup: str | None = None):
         super().__init__()
         # ROADMAP_v3 §101. What this launch's command line asked for beyond
         # the pair: the conversation to open (LF2) and the threads to
@@ -1064,6 +1089,10 @@ class VenastineApp(App):
         # exit stop it, because the wait runs on a non-daemon worker thread
         # that would otherwise hold the process open until the code expired.
         self._connect_wait = None
+        # ROADMAP_v4 §178. What the guided installer opens on at mount --
+        # "first", "update", "asked" or None -- and the one that is open.
+        self._launch_setup = launch_setup
+        self.setup = None
         self.provider_name = provider_name
         self.model = model or config.MODEL_NAME
         self._settings = settings or {}
@@ -1079,8 +1108,13 @@ class VenastineApp(App):
         # about which pair the session is on. Sets _model_restored, which
         # the banner reads so a restored pair is stated rather than
         # guessed at (#138's rule).
+        self._provider_origin = provider_origin
+        self._model_origin = model_origin
         self._model_restored = False
         self.provider_name, self.model = self._startup_model()
+        if self._model_restored:
+            self._provider_origin = "remembered /model"
+            self._model_origin = "remembered /model"
         # #138, corrected in batch 44. Launch-time provider findings for
         # the pair this session will ACTUALLY use.
         #
@@ -1099,9 +1133,10 @@ class VenastineApp(App):
         # TranscriptLogHandler attaches only at mount, so on_mount is still
         # the one route that reaches a user. Empty list is the healthy case
         # and stays silent.
-        from credentials import provider_startup_issues
+        import credentials
 
-        self._startup_warnings = provider_startup_issues(self.provider_name)
+        self._startup_warnings = credentials.provider_startup_issues(
+            self.provider_name)
         # §79. A hosted session starts with nothing connected BY DESIGN,
         # and its remedy is a command rather than a file, so the file-shaped
         # warnings give way to the banner `_hosted_banner` writes.
@@ -1114,7 +1149,7 @@ class VenastineApp(App):
         # to stay distinguishable from an explicit "dark-plain", or
         # ADDING tui.theme to a settings file would fail to re-assert
         # itself against an older /theme.
-        self._settings_theme = tui_settings.get("theme")
+        self._settings_theme = tui_settings.get("theme") or config.THEME
         self._theme_name = themes.resolve(self._settings_theme)
         # Armed at the END of on_mount. App.theme is a Reactive with init
         # on, so its watcher fires during mount as well as on a user's
@@ -1124,13 +1159,15 @@ class VenastineApp(App):
         # Whether the last remembered theme reached disk. Read by /theme
         # so its confirmation cannot claim a save that failed.
         self._theme_remembered = False
-        self._animations = tui_settings.get("animations", True)
+        self._animations = tui_settings.get(
+            "animations", config.ANIMATIONS)
         # §38 (O6). Render a turn's reasoning inline, or collapse it to the
         # animated one-line indicator. Defaulted HERE rather than in
         # config.yaml, following `animations` immediately above: config.yaml
         # holds no TUI values and is plain-values-only. /thinking flips it
         # for the session and persists nothing, matching /effort.
-        self._show_thinking = tui_settings.get("show_thinking", True)
+        self._show_thinking = tui_settings.get(
+            "show_thinking", config.SHOW_THINKING)
         # Batch 25 (#139): tui.effort still wins INSIDE the TUI -- it
         # predates the top-level key and changing its meaning would
         # surprise existing configs -- then the universal key, then the
@@ -1142,6 +1179,11 @@ class VenastineApp(App):
         # `effort` is main.resolve_effort's answer, so "auto" has already
         # become None there and means off here exactly as in the CLI.
         self._effort_pinned = effort_pinned
+        self._effort_origin = (
+            effort_origin
+            if effort_origin is not None
+            else ("--effort flag" if effort_pinned else None)
+        )
         if effort_pinned:
             self.effort = effort
         else:
@@ -1164,7 +1206,8 @@ class VenastineApp(App):
                                         or self._settings.get("effort")))
         # §23 slice 2. Validated at load by config_loader against
         # TODO_POSITIONS, so an unknown value never reaches here.
-        self._todo_position = tui_settings.get("todo_position", "side")
+        self._todo_position = tui_settings.get(
+            "todo_position", config.TODO_POSITION)
 
         self._memory: ConversationMemory | None = None
         # ROADMAP_v3 §97 (UF6, UF9). What `/usage` shows: every call this
@@ -1314,7 +1357,6 @@ class VenastineApp(App):
         # text is wanted back.
         self._history = history.PromptHistory()
         self._busy_state = False
-        self._busy = False
         # §18 session-scoped active agent (/agent switch). None = default
         # harness. Applies to subsequent turns until switched or cleared.
         self.active_agent = None
@@ -1622,6 +1664,10 @@ class VenastineApp(App):
             # §101, --ref: the same writer /ref uses, on a worker, because
             # each reference is a summarising model call.
             attach_launch_refs(self, self._launch_refs)
+        if self._launch_setup:
+            # ROADMAP_v4 §178. Over a finished app, so closing it leaves
+            # exactly what a launch without it shows.
+            self.call_after_refresh(_setup_open, self, self._launch_setup)
 
     def _startup_theme(self) -> str:
         """The theme to mount on: the last one selected, unless
@@ -1700,12 +1746,12 @@ class VenastineApp(App):
         if (remembered["settings_provider"] != self._settings.get("default_provider")
                 or remembered["settings_model"] != self._settings.get("default_model")):
             return self.provider_name, self.model
-        from credentials import load_provider_data, location
+        import credentials
 
-        if remembered["provider"] not in load_provider_data():
+        if remembered["provider"] not in credentials.load_provider_data():
             logger.warning(
                 "Remembered provider %r is not in %s; starting on %s | %s "
-                "instead.", remembered["provider"], location(),
+                "instead.", remembered["provider"], credentials.location(),
                 self.provider_name, self.model)
             return self.provider_name, self.model
         self._model_restored = True
@@ -1811,6 +1857,9 @@ class VenastineApp(App):
         if sub:
             self._transcript.write_system(
                 f"Subagents: {sub} (remembered; /submodel off clears it)")
+        second = model_connect.fallback_line()
+        if second:
+            self._transcript.write_system(second)
 
     # -- the turn meter (batch 61) ------------------------------------------
 
@@ -2339,6 +2388,7 @@ class VenastineApp(App):
             f"{origin} {self.effort!r} is not usable: {detail}. "
             "Falling back to auto.")
         self.effort = None
+        self._effort_origin = "auto (previous level unsupported by model)"
         self.query_one("#effort-raven", EffortRaven).effort = None
 
     def _apply_effort_command(self, message: EffortLevelsReady) -> None:
@@ -2354,6 +2404,8 @@ class VenastineApp(App):
             self._transcript.write_error(line)
             return
         self.effort = effort
+        if message.requested:
+            self._effort_origin = "session /effort"
         self.query_one("#effort-raven", EffortRaven).effort = self.effort
         self._transcript.write_system(line)
 
@@ -2416,6 +2468,12 @@ class VenastineApp(App):
                     return inner()
         return super().run_worker(work, *args, **kwargs)
 
+    def _held_widget(self, attr: str, selector: str, kind):
+        """Return the widget held at *attr* from `on_mount`, falling back to
+        `query_one(selector, kind)` for an unmounted app."""
+        widget = getattr(self, attr)
+        return widget if widget is not None else self.query_one(selector, kind)
+
     @property
     def _goal_banner(self) -> GoalBanner:
         """The objective banner, HELD rather than queried per access.
@@ -2425,9 +2483,7 @@ class VenastineApp(App):
         top. Nothing ever remounts it; the query remains as the fallback
         for an app that was constructed but never mounted.
         """
-        if self._goal_widget is not None:
-            return self._goal_widget
-        return self.query_one("#goal-banner", GoalBanner)
+        return self._held_widget("_goal_widget", "#goal-banner", GoalBanner)
 
     @property
     def _todo_panel(self) -> TodoPanel:
@@ -2439,9 +2495,7 @@ class VenastineApp(App):
         chosen once at mount); the query remains as the fallback for
         an app that was constructed but never mounted.
         """
-        if self._todo_widget is not None:
-            return self._todo_widget
-        return self.query_one("#todo-panel", TodoPanel)
+        return self._held_widget("_todo_widget", "#todo-panel", TodoPanel)
 
     def refresh_goal_banner(self) -> None:
         # self._memory, NOT self.memory: reading the banner must not be
@@ -2495,9 +2549,8 @@ class VenastineApp(App):
         this dropped it instead -- and for a routed warning, dropping it
         defeats the handler that exists because the TUI detached stderr.
         """
-        if self._transcript_widget is not None:
-            return self._transcript_widget
-        return self.query_one("#transcript", Transcript)
+        return self._held_widget(
+            "_transcript_widget", "#transcript", Transcript)
 
     @property
     def _usage_line(self) -> UsageLine:
@@ -2511,9 +2564,7 @@ class VenastineApp(App):
         widget, so the reference cannot go stale; the query remains as
         the fallback for an app that was constructed but never mounted.
         """
-        if self._usage_widget is not None:
-            return self._usage_widget
-        return self.query_one("#usage-line", UsageLine)
+        return self._held_widget("_usage_widget", "#usage-line", UsageLine)
 
     # -- §47, the read-only thread view ----------------------------------
 
@@ -2777,9 +2828,14 @@ class VenastineApp(App):
         # §108: the thread named, because `_viewing` is set only after
         # the paint and the live step is read by it.
         self._paint_thread_view(entries, thread=resolved)
-        self._viewing = resolved
-        self._crumb.show(self._thread_chain(resolved))
-        self._pane.current = "thread-view"
+        self._activate_view(
+            resolved, self._thread_chain(resolved), "thread-view")
+
+    def _activate_view(self, viewing, crumb, pane_id: str) -> None:
+        """Switch the main switcher onto a read-only viewer pane."""
+        self._viewing = viewing
+        self._crumb.show(crumb)
+        self._pane.current = pane_id
         self._set_prompt_enabled(False)
         self._sync_view_poll()
         self.refresh_bindings()
@@ -2845,12 +2901,10 @@ class VenastineApp(App):
             self.open_agent_thread(row.child_thread)
             return
         self._paint_session_view(row)
-        self._viewing = (_VIEW_LIVE, str(session_id))
-        self._crumb.show(self._session_chain(f"session {session_id}"))
-        self._pane.current = "session-view"
-        self._set_prompt_enabled(False)
-        self._sync_view_poll()
-        self.refresh_bindings()
+        self._activate_view(
+            (_VIEW_LIVE, str(session_id)),
+            self._session_chain(f"session {session_id}"),
+            "session-view")
 
     def open_session_call(self, call_id: str) -> None:
         """Show the session a tool-call line started (SS14, SS18).
@@ -2899,12 +2953,10 @@ class VenastineApp(App):
             self.open_tool_call(str(call_id))
             return
         self._paint_session_entries(entries)
-        self._viewing = (_VIEW_STORED, str(call_id))
-        self._crumb.show(self._session_chain("session"))
-        self._pane.current = "session-view"
-        self._set_prompt_enabled(False)
-        self._sync_view_poll()
-        self.refresh_bindings()
+        self._activate_view(
+            (_VIEW_STORED, str(call_id)),
+            self._session_chain("session"),
+            "session-view")
 
     # -- one tool call (§55, TR6-TR15) ---------------------------------------
 
@@ -2944,12 +2996,10 @@ class VenastineApp(App):
                 "nothing stored to show.")
             return
         self._paint_call_entries(entries)
-        self._viewing = (_VIEW_CALL, str(call_id))
-        self._crumb.show(self._session_chain("call"))
-        self._pane.current = "call-view"
-        self._set_prompt_enabled(False)
-        self._sync_view_poll()
-        self.refresh_bindings()
+        self._activate_view(
+            (_VIEW_CALL, str(call_id)),
+            self._session_chain("call"),
+            "call-view")
 
     def _paint_call_entries(self, entries) -> None:
         """Draw `(role, text)` entries into the call pane.
@@ -3113,7 +3163,7 @@ class VenastineApp(App):
             # that close can be up to a second earlier, so the view used to
             # stop one step short -- and, with the step in progress drawn
             # live, on an unfinished copy of the step the archive now has.
-            if viewing is not None and session_id is None:
+            if viewing is not None:
                 self._poll_thread_view()
 
     def _paint_thread_view(self, entries, keep_place: bool = False,
@@ -3295,9 +3345,8 @@ class VenastineApp(App):
     @property
     def _thread_view(self) -> Transcript:
         """The read-only pane. HELD, for `_transcript`'s reason."""
-        if self._thread_view_widget is not None:
-            return self._thread_view_widget
-        return self.query_one("#thread-view", Transcript)
+        return self._held_widget(
+            "_thread_view_widget", "#thread-view", Transcript)
 
     @property
     def _session_view(self) -> Transcript:
@@ -3309,9 +3358,8 @@ class VenastineApp(App):
         for something else -- and both panes being reset on close is
         then a statement rather than a hope.
         """
-        if self._session_view_widget is not None:
-            return self._session_view_widget
-        return self.query_one("#session-view", Transcript)
+        return self._held_widget(
+            "_session_view_widget", "#session-view", Transcript)
 
     @property
     def _call_view(self) -> Transcript:
@@ -3324,9 +3372,7 @@ class VenastineApp(App):
         holding a `fetch_url` call is a name that lies, and the drift
         this record keeps closing starts exactly there.
         """
-        if self._call_view_widget is not None:
-            return self._call_view_widget
-        return self.query_one("#call-view", Transcript)
+        return self._held_widget("_call_view_widget", "#call-view", Transcript)
 
     @property
     def _visible_transcript(self) -> Transcript:
@@ -3393,15 +3439,11 @@ class VenastineApp(App):
 
     @property
     def _crumb(self) -> ThreadCrumb:
-        if self._crumb_widget is not None:
-            return self._crumb_widget
-        return self.query_one("#thread-crumb", ThreadCrumb)
+        return self._held_widget("_crumb_widget", "#thread-crumb", ThreadCrumb)
 
     @property
     def _pane(self) -> ContentSwitcher:
-        if self._pane_widget is not None:
-            return self._pane_widget
-        return self.query_one("#pane", ContentSwitcher)
+        return self._held_widget("_pane_widget", "#pane", ContentSwitcher)
 
     @property
     def _raven(self) -> RavenPanel:
@@ -3413,9 +3455,7 @@ class VenastineApp(App):
         line died. Nothing ever remounts it; the query remains as the
         fallback for an app that was constructed but never mounted.
         """
-        if self._raven_widget is not None:
-            return self._raven_widget
-        return self.query_one("#raven", RavenPanel)
+        return self._held_widget("_raven_widget", "#raven", RavenPanel)
 
     @property
     def _research_progress(self) -> ResearchProgress:
@@ -3428,9 +3468,8 @@ class VenastineApp(App):
         ever remounts it; the query remains as the fallback for an app
         that was constructed but never mounted.
         """
-        if self._progress_widget is not None:
-            return self._progress_widget
-        return self.query_one("#research-progress", ResearchProgress)
+        return self._held_widget(
+            "_progress_widget", "#research-progress", ResearchProgress)
 
     @property
     def _thinking_indicator(self) -> ThinkingIndicator:
@@ -3557,7 +3596,7 @@ class VenastineApp(App):
             # own, written when the turn starts and not before.
             return
         if text.startswith("/"):
-            name = text[1:].split(" ")[0]
+            name, _ = parse_slash_command(text)
             # CONTAINED HERE, not inside CommandRegistry.dispatch, and the
             # split is the same one that keeps policy out of
             # tools/registry.py: the registry is MECHANISM, and what a
@@ -3825,8 +3864,6 @@ class VenastineApp(App):
 
     def _wait_until_done(self, thread_id, wake) -> None:
         """`_wait_for_sessions`'s loop, with its phase already set."""
-        from core.session_wake import build_wake
-
         sessions = shell_sessions.sessions
         # ROADMAP_v3 §97 (UF1). Whether the meter has been told this stretch
         # is a wait, so it is told once per stretch rather than per second.
@@ -3928,7 +3965,7 @@ class VenastineApp(App):
                     sessions.put_back(thread_id, batch)
                     return
                 self._wait_phase = _WAIT_WAKE
-            text, record = build_wake(batch)
+            text, record = session_wake.build_wake(batch)
             # §97 (UF1). The wake turn is the model writing again.
             self.post_message(SessionWait(False))
             waiting = False
@@ -3972,12 +4009,10 @@ class VenastineApp(App):
         this is a database write, and a failure has to fail the turn
         rather than reach the message pump.
         """
-        from core.session_wake import build_held
-
         held = shell_sessions.sessions.take_held(thread_id)
         if not held:
             return
-        text, record = build_held(held)
+        text, record = session_wake.build_held(held)
         self.memory.add_harness_message(text, record)
         self._transcript.write_role("wake", text.split("\n", 1)[0].strip())
 
@@ -4146,7 +4181,7 @@ class VenastineApp(App):
         # construction: this line renders the CHAT thread the user is
         # looking at, and a chat thread is never in backstop mode.
         # Contained -- a usage line must not be the reason a turn dies.
-        from core import compaction, session
+        from core import session
 
         try:
             _, ceiling = compaction.thresholds(
@@ -4341,9 +4376,8 @@ class VenastineApp(App):
     @property
     def _session_panel(self) -> SessionPanel:
         """The sidebar's session panel. HELD, for `_transcript`'s reason."""
-        if self._session_panel_widget is not None:
-            return self._session_panel_widget
-        return self.query_one("#session-panel", SessionPanel)
+        return self._held_widget(
+            "_session_panel_widget", "#session-panel", SessionPanel)
 
     def can_cycle_agent(self) -> bool:
         """Whether shift+tab in the prompt means "next agent" (§59 UI2).
@@ -4682,7 +4716,7 @@ class VenastineApp(App):
                 # ROADMAP_v3 §104 (OC7), the CLI's wording.
                 transcript.write_system(
                     f"[stopped early: {event.stop_reason}"
-                    f"{stop_note(event.stop_reason, getattr(event.final_response, 'ceiling', None))}]")
+                    f"{stop_note(event.stop_reason, getattr(event.final_response, 'ceiling', None), getattr(event.final_response, 'refusal', None))}]")
 
     def _snapshot(self, params) -> "str | None":
         """What the file holds right now, or None when there is nothing
@@ -5195,9 +5229,46 @@ class VenastineApp(App):
         redacting formatter like every other record, then delegates: the
         pilot re-raise, the return code and the exit screen are all
         super()'s to keep.
+
+        A failure in the setup gives the app back instead (ROADMAP_v4 §178,
+        GI5).
         """
+        if self._setup_failed(error):
+            return
         logger.critical("Unrecoverable UI error: %s", error, exc_info=error)
         super()._handle_exception(error)
+
+    def _setup_failed(self, error: Exception) -> bool:
+        """Close a setup that raised, and say so. False when the error is
+        somebody else's.
+
+        A screen that failed while it was built raises again as it mounts,
+        and by then the setup is closed: that one is only logged.
+        """
+        from textual._context import active_message_pump
+
+        from tui.setup_screens import GroupScreen, StepScreen
+
+        at = active_message_pump.get(None)
+        late = any(isinstance(node, (StepScreen, GroupScreen))
+                   for node in getattr(at, "ancestors_with_self", ()))
+        if self.setup is None:
+            if late:
+                logger.error("The closed setup failed again", exc_info=error)
+            return late
+        logger.error("The setup failed", exc_info=error)
+        try:
+            # Or it would open, and fail, at every launch.
+            self.setup.finished()
+        except Exception:               # noqa: BLE001 -- the log has both
+            logger.exception("The failed setup could not be closed")
+        self.setup = None
+        while isinstance(self.screen, ModalScreen):
+            self.pop_screen()
+        self._transcript.write_error(
+            f"The setup stopped ({type(error).__name__}), and no setting was "
+            f"changed. /setup opens it again.")
+        return True
 
     def response_channel(self, honour_run_scope: bool = True):
         """This app's one way of being asked anything (§23 AC1).
@@ -5273,6 +5344,25 @@ class VenastineApp(App):
         # happen rather than answering a question this app cannot render.
         return None
 
+    def _ask_modal(self, screen, *, on_timeout_line: str, after_line: str,
+                   dismiss_with=False, shutdown_default=None,
+                   timeout=None, wait_forever: bool = False):
+        """Push *screen* from a worker thread via `_blocking_modal`, returning
+        *shutdown_default* immediately during teardown and narrating timeouts
+        through `_timed_out_ask`."""
+        if self._shutting_down:
+            return shutdown_default
+        extra = ({"timeout": timeout, "wait_forever": wait_forever}
+                 if timeout is not None or wait_forever else {})
+        return self._blocking_modal(
+            screen,
+            on_timeout=lambda modal: self._timed_out_ask(
+                modal,
+                dismiss_with=dismiss_with,
+                on_timeout_line=on_timeout_line,
+                after_line=after_line),
+            **extra)
+
     def ask_permission_blocking(self, tool_name: str, params: dict,
                                 notice, rationale=None,
                                 headline=None, asked_by=None,
@@ -5289,10 +5379,6 @@ class VenastineApp(App):
         open must not leave a non-daemon worker parked on a Queue.get()
         nothing will ever answer (review f10).
         """
-        if self._shutting_down:
-            # The one-shot release already fired; parking here would hang
-            # the worker (and the interpreter) forever (review r1-1).
-            return False
         # THE TEXT GOES TO THE SCREEN AS IT CAME (ROADMAP_v3 §145, TM4).
         # `PermissionScreen` removes the control sequences and reveals the
         # bidi, zero-width and tag characters (TECHNICAL_DEBT 104, batch
@@ -5303,17 +5389,15 @@ class VenastineApp(App):
         # Deny and keep going on a timeout (R9). Leaving the modal on
         # screen would also leave the user answering a question whose
         # answer no longer goes anywhere.
-        return self._blocking_modal(
+        return self._ask_modal(
             PermissionScreen(tool_name, params, notice, rationale, headline,
                              asked_by, depth, warning=warning),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                on_timeout_line=(
-                    f"[no answer for {tool_name} — denied; "
-                    f"the run continues]"),
-                after_line=("[answer arrived after the timeout — that call "
-                            "was denied; the run continues]")))
+            shutdown_default=False,
+            on_timeout_line=(
+                f"[no answer for {tool_name} — denied; "
+                f"the run continues]"),
+            after_line=("[answer arrived after the timeout — that call "
+                        "was denied; the run continues]"))
 
     def ask_confirm_blocking(self, title: str, body: str,
                              confirm_label: str = "Yes") -> bool:
@@ -5331,16 +5415,12 @@ class VenastineApp(App):
         decodes here as "no", which is the safe direction: nothing is
         written.
         """
-        if self._shutting_down:
-            return False
-        return self._blocking_modal(
+        return self._ask_modal(
             ConfirmScreen(title, body, confirm_label),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                on_timeout_line="[no answer — nothing was written]",
-                after_line=("[answer arrived after the timeout — "
-                            "nothing was written]")))
+            shutdown_default=False,
+            on_timeout_line="[no answer — nothing was written]",
+            after_line=("[answer arrived after the timeout — "
+                        "nothing was written]"))
 
     def _blocking_modal(self, screen, *, on_timeout, timeout=None,
                         wait_forever: bool = False):
@@ -5475,21 +5555,16 @@ class VenastineApp(App):
         interaction.decode reading them off the request. This method's job
         is to render and to block.
         """
-        if self._shutting_down:
-            return None
         screen = ProjectKindScreen(payload.get("proposal"),
                                    payload.get("reason", ""),
                                    payload.get("blank", False))
-        return self._blocking_modal(
+        # CHOICE's only caller is /init's project-kind picker, so
+        # the sentence confirm uses is true here too (#107).
+        return self._ask_modal(
             screen,
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                # CHOICE's only caller is /init's project-kind picker, so
-                # the sentence confirm uses is true here too (#107).
-                on_timeout_line="[no answer — nothing was written]",
-                after_line=("[answer arrived after the timeout — "
-                            "nothing was written]")))
+            on_timeout_line="[no answer — nothing was written]",
+            after_line=("[answer arrived after the timeout — "
+                        "nothing was written]"))
 
     def ask_question_blocking(self, payload: dict):
         """Put the model's question to the user (§23 slice 2). Blocks;
@@ -5499,8 +5574,6 @@ class VenastineApp(App):
         declining default for a timeout and intersects the chosen options
         with the ones that were offered. This method renders and blocks.
         """
-        if self._shutting_down:
-            return None
         screen = QuestionScreen(
             payload.get("question", ""),
             payload.get("options") or (),
@@ -5511,37 +5584,30 @@ class VenastineApp(App):
             # span, the same source `_obtain_approval` reads.
             payload.get("asking_agent"),
             payload.get("asking_depth") or 0)
-        return self._blocking_modal(
+        return self._ask_modal(
             screen,
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                on_timeout_line=(
-                    "[no answer — the model was told nobody answered]"),
-                after_line=("[answer arrived after the timeout — the model "
-                            "was told nobody answered]")))
+            on_timeout_line=(
+                "[no answer — the model was told nobody answered]"),
+            after_line=("[answer arrived after the timeout — the model "
+                        "was told nobody answered]"))
 
     def ask_sources_blocking(self, payload: dict):
         """A research run's question about the sources it could not
         read (ROADMAP_v3 §113, WT5). Blocks for `wait_s` seconds, or
         until answered at 0; returns the dismissal RAW."""
-        if self._shutting_down:
-            return None
         screen = SourcesScreen(
             payload.get("title", "Sources the run could not read"),
             payload.get("body", ""),
             payload.get("choices") or (),
             payload.get("options") or ())
         wait = payload.get("wait_s") or 0
-        return self._blocking_modal(
+        return self._ask_modal(
             screen, timeout=wait or None, wait_forever=not wait,
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=None,
-                on_timeout_line=(
-                    "[no answer -- the run went on without those sources]"),
-                after_line=("[answer arrived after the wait ran out -- the "
-                            "run had gone on without those sources]")))
+            dismiss_with=None,
+            on_timeout_line=(
+                "[no answer -- the run went on without those sources]"),
+            after_line=("[answer arrived after the wait ran out -- the "
+                        "run had gone on without those sources]"))
 
     def ask_signoff_blocking(self, agent: str, candidates: list,
                              asked_by: str = None, depth: int = 0):
@@ -5552,18 +5618,13 @@ class VenastineApp(App):
         interaction.decode both supplies the declining default and
         intersects the answer with the candidates that were offered.
         """
-        if self._shutting_down:
-            return None
-        return self._blocking_modal(
+        return self._ask_modal(
             SubagentSignoffScreen(agent, candidates, asked_by, depth),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=False,
-                on_timeout_line=(
-                    f"[no answer for {agent} (subagent sign-off) — "
-                    f"denied; the spawn was refused]"),
-                after_line=("[answer arrived after the timeout — the spawn "
-                            "was refused]")))
+            on_timeout_line=(
+                f"[no answer for {agent} (subagent sign-off) — "
+                f"denied; the spawn was refused]"),
+            after_line=("[answer arrived after the timeout — the spawn "
+                        "was refused]"))
 
     def ask_secret_blocking(self, title: str, body: str = "",
                             confirm_label: str = "Unlock"):
@@ -5580,16 +5641,12 @@ class VenastineApp(App):
         saying what was decided; this one says only that nothing was
         entered, because the decision here IS the value.
         """
-        if self._shutting_down:
-            return None
-        return self._blocking_modal(
+        return self._ask_modal(
             SecretScreen(title, body, confirm_label),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=None,
-                on_timeout_line="[no answer — nothing was entered]",
-                after_line=("[answer arrived after the timeout — nothing "
-                            "was entered]")))
+            dismiss_with=None,
+            on_timeout_line="[no answer — nothing was entered]",
+            after_line=("[answer arrived after the timeout — nothing "
+                        "was entered]"))
 
     def ask_review_blocking(self, finding: dict, round_index: int):
         """Show the review modal and BLOCK until answered. §20 V4.
@@ -5612,27 +5669,19 @@ class VenastineApp(App):
         AND a second normaliser in review.py, and they disagreed about
         whether a bare "accept" string counted.
         """
-        if self._shutting_down:
-            # Same hang as ask_permission_blocking: exit()'s release is
-            # one-shot, and this ask would re-arm a queue nobody answers
-            # (review r1-1). None rather than a hand-built rejection, so
-            # this path uses the same decoder as every other.
-            return None
         # The timeout returns None rather than a hand-built rejection:
         # interaction.decode turns it into one, the same way it does for
         # the modal and the shutdown-release paths. §23 removed the local
         # decoder this used to call, so there is now genuinely one rule
         # rather than a promise that three paths share one (review f25).
-        return self._blocking_modal(
+        return self._ask_modal(
             ReviewScreen(finding, round_index, config.MAX_REVIEW_REFINEMENTS),
-            on_timeout=lambda screen: self._timed_out_ask(
-                screen,
-                dismiss_with=("reject", ""),
-                on_timeout_line=(
-                    "[no answer — correction rejected; the review continues]"),
-                after_line=("[answer arrived after the timeout — that "
-                            "correction was already rejected; the review "
-                            "continues]")))
+            dismiss_with=("reject", ""),
+            on_timeout_line=(
+                "[no answer — correction rejected; the review continues]"),
+            after_line=("[answer arrived after the timeout — that "
+                        "correction was already rejected; the review "
+                        "continues]"))
 
     def _timed_out_ask(self, screen, *, on_timeout_line: str,
                        after_line: str, dismiss_with) -> None:
@@ -5877,18 +5926,27 @@ class VenastineApp(App):
         self._raven.state = ravens.IDLE
         self._research_progress.run_ended()
         self._sync_sidebar_timer()
-        again = f"/research --study run {_quoted(message.case_file)}"
+        again = message.command
+        judged = message.action == "judge"
         if message.abandoned:
+            kept = "Answers graded" if judged else "Finished cells"
             self._transcript.write_system(
-                f"[study stopped -- quit requested. Finished cells are kept; "
+                f"[study stopped -- quit requested. {kept} are kept; "
                 f"{again} goes on.]")
         elif isinstance(message.error, study.StudyError):
             self._transcript.write_error(f"[study: {message.error}]")
         elif message.error is not None:
             self._write_failure(message.error, "study stopped")
             self._transcript.write_system(
+                f"Answers graded are kept, and the rest go on with: {again}"
+                if judged else
                 "Finished cells are kept, and a stopped pipeline cell resumes "
                 f"where it stopped: {again}")
+        elif judged:
+            self._transcript.write_system(
+                "[study: the judge has graded what it could -- /research "
+                f"--study results {_quoted(message.case_file)} shows its "
+                "grades beside a person's.]")
         else:
             self._transcript.write_system(
                 "[study: its cells have run as far as they can -- /research "
@@ -6027,6 +6085,23 @@ class VenastineApp(App):
 
         self.push_screen(ThreadPickerScreen(threads, note), chosen)
 
+    def _reset_thread_state(self) -> None:
+        """Clear every per-thread field and refresh per-thread panels.
+
+        Shared by `switch_to_thread` and `/new` so neither can leave stale
+        state (banner, todos, last research run/claims/panel, per-turn maps,
+        spawn/session click tables) pointing at the conversation being left.
+        """
+        self.refresh_goal_banner()
+        self.refresh_todo_panel()
+        self._last_run = None
+        self._live_claims = {}
+        self._research_progress.clear_for_thread()
+        self._tool_names.clear()
+        self._file_calls.clear()
+        self._spawn_threads.clear()
+        self._session_calls.clear()
+
     def switch_to_thread(self, thread_id: UUID) -> None:
         """Open `thread_id` in this session: load, reset per-thread state,
         replay. ONE site for the whole move (the picker's chosen() and
@@ -6049,42 +6124,11 @@ class VenastineApp(App):
                 f"Could not open thread {resolved}: {e}")
             return
         self.memory = memory
-        # The banner is per-thread state; without this it kept showing
-        # the PREVIOUS thread's objective, misrepresenting what
-        # governs the session. /goal was the only path that refreshed.
-        self.refresh_goal_banner()
-        # §23 slice 2, the same reasoning one tier along: a checklist is
-        # per-thread state too, and without this a resume showed the
-        # previous thread's list.
-        self.refresh_todo_panel()
-        # §27 AC4, and the same class of bug the banner above already
-        # fixed in this same callback: `_last_run` and `_live_claims`
-        # survived a thread switch, so /claims or ctrl+l after a resume
-        # showed the PREVIOUS thread's research run under the new
-        # thread's id. Cleared before the replay, so a failure below
-        # cannot leave stale state pointing at the wrong thread. The last
-        # ANSWER is on this list by a different route now: it lives in the
-        # transcript's entry log, which `reset()` below drops.
-        self._last_run = None
-        self._live_claims = {}
-        # Batch 96, and it belongs to the two lines above rather than
-        # beside them: the panel IS the visible half of `_last_run`, and
-        # clearing the fact while leaving the drawing of it on screen is
-        # the stale-panel bug this comment block already argues against.
-        self._research_progress.clear_for_thread()
-        self._tool_names.clear()
-        self._file_calls.clear()
-        # §47. Keyed by the call ids of the thread being left, so a map
-        # that survived would answer the next conversation's clicks
-        # with the previous one's runs.
-        self._spawn_threads.clear()
-        # §49 (SS14), on that same list: a start call belongs to the
-        # conversation that made it.
-        self._session_calls.clear()
+        self._reset_thread_state()
         # §47. A trail pointing into the thread the session just left is
         # worse than no trail, and the pane underneath it would be
         # showing a run belonging to a conversation that is no longer
-        # open. Same list, same reason, as the four lines above.
+        # open.
         self.close_thread_view()
         # CLEAR, then replay. Swapping memory without clearing left the
         # previous conversation on screen beneath the new thread's id --
@@ -6327,14 +6371,14 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     running worker would leave the transcript claiming one model and the
     thread recording another.
     """
-    from credentials import load_provider_data
+    import credentials
 
     if not args:
         app._transcript.write_system(
             f"Provider: {app.provider_name} | model: {app.model}")
         app._transcript.write_system(
             "Providers with a key: "
-            f"{model_connect.configured_providers(load_provider_data())}")
+            f"{model_connect.configured_providers(credentials.load_provider_data())}")
         app._transcript.write_system(model_connect.MODEL_USAGE)
         return
 
@@ -6352,6 +6396,8 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
 
     app.provider_name = provider
     app.model = model
+    app._provider_origin = "session /model"
+    app._model_origin = "session /model"
     # §43 (RM3). The banner's marker describes the LAUNCH -- "this pair
     # came back from the store rather than from a config file". A pair
     # chosen a moment ago in this session is not that, whatever the
@@ -6381,9 +6427,10 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     # auth, and finding that out one turn later is the worse trade. The
     # ChatGPT plan has no key at all and is asked about its sign-in
     # instead (§83, batch 189).
-    from credentials import missing_credential_message
+    import credentials
 
-    missing = missing_credential_message(provider, providers[provider])
+    missing = credentials.missing_credential_message(
+        provider, providers[provider])
     if missing:
         app._transcript.write_error(missing)
 
@@ -6408,10 +6455,7 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     # transcript through TranscriptLogHandler, and claiming a save that
     # did not happen is the one thing this must not do. The switch
     # itself applies either way.
-    if preferences.remember_model(
-            provider, model,
-            app._settings.get("default_provider"),
-            app._settings.get("default_model")):
+    if _remember_model(app, provider, model):
         app._transcript.write_system("Remembered for the next launch.")
 
     # Effort is per-model: a level the old model accepted may be rejected
@@ -6419,6 +6463,14 @@ def _cmd_model(app: VenastineApp, args: str) -> None:
     # provider 400. Same check the mount path runs on a persisted level.
     if app.effort:
         app.start_effort_lookup(None, validate_only=True)
+
+
+def _remember_model(app: VenastineApp, provider: str, model: str) -> bool:
+    """Keep the pair just chosen, by `/model` or by the setup, for the next
+    launch, with what settings.json names now: an edit there re-asserts it."""
+    return preferences.remember_model(
+        provider, model, app._settings.get("default_provider"),
+        app._settings.get("default_model"))
 
 
 def _cmd_effort(app: VenastineApp, args: str) -> None:
@@ -6541,7 +6593,7 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
         parse_grant_spec,
     )
 
-    unattended_flag, args = _split_unattended(args)
+    unattended_flag, args = _split_flag(args, "--unattended")
     scout, args = _split_flag(args, "--scout")
     attended, review, grant_spec, query = _split_research_flags(args)
     resume = _split_resume(query)
@@ -6562,8 +6614,8 @@ def _cmd_research(app: VenastineApp, args: str) -> None:
     unattended = (not attended) and _research_unattended(
         app, unattended_flag)
     if not attended and not unattended:
-        attended = app._settings.get("research", {}).get(
-            "approval_mode") == "attended"
+        attended = (app._settings.get("research", {}).get("approval_mode")
+                    or config.RESEARCH_APPROVAL_MODE) == "attended"
     app._research_unattended = unattended
     if review is None:
         persisted = app._settings.get("research", {}).get("subagent_review")
@@ -6680,7 +6732,7 @@ def _pick_run_to_resume(app: VenastineApp, authorization) -> None:
 def _authorization_for(app: VenastineApp, granted: set):
     """A RunAuthorization for this run, or None when there is no
     authorization of any kind (the pre-§25 status quo)."""
-    from core.approval import GrantBudget, RunAuthorization
+    from core.approval import GrantBudget
 
     provider = None
     if getattr(app, "_research_attended", False):
@@ -6778,10 +6830,6 @@ def _split_flag(args: str, flag: str):
         index += 1
     return present, " ".join(kept + tokens[index:]).strip()
 
-
-def _split_unattended(args: str):
-    """(unattended, args with it removed) -- ROADMAP_v3 §113 (WT6)."""
-    return _split_flag(args, "--unattended")
 
 
 def _research_unattended(app, flag: bool) -> bool:
@@ -6890,14 +6938,25 @@ def _forwarding(app: "VenastineApp", events, outcome: dict):
 
 
 def _study_arguments(text: str) -> tuple:
-    """([action, case-file, ...], held_out) from what follows `/research
-    --study` (ROADMAP_v3 §115, ME3). A path in double quotes is one
-    argument, so a folder with a space in its name can be named; no
-    backslash is special, so a Windows path is typed as it is."""
-    words = [quoted or bare for quoted, bare in
-             re.findall(r'"([^"]*)"|(\S+)', text)]
-    held_out = "--held-out" in words
-    return [word for word in words if word != "--held-out"], held_out
+    """([action, case-file, ...], held_out, sample) from what follows
+    `/research --study` (ROADMAP_v3 §115, ME3). A path in double quotes is
+    one argument, so a folder with a space in its name can be named; no
+    backslash is special, so a Windows path is typed as it is. `sample` is
+    None without `--sample`, and 0, which is refused, when what follows it
+    is not a whole number."""
+    words, held_out, sample = [], False, None
+    given = iter([quoted or bare for quoted, bare in
+                  re.findall(r'"([^"]*)"|(\S+)', text)])
+    for word in given:
+        name, _equals, value = word.partition("=")
+        if word == "--held-out":
+            held_out = True
+        elif name == "--sample":
+            value = value or next(given, "")
+            sample = int(value) if value.isdecimal() else 0
+        else:
+            words.append(word)
+    return words, held_out, sample
 
 
 def _quoted(path) -> str:
@@ -6906,44 +6965,54 @@ def _quoted(path) -> str:
     return f'"{text}"' if any(c.isspace() for c in text) else text
 
 
+def _study_command(action: str, case_file, held_out: bool = False) -> str:
+    """The command that runs a study's `action`, as it is typed."""
+    return (f"/research --study {action} {_quoted(case_file)}"
+            + (" --held-out" if held_out else ""))
+
+
 def _research_study(app: VenastineApp, text: str) -> None:
     """`/research --study <action> <case-file> ...` (ROADMAP_v3 §115, ME3).
-    `run` runs the study's cells as research runs; the other four read and
-    write its record off the UI thread and send nothing."""
+    `run` runs the study's cells as research runs and `judge` has a model
+    grade their answers; the other four read and write its record off the UI
+    thread and send nothing."""
     from core.reasoning import study
 
     usage = ("Usage: /research --study "
              + " | ".join(f"{name} {' '.join(args)}"
                           for name, args in study.ACTIONS.items())
-             + " [--held-out with packet or results]")
+             + " [--held-out with judge, packet or results]"
+               " [--sample N with packet]")
     if hosted.is_shared():
         app._transcript.write_error(
             "Studies are off in this shared demo: a study reads a case file "
             "and writes its record on this machine. They work in a local "
             "install and in a private single-user deployment.")
         return
-    words, held_out = _study_arguments(text)
+    words, held_out, sample = _study_arguments(text)
     if not words or words[0] not in study.ACTIONS \
             or len(words) - 1 != len(study.ACTIONS[words[0]]):
         app._transcript.write_error(usage)
         return
-    if held_out and words[0] not in ("packet", "results"):
-        app._transcript.write_error("--held-out goes with packet or results.")
+    problem = study.wrong_options(words[0], held_out, sample)
+    if problem:
+        app._transcript.write_error(problem)
         return
-    if words[0] == "run":
-        if app.refuse_if_occupied("run a study"):
+    if words[0] in study.SENDS:
+        if app.refuse_if_occupied("run a study" if words[0] == "run"
+                                  else "grade a study"):
             return
         try:
             st = study.load(words[1])
         except study.StudyError as e:
             app._transcript.write_error(f"[study: {e}]")
             return
-        _start_study(app, st, words[1])
+        _start_study(app, st, words[1], words[0], held_out)
         return
 
     def work() -> None:
         try:
-            report = study.act(words, held_out=held_out)
+            report = study.act(words, held_out=held_out, sample=sample)
         except study.StudyError as e:
             app.call_from_thread(app._transcript.write_error, f"[study: {e}]")
         else:
@@ -6952,46 +7021,53 @@ def _research_study(app: VenastineApp, text: str) -> None:
     app.run_worker(work, thread=True, exit_on_error=False, name="study-record")
 
 
-def _start_study(app: VenastineApp, st, case_file: str) -> None:
-    """Run every cell of `st` not yet complete, drawn as research runs are:
-    each cell's events reach the panel and the transcript through
-    `_forwarding`, and quitting stops at the next event, leaving a pipeline
-    cell's run resumable as §22 leaves any run."""
+def _start_study(app: VenastineApp, st, case_file: str, action: str = "run",
+                 held_out: bool = False) -> None:
+    """Run every cell of `st` not yet complete, or have its judge grade the
+    answers (ROADMAP_v3 §115, ME18), drawn as research runs are: each cell's
+    events reach the panel and the transcript through `_forwarding`, and
+    quitting stops at the next event, leaving a pipeline cell's run resumable
+    as §22 leaves any run."""
     app._busy = True
     app._research_run_id = None
-    app._transcript.write_user(f"/research --study run {_quoted(case_file)}")
+    app._transcript.write_user(_study_command(action, case_file, held_out))
     app._transcript.write_system(
         f"Running study {st.name}: every cell not yet complete, each case's "
-        "pipeline first. This takes a long while.")
+        "pipeline first. This takes a long while." if action == "run" else
+        f"Grading study {st.name}: every answer its judge has not graded, one "
+        "call each.")
     app._raven.state = ravens.THINKING
     app._research_progress.start_run()
 
     def work() -> None:
-        from core.reasoning import study, study_run
-        error = None
+        from core.reasoning import study, study_judge, study_run
+
+        def finished(**how) -> StudyFinished:
+            return StudyFinished(case_file, action=action, held_out=held_out, **how)
+
+        activity = getattr(app, "_activity", None)
         try:
-            events = study_run.run(
-                st, provider_name=app.provider_name, model=app.model,
-                effort=app.effort,
-                ensemble_mode=app._settings.get("ensemble_mode"),
-                ensemble_n=app._settings.get("ensemble_n"),
-                activity=getattr(app, "_activity", None))
+            events = (
+                study_judge.run(st, held_out=held_out, activity=activity)
+                if action == "judge" else study_run.run(
+                    st, provider_name=app.provider_name, model=app.model,
+                    effort=app.effort,
+                    ensemble_mode=app._settings.get("ensemble_mode"),
+                    ensemble_n=app._settings.get("ensemble_n"),
+                    activity=activity))
             outcome = {}
             for _event in _forwarding(app, events, outcome):
                 pass
-            app.post_message(StudyFinished(
-                case_file, abandoned=bool(outcome.get("abandoned"))))
+            app.post_message(finished(abandoned=bool(outcome.get("abandoned"))))
         except study.StudyError as refused:
             # An answer about the study's record (a question changed since
             # its cells ran), not a worker failure: reported once, as
             # §98's refused resume is, and not re-raised to be logged and
             # toasted again.
-            app.post_message(StudyFinished(case_file, error=refused))
+            app.post_message(finished(error=refused))
         except BaseException as e:  # noqa: BLE001 -- reported, then re-raised
-            error = e
-            app.post_message(StudyFinished(case_file, error=e))
-        if error is not None:
-            raise error
+            app.post_message(finished(error=e))
+            raise
 
     app.run_worker(work, thread=True, exit_on_error=False, name="study")
 
@@ -7195,28 +7271,7 @@ def _cmd_new(app: VenastineApp, args: str) -> None:
     # None, not a fresh ConversationMemory: /new followed by /new should
     # not leave two empty threads behind. The next turn creates it.
     app.memory = None
-    app.refresh_goal_banner()
-    app.refresh_todo_panel()
-    # switch_to_thread's list, for switch_to_thread's reasons: `/claims`
-    # reads these, and a stale panel pointing at the wrong thread is
-    # wrong where a blank one is merely unhelpful. `/copy last` is on the
-    # same list through `_transcript.reset()` below, which drops the entry
-    # log it reads.
-    app._last_run = None
-    app._live_claims = {}
-    # switch_to_thread's list gains the research panel for switch_to_thread's
-    # reason (batch 96): /new left the previous thread's run drawn in the
-    # sidebar, failed or finished alike, under a thread that never ran it.
-    app._research_progress.clear_for_thread()
-    app._tool_names.clear()
-    app._file_calls.clear()
-    # §47, on that list for that reason: these keys belong to the
-    # conversation being left.
-    app._spawn_threads.clear()
-    app._session_calls.clear()
-    # State first, then the screen, then anything written -- so a
-    # failure cannot leave the transcript cleared while the panels still
-    # describe the previous thread.
+    app._reset_thread_state()
     app._transcript.reset()
     app._write_session_banner()
     app._transcript.write_system("Started a new thread.")
@@ -7373,6 +7428,149 @@ def _cmd_classifier(app: VenastineApp, args: str) -> None:
 
     app.run_worker(work, thread=True, exit_on_error=False,
                    name="classifier-test")
+
+
+def _plugin_confirm_on_the_ui_thread(title: str, body: str) -> bool:
+    """A `/plugin` command run on the UI thread has no modal to ask with:
+    `ask_confirm_blocking` there would wait on the thread that draws it.
+    Only `install` and `key` ask today, and both are in
+    `plugin_commands._WORKER`, so they run in a worker. A command that starts asking without joining it
+    fails here by name, where `lambda: False` refused it silently (batch
+    273, from the outside review of the plugin pull request)."""
+    raise RuntimeError(
+        f"/plugin asked {title!r} on the UI thread, where no modal can "
+        f"answer; a /plugin command that asks belongs in "
+        f"plugin_commands._WORKER, which runs in a worker")
+
+
+def _cmd_plugin(app: VenastineApp, args: str) -> None:
+    """ROADMAP_v4 §166: install and manage plugins. `core.plugin_commands`
+    owns the logic and every word, which the CLI prints too; this lends it
+    the transcript, ConfirmScreen and SecretScreen. `list`, `info` and
+    `install` can reach GitHub and `key` waits for one to be typed, so they
+    run in a worker, and the trust modal is asked from there with
+    `ask_confirm_blocking` -- whose timeout and shutdown release both answer
+    no, so nothing is written without a yes."""
+    from core import plugin_commands
+
+    if not plugin_commands.needs_worker(args):
+        plugin_commands.run(args, plugin_commands.Shell(
+            out=app._transcript.write_system,
+            error=app._transcript.write_error,
+            confirm=_plugin_confirm_on_the_ui_thread,
+            ask_secret=_plugin_confirm_on_the_ui_thread))
+        return
+
+    def confirm(title: str, body: str) -> bool:
+        label = "Replace" if title.startswith("Replace") else "Install"
+        return app.ask_confirm_blocking(title, body, label)
+
+    def work() -> None:
+        shell = plugin_commands.Shell(
+            out=lambda line: app.call_from_thread(
+                app._transcript.write_system, line),
+            error=lambda line: app.call_from_thread(
+                app._transcript.write_error, line),
+            confirm=confirm,
+            ask_secret=lambda title, body: app.ask_secret_blocking(
+                title, body, "Continue"))
+        try:
+            plugin_commands.run(args, shell)
+        except Exception:  # noqa: BLE001 - reported, the session survives
+            logger.exception("/plugin failed")
+            app.call_from_thread(
+                app._transcript.write_error,
+                "/plugin failed. The error is in logs/app.log; the session "
+                "is intact, and nothing half-installed was kept.")
+
+    app.run_worker(work, thread=True, exit_on_error=False, name="plugin")
+
+
+def _plugin_rows(argument: str) -> list:
+    """The panel's offers after `/plugin ` (ROADMAP_v4 §166, PN19): the
+    subcommands, then installed plugins, then a plugin's own settings and
+    their values -- `/config`'s picker over what a plugin declares."""
+    from core import plugin_commands
+
+    return [SlashCommand(line, note, _cmd_plugin)
+            for line, note in plugin_commands.completions(argument)]
+
+
+def _cmd_doctor(app: VenastineApp, args: str) -> None:
+    """ROADMAP_v3 §109 (LC1, LC3, LC5, LC7): read-only launch, posture,
+    provider flags, tool permissions and sandbox report.
+
+    Runs in a background worker thread so local Docker/Podman or WSL probes
+    never freeze the UI thread, and writes directly into the transcript so
+    the output stays selectable and copyable with `/copy`.
+    """
+    if args.strip():
+        app._transcript.write_error("Usage: /doctor (takes no arguments).")
+        return
+    from core import doctor, workspace_trust
+
+    settings = app._settings or config_loader.get_settings()
+    tui_effort = (settings.get("tui") or {}).get("effort")
+    project_path = config_loader.get_project_path()
+    has_content = (
+        bool(workspace_trust.content_files(project_path))
+        if project_path else False
+    )
+    trusted = workspace_trust.is_trusted(project_path) if project_path else None
+    provider_origin = (
+        app._provider_origin
+        or doctor.describe_provider_origin(
+            None,
+            settings,
+            remembered=bool(app._model_restored),
+        )
+    )
+    model_origin = (
+        app._model_origin
+        or doctor.describe_model_origin(
+            None,
+            settings,
+            remembered=bool(app._model_restored),
+        )
+    )
+    effort_origin = (
+        app._effort_origin
+        or doctor.describe_effort_origin(
+            "--effort" if app._effort_pinned else None,
+            settings,
+            tui_effort=tui_effort,
+        )
+    )
+    ctx = doctor.DoctorContext(
+        surface="tui",
+        mode="chat",
+        provider=app.provider_name,
+        provider_origin=provider_origin,
+        model=app.model,
+        model_origin=model_origin,
+        effort=app.effort,
+        effort_origin=effort_origin,
+        project_path=project_path,
+        project_trusted=trusted,
+        has_project_content=has_content,
+        active_agent=(app.active_agent.name
+                      if app.active_agent is not None else None),
+        active_skills=tuple(app.active_skills),
+        mcp_connected=True,
+    )
+
+    def show(lines: list) -> None:
+        for line in lines:
+            app._transcript.write_system(line)
+
+    def work() -> None:
+        try:
+            lines = doctor.report_lines(ctx)
+        except Exception as exc:  # noqa: BLE001 -- reported to the user
+            lines = [f"/doctor failed: {exc}"]
+        app.call_from_thread(show, lines)
+
+    app.run_worker(work, thread=True, exit_on_error=False, name="doctor")
 
 
 def _cmd_network(app: VenastineApp, args: str) -> None:
@@ -7549,7 +7747,7 @@ def _report_override(app: VenastineApp, key: str) -> None:
     three for the trigger, and a number with no source attached is what
     makes someone edit the wrong one.
     """
-    from core import compaction, session
+    from core import session
 
     if key == "window":
         from core import model_windows
@@ -7560,7 +7758,8 @@ def _report_override(app: VenastineApp, key: str) -> None:
         elif _reported_window(app) is not None:
             source = f"reported by {app.provider_name}"
         elif compaction._normalized(app.model) in config.MODEL_CONTEXT_WINDOWS:
-            source = "model_context_windows in config.yaml"
+            source = config_schema.fact_origin(
+                compaction._normalized(app.model), "context_window")
         else:
             source = ("default_context_window in config.yaml "
                       "(no entry for this model)")
@@ -7619,7 +7818,6 @@ def _cmd_compact(app: VenastineApp, args: str) -> None:
     app._transcript.write_system("Compacting this conversation…")
 
     def _work() -> None:
-        from core import compaction
         try:
             outcome = compaction.compact(
                 memory, app.model, app.provider_name, overrides=overrides,
@@ -7802,15 +8000,12 @@ def _copy_payload(app: VenastineApp, target: str):
     # when there is nothing in them; with no run at all this is exactly
     # the payload it always produced.
     parts = [app._transcript.as_text() or ""]
-    run = app._last_run
-    if run is not None and run.final_report:
-        from core.reasoning.annotated_draft import shown_report
-        parts.append("\n\n## Report\n\n" + shown_report(run))
-    claims = ([vars(c) for c in run.claims] if run is not None and run.claims
-              else list(app._live_claims.values()))
+    report, _ = _copy_payload(app, "report")
+    if report:
+        parts.append("\n\n## Report\n\n" + report)
+    claims, _ = _copy_payload(app, "claims")
     if claims:
-        parts.append("\n\n## Claims\n\n"
-                     + json.dumps(claims, indent=2, default=str))
+        parts.append("\n\n## Claims\n\n" + claims)
     return ("".join(parts).strip() or None), "this session"
 
 
@@ -7875,7 +8070,7 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
     api_initialization would raise the same ValueError on the next run, a
     long way from the typo that caused it.
     """
-    from credentials import load_provider_data
+    import credentials
 
     parts = args.split()
     if len(parts) == 1:
@@ -7888,7 +8083,7 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
             f"or /{command} off.")
         return None
 
-    providers = load_provider_data()
+    providers = credentials.load_provider_data()
     if provider not in providers:
         app._transcript.write_error(
             f"Unknown provider {provider!r}. Configured: "
@@ -7897,9 +8092,10 @@ def _pipeline_role_args(app: VenastineApp, args: str, command: str):
     # WARN, don't refuse -- _cmd_model's rule, through its one test. An
     # OpenAI-compatible endpoint running locally legitimately takes no key,
     # and the ChatGPT plan has none at all (§83, batch 189).
-    from credentials import missing_credential_message
+    import credentials
 
-    missing = missing_credential_message(provider, providers[provider])
+    missing = credentials.missing_credential_message(
+        provider, providers[provider])
     if missing:
         app._transcript.write_error(missing)
     return provider, model
@@ -8070,6 +8266,21 @@ def _cmd_submodel(app: VenastineApp, args: str) -> None:
     app.refresh_status()
 
 
+def _cmd_fallback(app: VenastineApp, args: str) -> None:
+    """Choose the second model (ROADMAP_v4 §180, FB2): what a turn or a
+    research pass goes on with when its provider stops a reply for its
+    content. `core.connect.fallback_command` decides and says it, for both
+    shells; refused while something runs, for /critic's reason."""
+    if args.strip() and app.refuse_if_occupied("change the second model"):
+        return
+    for kind, text in model_connect.fallback_command(
+            args, app.provider_name, app.model):
+        if kind == "error":
+            app._transcript.write_error(text)
+        else:
+            app._transcript.write_system(text)
+
+
 # ---------------------------------------------------------------------------
 # ---- /config (batch 84) ---------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -8103,6 +8314,13 @@ def _config_value_choices(row, typed: str) -> list:
     if "|" in row.values:
         return [choice.strip() for choice in row.values.split("|")
                 if choice.strip().startswith(typed)]
+    if row.kind in ("words", "ordered"):
+        verb, space, word = typed.partition(" ")
+        if verb == "remove" and space:
+            return [f"remove {item}" for item in row.in_file or ()
+                    if isinstance(item, str) and item.startswith(word)]
+        return [choice for choice in ("add", "remove")
+                if choice.startswith(typed)] if not space else []
     if typed:
         return []
     if row.kind == "pair":
@@ -8206,13 +8424,11 @@ def _config_rows(argument: str) -> list:
 def _cmd_config(app: VenastineApp, args: str) -> None:
     """Browse and set the values in `config.yaml` (debt item 20).
 
-    Every tunable the harness has moved into `config.yaml` in batch 82, and
-    the only way to change one was still to open the file in an editor. This
-    is the other half: every one of those keys, browsable in the panel and
-    settable by name, written back through a round trip that keeps 600 lines
-    of comments, and applied by relaunching -- because `config.py` binds at
-    import and `security/posture.py` depends on that (UN1), so there is no
-    honest way to move a value in a running process.
+    On its own it opens the list of every setting (ROADMAP_v4 §177). With a
+    name it explains one, with a value it writes it: through a round trip
+    that keeps the file's comments, and applied by relaunching -- because
+    `config.py` binds at import and `security/posture.py` depends on that
+    (UN1), so there is no honest way to move a value in a running process.
     """
     # ROADMAP_v3 §79 (HD4). config.yaml is ONE file in the install tree,
     # and in a shared deployment every visitor's session reads it -- a
@@ -8226,7 +8442,7 @@ def _cmd_config(app: VenastineApp, args: str) -> None:
         return
     text = args.strip()
     if not text:
-        _config_orientation(app)
+        _config_open(app)
         return
     if text == "--cancel-restart":
         if app._pending_restart is None:
@@ -8248,9 +8464,9 @@ def _cmd_config(app: VenastineApp, args: str) -> None:
         if near is _UNREADABLE:
             return
         app._transcript.write_error(
-            f"{name} is not a key in config.yaml."
+            config_edit.no_such_key(name)
             + (f" Did you mean {near[0].name}?" if near else
-               " Type /config and a space to browse them."))
+               " Type /config to see them all."))
         return
     if not value_text.strip():
         lines = _config_read(app, lambda: config_edit.explain(
@@ -8265,54 +8481,358 @@ def _cmd_config(app: VenastineApp, args: str) -> None:
     _config_set(app, row, value_text.strip())
 
 
-def _config_orientation(app: VenastineApp) -> None:
-    """Bare `/config`. What is here and how to reach it.
+def _config_say(app: VenastineApp, text: str, error: bool = False) -> None:
+    """To the transcript, and under the open settings list if there is one:
+    the transcript is behind it."""
+    (app._transcript.write_error if error
+     else app._transcript.write_system)(text)
+    listing = settings_screen(app)
+    if listing is not None:
+        listing.notice(text)
 
-    NOT a listing. 166 names would fill the transcript and bury the
-    conversation, and the panel is the browser -- so this says how to open
-    it, which is the one thing someone typing a bare `/config` does not yet
-    know.
 
-    THE CATALOGUE READ IS GUARDED and the pending read is not, which is
-    not an oversight: the first one is what fails over a file edited
-    under the session, and it returns. Nothing reaches the second read
-    with a document the first could not build from.
-    """
-    rows = _config_read(app, config_edit.catalogue)
-    if rows is _UNREADABLE:
+def _config_err(app: VenastineApp, text: str) -> None:
+    _config_say(app, text, error=True)
+
+
+def _config_overrides(row) -> str:
+    """What outranks *row* right now, or ""."""
+    if (row.environment_variable
+            and os.environ.get(row.environment_variable) is not None):
+        return f"${row.environment_variable}"
+    tier = config_loader.settings_sources().get(row.settings_key or "")
+    return f"the {tier} settings.json" if tier else ""
+
+
+def _config_open(app: VenastineApp) -> None:
+    """Bare `/config`: the list of every setting (ROADMAP_v4 §177, CV16)."""
+    shipped = config_edit.shipped_values()
+
+    def marks(row) -> Marks:
+        key = config_edit.authority_key(row.name)
+        return Marks(
+            changed=config_edit.differs_from(shipped, row),
+            confirms=key is not None and key not in config_edit.WARNED_KEYS,
+            pending=row.pending, overridden=_config_overrides(row))
+
+    def edit(name: str, add: str = "") -> None:
+        _config_edit_row(app, name, add)
+
+    def closed(written) -> None:
+        for row in _config_pending_lines():
+            app._transcript.write_system(row)
+        if written:
+            _config_offer_restart(app, ", ".join(dict.fromkeys(written)))
+
+    # Read once before the screen opens, so a file that cannot be read is an
+    # error line and not an empty list.
+    remembered = _remembered_for_panel()
+    if _config_read(app, config_edit.catalogue) is _UNREADABLE:
         return
-    settable = sum(1 for row in rows if row.settable)
-    app._transcript.write_system(
-        f"config.yaml holds {len(rows)} settings, {settable} of them "
-        f"settable from here.")
-    app._transcript.write_system(
-        "Type /config and a space to browse them; the panel completes a "
-        "name, then offers that name's values.")
-    app._transcript.write_system(
-        "/config <key> explains one. /config <key> <value> writes it and "
-        "offers to relaunch, because values are read once at startup.")
-    app._transcript.write_system(
-        f"The file is {config_schema.CONFIG_PATH}. CONFIG_ARCHITECTURE.md "
-        f"says why each value is what it is.")
+    app.push_screen(SettingsScreen(SettingsSource(
+        rows=lambda: config_edit.catalogue(remembered),
+        search=lambda text: config_edit.search(text, remembered),
+        marks=marks, edit=edit)), closed)
 
-    # WHAT IS PENDING, last and only when there is any. This is the place a
-    # person checks their work before applying it, and after four writes
-    # the alternative is scrolling 166 rows looking for the marker.
-    pending = config_edit.pending_changes()
+
+def _config_pending_lines() -> list:
+    """What is written and waiting for a restart, one line each."""
+    try:
+        pending = config_edit.pending_changes()
+    except (ValueError, OSError):
+        return []                       # the list already said why
     if not pending:
+        return []
+    return [f"{len(pending)} change(s) written and waiting for a restart:",
+            *(f"  {row.name}: {config_edit.shown(row.in_session)} → "
+              f"{config_edit.shown(row.in_file)}" for row in pending)]
+
+
+def _config_edit_row(app: VenastineApp, name: str, add: str = "",
+                     draft=None) -> None:
+    """Open the editor for one setting, and write what comes back: to the
+    file, or onto the setup's *draft* (ROADMAP_v4 §178, GI11)."""
+    if add:
+        # The shape of an entry nobody has written yet.
+        name = (f"{name}.new.{add}" if name == "models"
+                else f"{name}.{add}.new")
+    remembered = None if draft else _remembered_for_panel()
+    try:
+        with draft.reading() if draft else nullcontext():
+            row = config_edit.find(name, remembered)
+            lines = config_edit.explain(
+                name, remembered=remembered,
+                cli_pinned=getattr(app, "_cli_pinned", False),
+                session_pair=(app.provider_name, app.model), typed=False)
+    except (ValueError, OSError) as exc:
+        _config_say(app, str(exc), error=True)
         return
-    app._transcript.write_system(
-        f"{len(pending)} change(s) written and waiting for a restart:")
-    for row in pending:
-        app._transcript.write_system(
-            f"  {row.name}: {config_edit.shown(row.in_session)} → "
-            f"{config_edit.shown(row.in_file)}")
+    if row is None:
+        _config_say(app, config_edit.no_such_key(name), error=True)
+        return
+    if add:
+        lines = [f"Takes {row.values}."]
+
+    def check(name: str, value) -> str:
+        """Why *value* cannot be written, or "". Writes nothing."""
+        try:
+            (draft or config_edit).propose(
+                name, _config_pair(app, row, value))
+        except (ValueError, OSError) as exc:
+            return str(exc)
+        return ""
+
+    def done(answer) -> None:
+        if answer is None:
+            return
+        name, value = answer
+        value = _config_pair(app, row, value)
+        if draft is None:
+            _config_apply(app, name, value)
+        else:
+            _setup_choose(app, draft, name, value)
+
+    app.push_screen(SettingEditor(row, lines, check, add), done)
+
+
+# ---- ROADMAP_v4 §178: the guided installer ------------------------------------
+
+def _setup_choose(app: VenastineApp, draft, name: str, value) -> None:
+    """Take one choice onto the draft, after asking where `/config` asks
+    (GI12). Nothing is written."""
+    listing = settings_screen(app)
+
+    def tell(text: str) -> None:
+        if listing is not None:
+            listing.notice(text)
+
+    def take() -> None:
+        draft.take(proposal)
+        if listing is not None:
+            listing.refresh_rows()
+        tell(f"{proposal.name}: {config_edit.shown(proposal.after)}. Written "
+             f"when you finish.")
+
+    try:
+        proposal = draft.propose(name, value)
+    except (ValueError, OSError) as exc:
+        tell(str(exc))
+        return
+    if not proposal.lines:
+        tell(f"{name} is already {config_edit.shown(value)}.")
+        return
+    key = config_edit.authority_key(name)
+    if key is None:
+        take()
+        return
+    if key in config_edit.WARNED_KEYS:
+        take()
+        if proposal.after is True:
+            tell(f"Warning: {name} decides {config_edit.AUTHORITY_EFFECT[key]}")
+        return
+    app.push_screen(_config_question(proposal, "Choose it"),
+                    lambda confirmed: take() if confirmed
+                    else tell("Nothing changed."))
+
+
+def _setup_offers() -> list:
+    """`[(name, label, how)]` for what `/connect` can connect here."""
+    connected = model_connect.connected_providers()
+    rows = []
+    for preset in model_connect.PRESETS.values():
+        if preset.sign_in == "chatgpt" and not _signs_in_here(preset):
+            continue
+        how = ("Continue with ChatGPT" if preset.sign_in == "chatgpt"
+               else "Sign in" if _signs_in_here(preset) else "Paste a key")
+        if preset.provider in connected:
+            how += ", in place of the one here"
+        rows.append((preset.name, preset.label, how))
+    return rows
+
+
+def _setup_custom(app: VenastineApp) -> None:
+    """An endpoint of the person's own, through `/providers`' form."""
+    def answered(answer) -> None:
+        _provider_answered(app, None, answer)
+        if answer is not None and app.setup is not None:
+            name = model_connect.custom_preset(
+                answer["name"], answer["url"]).provider
+            import credentials
+
+            if name in credentials.load_provider_data():
+                app.setup.connected(name)
+
+    app.push_screen(ProviderFormScreen(validate=_validate_new_provider),
+                    answered)
+
+
+def _setup_work(app: VenastineApp, function, done) -> None:
+    """Run *function* off the UI thread and hand its answer to *done* on it."""
+    def work() -> None:
+        try:
+            answer = function()
+            app.call_from_thread(done, answer)
+        except Exception:               # noqa: BLE001 -- GI5
+            logger.exception("A step of the setup failed")
+
+    app.run_worker(work, thread=True, exit_on_error=False, name="setup")
+
+
+def _setup_confirm(app: VenastineApp, owner, settings: dict, done) -> None:
+    """Ask once about the security settings among *settings*, each with its
+    own sentence (GI12), and hand back the ones that may be taken."""
+    asked = [name for name in settings if config_edit.authority_key(name)]
+    if not asked:
+        done(settings)
+        return
+    body = "\n\n".join(
+        f"{name}: {config_edit.shown(settings[name])}\nThis decides "
+        f"{config_edit.AUTHORITY_EFFECT[config_edit.authority_key(name)]}"
+        for name in asked)
+
+    def decided(confirmed) -> None:
+        done(settings if confirmed else {
+            name: value for name, value in settings.items()
+            if name not in asked})
+
+    app.push_screen(ConfirmScreen(
+        "Bring these security settings too?",
+        f"{body}\n\nWithout them, the rest is still brought over.",
+        "Bring them"), decided)
+
+
+def _setup_reset(app: VenastineApp, owner) -> None:
+    """Start over with the shipped settings, after asking (GI17)."""
+    import config_update
+
+    moved = [row.name for row in config_edit.catalogue()
+             if config_edit.authority_key(row.name) and row.kind != "table"
+             and config_edit.differs_from(config_edit.shipped_values(), row)]
+    body = ("config.yaml goes back to what this version ships with. Your file "
+            "is kept beside it. Keys, chats and settings.json stay as they "
+            "are.\n\n"
+            + (f"These security settings go back too: {', '.join(moved)}."
+               if moved else "None of your security settings changes."))
+
+    def decided(confirmed) -> None:
+        if not confirmed:
+            owner.open()
+            return
+        try:
+            kept = config_update.reset()
+        except (OSError, ValueError, config_edit.ConfigChanged) as exc:
+            app._transcript.write_error(
+                f"config.yaml could not be put back ({exc}). Nothing changed.")
+            owner.open()
+            return
+        owner.finished()
+        app._transcript.write_system(f"Your settings from before are in {kept}.")
+        app.restart_for_config("the shipped settings")
+
+    app.push_screen(ConfirmScreen("Start over with the shipped settings?",
+                                  body, "Start over"), decided)
+
+
+def _setup_finish(app: VenastineApp, owner) -> str:
+    """Write the draft in one go and relaunch into it (GI11), or say why not."""
+    try:
+        wrote = owner.draft.write()
+    except config_edit.KeyMoved as exc:
+        return (f"{exc.name} changed in config.yaml while this was open, so "
+                f"nothing was written. Close this and open /setup again.")
+    except (ValueError, OSError, config_edit.ConfigChanged) as exc:
+        return f"config.yaml could not be written ({exc}). Nothing changed."
+    other = False
+    if owner.model_picked:
+        # The field `/model` writes, so whichever of the two was used last is
+        # what the next launch opens on. config.yaml has the pair as well,
+        # for the line-based CLI, which reads no remembered one.
+        _remember_model(app, owner.provider, owner.model)
+        other = (owner.provider, owner.model) != (app.provider_name, app.model)
+        # And it outranks a flag this launch was given.
+        app._cli_pinned = False
+    owner.finished()
+    if wrote or other:
+        app.restart_for_config("your setup")
+    else:
+        while isinstance(app.screen, ModalScreen):
+            app.pop_screen()
+        app._transcript.write_system("Set up. Nothing had to change.")
+    return ""
+
+
+def _setup_open(app: VenastineApp, why: str = "asked") -> None:
+    """Open the guided installer over the app (ROADMAP_v4 §178)."""
+    from tui.setup_screens import Host, Setup
+
+    try:
+        connected = model_connect.connected_providers()
+        provider = (app.provider_name if app.provider_name in connected
+                    else min(connected, default=""))
+        model = app.model if provider == app.provider_name else ""
+        owner = Setup(app, Host(
+            connect=lambda name: _cmd_connect(app, name),
+            keys_go=_connect_policy()[2],
+            custom=lambda: _setup_custom(app), offers=_setup_offers,
+            connected=lambda: sorted(model_connect.connected_providers()),
+            edit=lambda owner, name, add="": _config_edit_row(
+                app, name, add, owner.draft),
+            work=lambda function, done: _setup_work(app, function, done),
+            finish=lambda owner: _setup_finish(app, owner),
+            confirm=lambda owner, settings, done: _setup_confirm(
+                app, owner, settings, done),
+            reset=lambda owner: _setup_reset(app, owner),
+            say=app._transcript.write_system), why, provider, model)
+        app.setup = owner
+        owner.open()
+    except Exception as exc:            # noqa: BLE001 -- GI5
+        app.setup = None
+        logger.exception("The setup could not open")
+        if why == "asked":
+            app._transcript.write_error(
+                f"The setup could not open ({type(exc).__name__}). /connect, "
+                f"/model and /config do the same.")
+
+
+def _cmd_setup(app: VenastineApp, args: str) -> None:
+    """Open the guided installer: Quick setup, or Full setup."""
+    if hosted.is_shared():
+        app._transcript.write_error(
+            "/setup is off in this shared demo, because config.yaml is one "
+            "file that every visitor's session reads. /connect connects a "
+            "model for this session.")
+        return
+    if args.strip():
+        app._transcript.write_error("Usage: /setup")
+        return
+    if app.refuse_if_occupied("open the setup"):
+        return
+    _setup_open(app)
+
+
+def _config_pair(app: VenastineApp, row, value):
+    """A typed "PROVIDER model" as the pair the file holds."""
+    if row.kind != "pair" or not isinstance(value, str):
+        return value
+    if value.lower() in config_edit.NULL_WORDS:
+        return None
+    import credentials
+
+    parts = value.split()
+    if len(parts) not in (1, 2):
+        raise ValueError(f"{row.name} takes {row.values}.")
+    provider = parts[0].upper() if len(parts) == 2 else app.provider_name
+    known = credentials.load_provider_data()
+    if provider not in known:
+        raise ValueError(f"Unknown provider {provider!r}. Configured: "
+                         f"{', '.join(sorted(known)) or 'none'}.")
+    return {"provider_name": provider, "model": parts[-1]}
 
 
 def _config_set(app: VenastineApp, row, value_text: str) -> None:
     """Parse, validate against the whole document, then gate and write."""
     if row.kind == "pair":
-        role = "critic" if row.name == "critic_model" else "embedder"
+        role = config_edit.PAIR_COMMANDS[row.name]
         if value_text.lower() in config_edit.NULL_WORDS:
             value = None
         else:
@@ -8327,34 +8847,64 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
             app._transcript.write_error(str(exc))
             return
 
+    _config_apply(app, row.name, value)
+
+
+def _config_apply(app: VenastineApp, name: str, value) -> None:
+    """Validate *value* against the whole document, then gate and write. The
+    one route to `config.yaml`: typed, or from the settings list."""
     try:
-        proposal = config_edit.propose(row.name, value)
+        proposal = config_edit.propose(name, value)
     except ValueError as exc:
         # The loader's own message, naming the key and the problem. It
-        # covers the cross-field invariants too -- a strategy that is not
-        # in the roster beside it fails here, before anything is written.
-        app._transcript.write_error(str(exc))
+        # covers the cross-field invariants too: a tier threshold above the
+        # one over it fails here, before anything is written.
+        _config_say(app, str(exc), error=True)
         return
     except OSError as exc:
         # Validating writes a candidate beside config.yaml, and a global npm
         # prefix owned by root is not writable -- an ordinary install, not a
         # broken one. This used to escape into Textual's message handler and
         # take the app down on the first /config write of such a session.
-        app._transcript.write_error(
-            f"{row.name} could not be validated: {exc}. Nothing changed.")
+        _config_say(
+            app, f"{name} could not be validated: {exc}. Nothing changed.",
+            error=True)
         return
 
     if not proposal.lines:
-        app._transcript.write_system(
-            f"{row.name} is already {config_edit.shown(value)}. Nothing "
+        _config_say(
+            app,
+            f"{name} is already {config_edit.shown(value)}. Nothing "
             f"written.")
         return
 
-    key = config_edit.authority_key(row.name)
+    key = config_edit.authority_key(name)
     if key is None:
         _config_write(app, proposal)
         return
+    if key in config_edit.WARNED_KEYS:
+        # The owner's choice for these: said, not asked. Before the write, so
+        # the warning is there whether or not the write succeeds.
+        if proposal.after is True:
+            _config_err(
+                app,
+                f"Warning: {name} decides "
+                f"{config_edit.AUTHORITY_EFFECT[key]}")
+        _config_write(app, proposal)
+        return
 
+    def _decided(confirmed) -> None:
+        if confirmed:
+            _config_write(app, proposal)
+        else:
+            _config_say(app, "Nothing written.")
+
+    app.push_screen(_config_question(proposal, "Write it"), _decided)
+
+
+def _config_question(proposal, yes: str) -> ConfirmScreen:
+    """The confirmation for one setting that decides what the harness may do."""
+    name, key = proposal.name, config_edit.authority_key(proposal.name)
     # AUTHORITY. The gate is the compensating control for letting a slash
     # command reach these at all (batch 84): what makes it defensible is
     # that the person is told what the key permits, so the body is the
@@ -8371,21 +8921,13 @@ def _config_set(app: VenastineApp, row, value_text: str) -> None:
         f"{name}: {config_edit.shown(before)} -> {config_edit.shown(after)}\n"
         for name, before, after in proposal.also)
     body = (f"{effect[:1].upper() + effect[1:]}\n\n"
-            f"{row.name}\n"
+            f"{name}\n"
             f"  now:  {config_edit.shown(proposal.before)}\n"
             f"  after: {config_edit.shown(proposal.after)}\n\n"
             + (f"{also}\n" if also else "")
             + "No settings file, environment variable or tool call can "
               "change this. Writing it needs you.")
-
-    def _decided(confirmed) -> None:
-        if confirmed:
-            _config_write(app, proposal)
-        else:
-            app._transcript.write_system("Nothing written.")
-
-    app.push_screen(
-        ConfirmScreen(f"Change {row.name}?", body, "Write it"), _decided)
+    return ConfirmScreen(f"Change {name}?", body, yes)
 
 
 def _config_write(app: VenastineApp, proposal) -> None:
@@ -8400,41 +8942,53 @@ def _config_write(app: VenastineApp, proposal) -> None:
     try:
         written = config_edit.commit(proposal)
     except config_edit.KeyMoved as exc:
-        app._transcript.write_error(
+        _config_err(
+            app,
             f"{proposal.name} changed in config.yaml while this was waiting: "
             f"it is now {config_edit.shown(exc.now)}, not "
             f"{config_edit.shown(proposal.before)}. Nothing written; run "
             f"/config {proposal.name} again to change it from there.")
         return
     except config_edit.ConfigChanged:
-        app._transcript.write_error(
+        _config_err(
+            app,
             "config.yaml changed as this change was being written. Nothing "
             "written; run the /config command again.")
         return
     except ValueError as exc:
         # Only the rebuilt change raises this here: the first was validated
         # before the confirmation opened.
-        app._transcript.write_error(
+        _config_err(
+            app,
             f"config.yaml changed while this was waiting, and {proposal.name} "
             f"cannot be written onto it as it is now: {exc} Nothing written.")
         return
     except OSError as exc:
-        app._transcript.write_error(
+        _config_err(
+            app,
             f"config.yaml could not be written ({exc}). Nothing changed. "
             f"An installed copy may sit in a directory you cannot write.")
         return
     if written is not proposal:
-        app._transcript.write_system(
+        _config_say(
+            app,
             "config.yaml had changed since this was asked for. The change "
             "was made on top of it, and the other edit is kept.")
-    app._transcript.write_system(
+    _config_say(
+        app,
         f"config.yaml: {written.name} is now "
         f"{config_edit.shown(written.after)} "
         f"(was {config_edit.shown(written.before)})"
         + (f", and {len(written.also)} key"
            f"{'' if len(written.also) == 1 else 's'} it sets with it."
            if written.also else "."))
-    _config_offer_restart(app, written.name)
+    listing = settings_screen(app)
+    if listing is None:
+        _config_offer_restart(app, written.name)
+        return
+    # Asked once, when the list closes (`_config_open`).
+    listing.written.append(written.name)
+    listing.refresh_rows()
 
 
 def _config_offer_restart(app: VenastineApp, key: str) -> None:
@@ -8639,7 +9193,7 @@ def _cmd_secrets(app: "VenastineApp", args: str) -> None:
             # for the ssh login and then for `sudo -S` on the far side, and
             # typing it twice is how the two silently drift apart later.
             # They stay SEPARATE entries so rotating one is a visible edit.
-            twin = _secret_twin(name)
+            twin = secrets.twin_name(name)
             if not twin:
                 return
 
@@ -8691,23 +9245,7 @@ def _cmd_secrets(app: "VenastineApp", args: str) -> None:
     say("Usage: /secrets [status|list|set <name>|delete <name>|lock]")
 
 
-def _secret_twin(name: str):
-    """The entry a value is most often shared with (SS58).
-
-    `ssh.<host>.login` and `ssh.<host>.sudo` are the pair: the account
-    password authenticates the connection and then answers `sudo -S` on the
-    far side. Returned so `/secrets set` can OFFER to write both, which
-    keeps one typing mistake from becoming two different stored values --
-    while leaving them separate entries, so rotating one later is a visible
-    edit rather than a silent break in two places with one diagnosis.
-    """
-    for left, right in (("login", "sudo"), ("sudo", "login")):
-        if name.endswith("." + left):
-            return name[: -len(left)] + right
-    return None
-
-
-def _connect_policy(app: "VenastineApp") -> tuple:
+def _connect_policy() -> tuple:
     """`(persist, paste_allowed, where)` for `/connect` in this session.
 
     `persist` writes the key where provider entries are kept -- the
@@ -8870,7 +9408,7 @@ def _cmd_connect(app: "VenastineApp", args: str) -> None:
     """
     say = app._transcript.write_system
     err = app._transcript.write_error
-    persist, paste_allowed, where = _connect_policy(app)
+    _persist, paste_allowed, where = _connect_policy()
     parts = args.split()
 
     if not parts:
@@ -9106,8 +9644,7 @@ class _ChatgptSignIn:
     -- closes the listener, including one still being opened.
     """
 
-    def __init__(self, app: "VenastineApp", preset) -> None:
-        self.app = app
+    def __init__(self, preset) -> None:
         self.preset = preset
         self.sign_in = None
         self.screen = None
@@ -9205,7 +9742,7 @@ def _sign_in_chatgpt(app: "VenastineApp", preset, *,
     """
     from core import chatgpt_auth
 
-    wait = _ChatgptSignIn(app, preset)
+    wait = _ChatgptSignIn(preset)
     wait.label = label
     app._connect_wait = wait
     app._transcript.write_system("Continue with ChatGPT: asking OpenAI where "
@@ -9361,6 +9898,8 @@ def _finish_chatgpt(app: "VenastineApp", done) -> None:
             "OpenAI signed you in but did not share the ChatGPT plan, so "
             "nothing will use it. /connect chatgpt again and allow the plan, "
             "or /disconnect chatgpt.")
+    if app.setup is not None and done.plan_usage:
+        app.setup.connected("CHATGPT")
     if done.notice_due:
         def acknowledged(_result) -> None:
             try:
@@ -9472,7 +10011,7 @@ def _finish_connect(app: "VenastineApp", preset, key: str) -> None:
     """
     import provider_store
 
-    persist, _paste_allowed, _where = _connect_policy(app)
+    persist, _paste_allowed, _where = _connect_policy()
     try:
         model_connect.store(preset, key, persist=persist)
     except (OSError, ValueError, provider_store.StoreError) as exc:
@@ -9484,6 +10023,11 @@ def _finish_connect(app: "VenastineApp", preset, key: str) -> None:
             else "kept in this session only")
     app._transcript.write_system(
         f"Connected {preset.label} as {preset.provider} ({kept}).")
+    if app.setup is not None:
+        # §178: the setup asks for the model next, and writes it at its end.
+        app.setup.connected(preset.provider, preset.default_model or "")
+        app.refresh_status()
+        return
     if preset.default_model:
         _cmd_model(app, f"{preset.provider} {preset.default_model}")
     elif app.provider_name != preset.provider:
@@ -9654,12 +10198,12 @@ def _cmd_disconnect(app: "VenastineApp", args: str) -> None:
             app.run_worker(work, thread=True, exit_on_error=False,
                            name="disconnect")
             return
+        import credentials
         import provider_store
         from core.client import forget_client
-        from credentials import forget_key
 
         try:
-            kept = forget_key(provider)
+            kept = credentials.forget_key(provider)
         except provider_store.StoreError as exc:
             err(f"Could not remove {provider}'s key: {exc}")
             return
@@ -9734,13 +10278,13 @@ def _provider_row(name: str, entry: dict, session_only: bool) -> str:
     Never the key. `has_key` is what a store that is not open this session
     says instead of a key (§124, KS5).
     """
-    from provider_store import KEY_UNREADABLE
+    import provider_store
 
     if session_only:
         held = "this session only"
     elif entry.get("API_KEY") or entry.get("has_key"):
         held = "key held"
-    elif entry.get(KEY_UNREADABLE):
+    elif entry.get(provider_store.KEY_UNREADABLE):
         # ROADMAP_v3 §130 (PL1).
         held = "key does not decrypt"
     elif name == "CHATGPT":
@@ -10186,7 +10730,7 @@ def _ssh_backend_off() -> str:
     """The clause for a target picked while the backend is off."""
     if posture.current().allow_ssh_backend:
         return ""
-    return (" The SSH backend is off: allow_ssh_backend in config.yaml or "
+    return (" The SSH backend is off: ssh_commands: ask in config.yaml or "
             "/config turns it on, from the next launch.")
 
 
@@ -10290,14 +10834,18 @@ def register_builtin_commands() -> None:
         bind("critic", _cmd_critic),
         bind("embedder", _cmd_embedder),
         bind("submodel", _cmd_submodel),
+        bind("fallback", _cmd_fallback),
         bind("research", _cmd_research),
         bind("compact", _cmd_compact),
         bind("window", _cmd_window),
         bind("trigger", _cmd_trigger),
         bind("network", _cmd_network),
+        bind("doctor", _cmd_doctor),
         bind("usage", _cmd_usage),
         bind("classifier", _cmd_classifier),
+        bind("plugin", _cmd_plugin, complete=_plugin_rows),
         bind("config", _cmd_config, complete=_config_rows),
+        bind("setup", _cmd_setup),
         bind("secrets", _cmd_secrets),
         bind("ssh", _cmd_ssh, complete=_ssh_rows),
         bind("claims", _cmd_claims),
@@ -10321,7 +10869,9 @@ register_init_commands()  # §24: /init
 def run(provider_name: str, model: str, settings: dict | None = None,
         cli_pinned: bool = False, startup_notices: "list[str] | None" = None,
         effort: str | None = None, effort_pinned: bool = False,
-        thread_id: UUID | None = None, refs: "list[str] | None" = None):
+        thread_id: UUID | None = None, refs: "list[str] | None" = None,
+        provider_origin: str | None = None, model_origin: str | None = None,
+        effort_origin: str | None = None, setup: str | None = None):
     """Entry point used by main.py --tui.
 
     `cli_pinned` says whether --provider/--model named this launch's
@@ -10354,4 +10904,8 @@ def run(provider_name: str, model: str, settings: dict | None = None,
                         startup_notices=startup_notices,
                         effort=effort, effort_pinned=effort_pinned,
                         launch_thread=thread_id,
-                        launch_refs=refs).run()
+                        launch_refs=refs,
+                        provider_origin=provider_origin,
+                        model_origin=model_origin,
+                        effort_origin=effort_origin,
+                        launch_setup=setup).run()

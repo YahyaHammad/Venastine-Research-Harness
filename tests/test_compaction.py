@@ -23,6 +23,7 @@ import pytest
 import config
 from core import compaction, config_loader
 from core.memory import ConversationMemory
+from tests.conftest import make_model_response, make_stream_sequence
 
 # ---------------------------------------------------------------------------
 # ---- Helpers ---------------------------------------------------------------
@@ -190,7 +191,7 @@ def test_an_unknown_model_warns_about_its_assumed_window(caplog):
     with caplog.at_level("WARNING", logger="core.compaction"):
         assert compaction.context_limit("some-new-model") == config.DEFAULT_CONTEXT_WINDOW
 
-    assert "model_context_windows" in caplog.text
+    assert "context_window under models" in caplog.text
 
 
 def test_the_unknown_model_warning_is_said_once_per_model(caplog):
@@ -203,7 +204,7 @@ def test_the_unknown_model_warning_is_said_once_per_model(caplog):
         for _ in range(5):
             compaction.context_limit("some-new-model")
 
-    assert caplog.text.count("model_context_windows") == 1
+    assert caplog.text.count("context_window under models") == 1
 
 
 def test_a_second_unknown_model_is_still_reported(caplog):
@@ -214,7 +215,7 @@ def test_a_second_unknown_model_is_still_reported(caplog):
         compaction.context_limit("some-new-model")
         compaction.context_limit("another-new-model")
 
-    assert caplog.text.count("model_context_windows") == 2
+    assert caplog.text.count("context_window under models") == 2
 
 
 def test_the_qwen_entry_stops_the_fallback_entirely(caplog):
@@ -222,7 +223,7 @@ def test_the_qwen_entry_stops_the_fallback_entirely(caplog):
     with caplog.at_level("WARNING", logger="core.compaction"):
         assert compaction.context_limit("qwen3.8-max-preview") == 983_616
 
-    assert "model_context_windows" not in caplog.text
+    assert "context_window under models" not in caplog.text
 
 
 def test_the_backstop_fires_at_the_window_minus_the_margin():
@@ -288,7 +289,7 @@ def test_a_dated_model_id_resolves_to_its_table_entry(caplog):
     with caplog.at_level("WARNING", logger="core.compaction"):
         assert compaction.context_limit("claude-sonnet-5-20260724") == 1_000_000
 
-    assert "model_context_windows" not in caplog.text
+    assert "context_window under models" not in caplog.text
 
 
 def test_every_table_key_is_already_normalized():
@@ -316,7 +317,7 @@ def test_a_queried_window_wins_over_the_table(caplog):
         assert compaction.context_limit(
             "claude-sonnet-5", "ANTHROPIC") == 250_000
 
-    assert "model_context_windows" not in caplog.text
+    assert "context_window under models" not in caplog.text
 
 
 def test_a_queried_window_rescues_a_model_absent_from_the_table(caplog):
@@ -546,6 +547,8 @@ class _Response:
     def __init__(self, text):
         self.text = text
         self.thread_id = "compactor-thread"
+        self.stop_reason = ("max_tokens" if isinstance(text, Cut)
+                            else "complete")
 
 
 def test_compaction_records_a_checkpoint_and_rebuilds_the_view(
@@ -657,6 +660,128 @@ def test_a_summary_still_oversized_after_retries_is_used_anyway(
 
     assert notice["kind"] == "compaction"
     assert "missed its target" in caplog.text
+
+
+class Cut(str):
+    """A summary the output ceiling ended, as the loop hands it on."""
+
+
+class TestASummaryTheOutputCeilingEnded:
+    """Its end is missing, and it is short, so it passed the length check
+    and was stored as the whole of what it replaced."""
+
+    def _fold(self, fake_storage):
+        memory = ConversationMemory()
+        _thread(memory)
+        notice = compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                                    overrides=OVERRIDES)
+        stored = fake_storage.latest_checkpoint(memory.thread_id)
+        return notice, stored and stored["summary_text"]
+
+    @pytest.mark.parametrize("window_tokens", [200_000, 1_000_000])
+    def test_no_window_asks_for_more_than_one_reply_holds(
+            self, window_tokens, monkeypatch):
+        """Measured on the shipped numbers: strength 3 of a full 1M window
+        is about 135,000 tokens, of a reply that stops at 32,000."""
+        monkeypatch.setattr(config, "MAX_TOKENS", 32_000)
+        seen = self._asked(window_tokens * 4 * 9 // 10)
+        assert seen // compaction.CHARS_PER_TOKEN <= 16_000
+
+    def test_a_short_fold_is_asked_for_what_its_strength_says(self):
+        assert self._asked(100_000) == 15_000
+
+    def test_a_ceiling_the_model_lowered_is_the_one_read(self, monkeypatch):
+        from core import client
+
+        monkeypatch.setitem(client._output_ceilings,
+                            ("ANTHROPIC", "m"), 4_000)
+        assert self._asked(4_000_000) == 8_000
+
+    @staticmethod
+    def _asked(original):
+        """The length the compactor is given for a span of *original*
+        characters at the default strength."""
+        seen = {}
+
+        class Loop:
+            @staticmethod
+            def run_agent_conversation(**kwargs):
+                seen.update(kwargs)
+                return _Response("short")
+
+        agent = SimpleNamespace(name="compactor", model=None, provider=None)
+        manager = SimpleNamespace(
+            active_context=lambda *a, **k: None,
+            system_prompt_for=lambda *a, **k: "p")
+        compaction._summarize(
+            Loop, manager, agent, "base", "text",
+            compaction._target_chars(original, 3), original, "m",
+            "ANTHROPIC", 0, None)
+        return int(re.search(r"at most (\d+) characters",
+                             seen["user_goal"]).group(1))
+
+    def test_it_is_asked_for_again_and_shorter(self, fake_storage, summaries):
+        calls = summaries(Cut("The first half of a"), "The whole summary.")
+        _, stored = self._fold(fake_storage)
+
+        assert stored.endswith("The whole summary.")
+        first = int(re.search(r"at most (\d+) characters",
+                              calls[0]["user_goal"]).group(1))
+        again = calls[1]["message"]
+        assert "its end is missing" in again
+        assert f"at most {first // 2} characters" in again
+
+    def test_one_cut_before_a_word_of_it_is_asked_for_again(
+            self, fake_storage, summaries):
+        """Reasoning took the whole reply. That is a length problem too."""
+        summaries(Cut(""), "The whole summary.")
+        _, stored = self._fold(fake_storage)
+        assert stored.endswith("The whole summary.")
+
+    def test_each_attempt_asks_for_less(self, fake_storage, summaries):
+        calls = summaries(Cut("a"), Cut("b"), "The whole summary.")
+        self._fold(fake_storage)
+        lengths = [int(re.search(r"at most (\d+) characters", text).group(1))
+                   for text in (calls[0]["user_goal"], calls[1]["message"],
+                                calls[2]["message"])]
+        assert lengths == [lengths[0], lengths[0] // 2, lengths[0] // 4]
+
+    def test_one_cut_to_the_last_says_so_where_it_is_read(
+            self, fake_storage, summaries, caplog):
+        summaries(Cut("The first half of a"))
+        with caplog.at_level("WARNING", logger="core.compaction"):
+            notice, stored = self._fold(fake_storage)
+
+        assert notice["kind"] == "compaction"
+        assert "The first half of a" in stored
+        assert stored.endswith(compaction.CUT_SUMMARY_NOTICE)
+        assert "max_tokens" in caplog.text
+
+    def test_a_whole_one_that_is_too_long_beats_a_cut_one(
+            self, fake_storage, summaries):
+        summaries("w" * 5000, Cut("half"), Cut("half"))
+        _, stored = self._fold(fake_storage)
+        assert stored.endswith("w" * 5000)
+
+    def test_nothing_but_empty_cuts_folds_nothing(self, fake_storage,
+                                                  summaries):
+        summaries(Cut(""))
+        notice, stored = self._fold(fake_storage)
+        assert notice["kind"] == "compaction_failed"
+        assert stored is None
+
+    def test_through_the_loop_that_reports_the_cut(self, fake_storage,
+                                                   mocker):
+        """The stop reason is the loop's, read off a provider's reply."""
+        from core.client import OUTPUT_CEILING
+
+        cut = make_model_response(text="The first half of a")
+        cut.finish_reason = OUTPUT_CEILING
+        mocker.patch("core.loop.call_model_stream",
+                     side_effect=make_stream_sequence(
+                         cut, make_model_response(text="The whole one.")))
+        _, stored = self._fold(fake_storage)
+        assert stored.endswith("The whole one.")
 
 
 def test_an_empty_summary_skips_compaction(fake_storage, summaries):
@@ -1963,6 +2088,35 @@ class TestTheAllPinnedDoorIsOpenToBothStrategies:
         assert outcome["status"] == "all-pinned", outcome
         assert fake_storage.latest_checkpoint(memory.thread_id) is None
 
+    def test_a_forced_chain_fallback_with_nothing_unpinned_is_all_pinned(
+            self, fake_storage, summaries, mocker):
+        """S4 / #423. Under strategy="rederive" the forced-chain fallback
+        re-built the segment as chain does, and the all-pinned guard was not
+        re-checked, so the compactor was handed only the previous summary
+        and the checkpoint was overwritten with a re-summary of itself. The
+        rederive span is forced over budget here so the fallback runs."""
+        memory = ConversationMemory()
+        calls = summaries("PRIOR SUMMARY TEXT", "Second summary.")
+        _thread(memory, turns=6)
+        first = compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                                   overrides=OVERRIDES)
+        assert first["status"] == "folded", first
+        _thread(memory, turns=4)
+        memory.pin_last(8)
+        mocker.patch.object(compaction, "_input_budget", return_value=1)
+        before = len(calls)
+
+        outcome = compaction.compact(memory, "claude-sonnet-5", "ANTHROPIC",
+                                     overrides=OVERRIDES)
+
+        assert outcome["status"] == "all-pinned", outcome
+        assert outcome["kind"] == "compaction_blocked"
+        assert len(calls) == before, (
+            "the compactor was called with only the previous summary")
+        live = fake_storage.latest_checkpoint(memory.thread_id)
+        assert live["summary_text"] == "PRIOR SUMMARY TEXT", (
+            "the stored summary was replaced by a re-summary of itself")
+
 
 class TestASmallWindowSaysThatItCannotCompact:
     """S11-03 / A24. The floor TECHNICAL_DEBT 42 raised is applied with no
@@ -2057,7 +2211,7 @@ class TestASmallWindowSaysThatItCannotCompact:
                  if r.levelname == "WARNING"]
         assert len(lines) == 1, lines
         assert f"leaving {headroom} tokens of headroom" in lines[0], lines[0]
-        assert f"max_read_chars of {headroom * 4} or less" in lines[0]
+        assert f"max_tool_output_chars of {headroom * 4} or less" in lines[0]
         assert "warning_margin_tokens" not in lines[0]
         assert "NEVER" not in lines[0]
 

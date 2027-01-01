@@ -3310,6 +3310,8 @@ re-breaks; and the `usecwd=True` fix it carries is correct and worth keeping.
 
 **The second answer arrived in batch 288, for one name** (ROADMAP_v3 §107, OA1). `core/reasoning/scholar.py` asks `get_env_secret` for `OPENALEX_API_KEY`, so this entry's title is no longer true of the code: `.env` is read by the scholarly lookup while `scholar_lookup` is on. Still by no shipped TOOL, and the three documents above now say both: AGENTS.md's credentials paragraph, PRIVACY.md's local-storage row and deletion section, and `.env.example`, which lists the key first and calls the other two names stored for nothing.
 
+**And a shipped tool reads it since batch 351** (ROADMAP_v3 §112, LG1): the `citations` tool asks OpenAlex through a `ScholarLookup` of its own, which reads `OPENALEX_API_KEY` through `get_env_secret` at its first request, whatever `scholar_lookup` says. AGENTS.md's credentials paragraph, PRIVACY.md's row and deletion section and `.env.example` say so.
+
 ## 57. `env_secrets` turns an untrusted `.env` into process environment at import (closed, batch 160 -- read, never loaded)
 
 **Issue:** #211.
@@ -3454,7 +3456,7 @@ the ACCEPTED lines above.
 
 **Not:** the `ensemble_models`/`critic_model`/`embedder_model` looseness, which
 is deliberate and documented at `config_schema.py:271-283` and validated
-downstream with a better error; `default_effort`, which is already cross-checked;
+downstream with a better error; `effort`, which is already cross-checked;
 `tui.effort`, which downstream per-model validation owns.
 
 **CLOSED (batch 223), the shape above.** `ssh_port` is a `Port`, a strict whole number from 1 to 65535, and `db_path` is `NonEmptyStr`. An empty `db_path` was measured to open SQLite's anonymous temporary database, so every thread and memory would have vanished at exit with nothing said. Because the environment folds into the same check, a refusal of a key a variable set now names the variable (`db_path (set by APP_DB_PATH)`), not just the file. `workspace_dir` stays a bare `str`, on measurement rather than the shape above: the first full run failed `test_an_empty_variable_reaches_the_guard_as_an_empty_path`, which pins that an empty workspace, from either route, is refused by name at `protected_paths.check_workspace`. The schema refusing it too would answer the variable's case first, as an error about `config.yaml`. `_validate_settings` refuses a `max_token_budget` of zero or less by name, and null still means no cap. The three trust rationales name `ensemble_mode`, the live multiplier. `/config` reads the new constraints off the schema like every other, through one generic closed-range phrase ("whole number from 1 to 65535", "text, not empty"). Tests: four cases in `test_an_incoherent_config_yaml_is_refused_by_name`, one for the variable's name, two refusals and three controls for the cap, and one for the panel's phrases.
@@ -6665,12 +6667,12 @@ which is why it is not part of §98.
 
 **CLOSED (batch 289), as ROADMAP_v3 §104, with the second half reshaped on
 the owner's choice.** Each branch's spelling was asked of its pinned SDK
-(Anthropic `max_tokens`, Google `MAX_TOKENS`, OpenAI-compatible `length`,
+(Anthropic `max_output_tokens`, Google `MAX_TOKENS`, OpenAI-compatible `length`,
 Responses `max_output_tokens`) and mapped to `ModelResponse.finish_reason`,
 and the loop stops a reply with no tool call that carries it on
-`max_tokens`. A JSON pass's cut answer is not told it was cut and asked
+`max_output_tokens`. A JSON pass's cut answer is not told it was cut and asked
 again: at the same ceiling that meets the same limit, so it is used only if
-it still parses and otherwise fails the pass naming `max_tokens` in
+it still parses and otherwise fails the pass naming `max_output_tokens` in
 config.yaml (OC1). Measured on main before the change, through the real
 OpenAI-compatible branch, loop and pass: a Pass 2 cut on every attempt was
 three requests and a parse failure; after, one request and the ceiling

@@ -309,7 +309,7 @@ class TestUsingThePlan:
         from tui.app import VenastineApp
 
         monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-            signed_in=True, plan_usage=True, registered=True, expires_at=None))
+            signed_in=True, plan_usage=True, registered=True))
         connect.store_chatgpt_entry()
         app = VenastineApp("CHATGPT", "gpt-6-luna", {})
         async with app.run_test() as pilot:
@@ -376,8 +376,7 @@ class TestUsingThePlan:
 
         monkeypatch.setattr(hosted, "is_hosted", lambda: True)
         monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-            signed_in=signed_in, plan_usage=signed_in, registered=signed_in,
-            expires_at=None))
+            signed_in=signed_in, plan_usage=signed_in, registered=signed_in))
         connect.store_chatgpt_entry()
         app = _app()
         async with app.run_test():
@@ -670,7 +669,7 @@ class TestDisconnecting:
         from tui.app import VenastineApp
 
         monkeypatch.setattr(chatgpt_auth, "status", lambda: chatgpt_auth.Status(
-            signed_in=True, plan_usage=False, registered=True, expires_at=None))
+            signed_in=True, plan_usage=False, registered=True))
         connect.store_chatgpt_entry()
         app = VenastineApp("CHATGPT", "gpt-6.1-sol", {})
         async with app.run_test():

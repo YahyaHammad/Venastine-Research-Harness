@@ -91,7 +91,8 @@ same kind of answer, because a bidi mark is legitimate content in Arabic
 and Hebrew text while a control character is never legitimate content at
 all. TECHNICAL_DEBT 104 carried it, and batch 160 answered it where the
 answer is different: `reveal_invisible_counted` shows them as `<U+202E>`
-in the two approval prompts, and nowhere else.
+in the two approval prompts and the workspace trust prompt, where a person is
+authorising what they read, and nowhere else.
 """
 
 from __future__ import annotations
@@ -256,13 +257,42 @@ def for_display(text) -> str:
 #: and isolates, the marks, the zero-width characters and the byte-order
 #: mark, the invisible operators, and the TAG block -- which is ASCII
 #: spelled invisibly, and the published way to smuggle text past a reader.
+#: Characters that draw nothing although their category does not say so
+#: (batch 273, the plugin security round): the combining grapheme joiner,
+#: the Hangul fillers, the Khmer inherent vowels, the Mongolian variation
+#: selectors, the braille blank, the unassigned default-ignorables, and
+#: the variation selectors supplement past the TAG block, the published
+#: channel for smuggling bytes one selector at a time. The plugin format
+#: refuses them in a manifest's fields and the plugin scanner names them.
+BLANK = frozenset(
+    [0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2065, 0x2800, 0x3164, 0xFFA0]
+    + list(range(0x180B, 0x1810))
+    + list(range(0xFFF0, 0xFFF9))
+    + list(range(0xE0080, 0xE1000)))
+#: The variation selectors that follow an emoji to choose how it is drawn.
+#: One after a character is ordinary text; a run of them carries data.
+SELECTORS = frozenset(range(0xFE00, 0xFE10)) | frozenset(range(0xE0100, 0xE01F0))
+
+
+def selector_run(text) -> bool:
+    """Whether `text` holds two variation selectors in a row: one chooses
+    an emoji's presentation, and a run is a byte stream (batch 273)."""
+    previous = False
+    for ch in str(text):
+        current = ord(ch) in SELECTORS
+        if current and previous:
+            return True
+        previous = current
+    return False
+
+
 _INVISIBLE = frozenset(
     [0x061C, 0x180E, 0xFEFF]
     + list(range(0x200B, 0x2010))
     + list(range(0x202A, 0x202F))
     + list(range(0x2060, 0x2065))
     + list(range(0x2066, 0x206A))
-    + list(range(0xE0000, 0xE0080)))
+    + list(range(0xE0000, 0xE0080))) | BLANK
 _REVEALED = {code: f"<U+{code:04X}>" for code in _INVISIBLE}
 
 
@@ -290,6 +320,37 @@ def reveal_invisible_counted(text) -> tuple[str, int]:
     if not count:
         return text, 0
     return text.translate(_REVEALED), count
+
+
+_REVEALED_CONTROLS = {ord(ch): f"<U+{ord(ch):04X}>"
+                      for ch in _NOT_PRINTABLE | _C1}
+
+
+def reveal_controls_counted(text) -> tuple[str, int]:
+    """*text* with each control character shown as `<U+XXXX>` rather than
+    acted on or removed, and how many there were. Newline and tab stay.
+
+    FOR A PROMPT THAT SHOWS FILES TO BE JUDGED, which is the workspace trust
+    prompt. `for_display` removes a sequence whole, body included, and where
+    the text IS the thing being judged a removed part is a part the reader
+    never sees. Shown one character at a time, nothing reaches the terminal
+    that it would act on and nothing the file says is missing.
+    """
+    text = str(text)
+    count = sum(1 for ch in text if ord(ch) in _REVEALED_CONTROLS)
+    if not count:
+        return text, 0
+    return text.translate(_REVEALED_CONTROLS), count
+
+
+def controls_revealed_line(count: int) -> str:
+    """What the trust prompt says when *count* control characters were shown
+    as `<U+...>`, or "" for none."""
+    if not count:
+        return ""
+    plural = "" if count == 1 else "s"
+    return (f"{count} terminal control character{plural} shown as <U+...> in "
+            f"the text above: these files could have redrawn this prompt")
 
 
 def controls_removed_line(count: int) -> str:

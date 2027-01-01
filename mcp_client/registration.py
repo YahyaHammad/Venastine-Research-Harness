@@ -106,6 +106,14 @@ MAX_TOOL_SCHEMA_CHARS = 16384
 _registered: dict = {}
 
 
+def registered_servers() -> dict[str, tuple[str, ...]]:
+    """Read-only snapshot of connected MCP server names to their registered
+    tool names (ROADMAP_v3 §109, LC1). Keeps callers from splitting
+    `mcp__<server>__<tool>` on `__`, which is ambiguous when a server name
+    itself contains `__`."""
+    return {server: tuple(names) for server, names in _registered.items()}
+
+
 def tool_name_for(server_name: str, tool_name: str) -> str:
     return f"{NAME_PREFIX}{server_name}__{tool_name}"
 
@@ -215,9 +223,19 @@ def _make_handler(client, server_name: str, tool_name: str):
 
 def register_all(client, registry) -> list:
     """Register every tool from every connected server. Returns the tool
-    names registered, so a caller can report what became available."""
+    names registered, so a caller can report what became available.
+
+    THE USER'S OWN SERVERS FIRST, then by name. Two servers can compose one
+    tool name (see `_registered`), and the first to register keeps it with
+    its approval policy, so the order decides whose it is. Everywhere else
+    the user tier wins over a project's, and here the alphabet decided."""
     registered = []
-    for server_name in sorted(client.clients):
+
+    def user_first(server_name: str) -> tuple:
+        cfg = client.server_configs.get(server_name)
+        return (getattr(cfg, "tier", None) != "user", server_name)
+
+    for server_name in sorted(client.clients, key=user_first):
         cfg = client.server_configs.get(server_name)
         auto_approve = bool(getattr(cfg, "auto_approve", False))
         # ONE WARNING FOR THE SERVER, not one per tool: a character the

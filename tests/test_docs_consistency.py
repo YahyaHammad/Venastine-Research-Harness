@@ -60,6 +60,7 @@ that are pure text never skip, so they still run under
 
 import ast
 import fnmatch
+import functools
 import io
 import json
 import os
@@ -858,12 +859,22 @@ def _project_root():
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+#: The marketplace, at the root only. ROADMAP_v4 §166 (PN40): a plugin's code
+#: is its author's -- scanned by plugin-review.yml and tested by plugins.yml
+#: -- and never the harness's own, so no gate here reads it, the way ruff,
+#: bandit and CodeQL leave it alone. The guide's worked example lives in
+#: docs/ and stays in.
+_MARKETPLACE_DIR = "plugins"
+
+
 def _walk_project():
     """Live source only -- checkpoint directories are excluded here and
     checked separately, so a stale copy cannot answer a question about
-    what the project defines."""
-    for dirpath, dirnames, filenames in os.walk(_project_root()):
-        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+    what the project defines -- and not the marketplace's plugins."""
+    root = _project_root()
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS
+                       and not (dirpath == root and d == _MARKETPLACE_DIR)]
         yield dirpath, dirnames, filenames
 
 
@@ -993,7 +1004,7 @@ def test_the_url_blocklist_is_defined_exactly_once():
 # What makes this computable is that ids are a closed set with two sides --
 # what the record DEFINES and what the code CITES -- and both are readable.
 
-_RECORD_DOCS = ("ROADMAP.md", "ROADMAP_v2.md", "ROADMAP_v3.md")
+_RECORD_DOCS = ("ROADMAP.md", "ROADMAP_v2.md", "ROADMAP_v3.md", "ROADMAP_v4.md")
 
 # THREE SHAPES FOR ONE DEFINITION, and this is the load-bearing detail. The
 # record writes a decision as a table row (`| **U1** | ... |`), as a bolded
@@ -1333,7 +1344,7 @@ def test_every_decision_id_cited_in_production_code_resolves():
 
     assert not unresolved, (
         f"these ids are cited in production code and resolve to nothing in "
-        f"ROADMAP.md, ROADMAP_v2.md or ROADMAP_v3.md: "
+        f"ROADMAP.md, ROADMAP_v2.md, ROADMAP_v3.md or ROADMAP_v4.md: "
         f"{ {k: v[:3] for k, v in sorted(unresolved.items())} }. Either the "
         f"decision belongs in the record, or the citation belongs to one of "
         f"the namespaces AGENTS.md lists and should say so -- `gate D0`, "
@@ -2729,7 +2740,8 @@ def test_the_gate_judges_only_a_push_to_main_from_this_repository():
 
 
 @pytest.mark.parametrize("name", ["deploy-demo.yml", "copyright-year.yml",
-                                  "release.yml", "publish.yml"])
+                                  "release.yml", "publish.yml", "devlog.yml",
+                                  "wiki.yml"])
 def test_no_expression_is_pasted_into_a_shell_line(name):
     """A branch name is chosen by whoever pushed it, and a label by whoever
     can triage (release.yml reads the pull request's, ROADMAP_v3 §91).
@@ -2888,17 +2900,37 @@ def test_license_and_notice_carry_the_same_copyright():
     assert len(set(lines.values())) == 1, lines
 
 
-def test_only_the_copyright_and_release_jobs_write():
+def test_only_the_release_and_wiki_jobs_write_and_the_copyright_job_uses_its_key():
     """release.yml's `contents: write` is for the GitHub release alone; its
-    pushes go through the deploy key (ROADMAP_v3 §91, A88)."""
+    pushes go through the deploy key (ROADMAP_v3 §91, A88), and so does the
+    copyright year's: a rule on main that requires a check can let a deploy
+    key past, and cannot let GITHUB_TOKEN past. wiki.yml's is the only scope
+    that reaches the wiki, by the owner's choice of the built-in token;
+    tests/test_wiki_docs.py holds how narrowly it is used."""
     doc = _workflow_yaml("copyright-year.yml")
+    assert doc["permissions"] == {}
+    job = doc["jobs"]["bump"]
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    assert job["environment"] == "release"
+    assert job["permissions"] == {"contents": "read"}
+    [checkout] = [s for s in job["steps"]
+                  if s.get("uses", "").startswith("actions/checkout@")]
+    assert checkout["with"]["ref"] == "main"
+    assert checkout["with"]["ssh-key"] == "${{ secrets.RELEASE_DEPLOY_KEY }}"
+    pushes = [s for s in job["steps"] if "git push" in s.get("run", "")]
+    assert ["--dry-run" in s["run"] for s in pushes] == [True, False]
+    assert "if" not in pushes[0], (
+        "a missing key has to show on a run with nothing to push, or it "
+        "first shows on New Year's Eve")
+    assert pushes[1]["if"] == "steps.bump.outputs.changed == 'true'"
+
     crons = [entry["cron"] for entry in _on(doc)["schedule"]]
     assert crons == ["59 23 31 12 *", "7 6 1 1 *"], (
         "23:59 UTC on Dec 31 is the owner's time; the Jan 1 run is the "
         "catch-up for a delayed or dropped first one")
     writers = sorted(name for name, text in _workflow_text().items()
                      if "contents: write" in text)
-    assert writers == ["copyright-year.yml", "release.yml"], writers
+    assert writers == ["release.yml", "wiki.yml"], writers
 
 
 def test_the_launcher_never_sets_the_two_variables_that_would_break_it():
@@ -3202,23 +3234,215 @@ def test_the_roadmap_v3_index_covers_every_section():
         f"ROADMAP_v3.md sections without an index row: {missing}.")
 
 
-def test_every_roadmap_v3_index_entry_carries_a_status_marker():
+def test_the_roadmap_v4_index_covers_every_section():
+    """ROADMAP_v4 opened a fourth record document (owner decision,
+    2026-12-12), and the v3 check above names v3 -- the same gap the v3
+    check was written to close for v2."""
+    headings, missing = _sections_missing_from_the_index("ROADMAP_v4.md")
+    assert headings, "ROADMAP_v4.md parsed no section heading."
+    assert not missing, (
+        f"ROADMAP_v4.md sections without an index row: {missing}.")
+
+
+def test_roadmap_v4_numbers_continue_after_roadmap_v3():
+    """A `§N` names one section across all the record documents (SS21), and
+    the owner chose to number v4 on from v3's last section rather than from
+    a round number (2026-12-12). v3 was still growing when v4 opened, so the
+    two can collide: a v3 section added after v4 was drafted takes a number
+    v4 already holds. This is where that shows, and the fix is to move v4's
+    section, never v3's, which is built and cited. It goes after v4's last
+    one, so that only its own citations change (the owner's choice for §151
+    and §152, 2026-12-27)."""
+    v3, _ = _sections_missing_from_the_index("ROADMAP_v3.md")
+    v4, _ = _sections_missing_from_the_index("ROADMAP_v4.md")
+    assert min(v4) > max(v3), (
+        f"ROADMAP_v4.md opens at §{min(v4)}, but ROADMAP_v3.md now runs to "
+        f"§{max(v3)}. Move each v4 section numbered §{max(v3)} or below, and "
+        f"every citation of it, to the numbers from §{max(v4) + 1} on.")
+
+
+#: How a short entry in ROADMAP_v4 opens, and the index row that goes with it.
+#: Its section is on a branch, or is still being designed and is nowhere yet.
+_SHORT_ENTRY = re.compile(
+    r"\A\s*\*\*SHORT ENTRY\. (?:The full section is on\s+`([^`]+)`\s+"
+    r"\((#\d+|no pull\s+request yet)\)\.|"
+    r"Being designed, with no branch and no pull request yet\.)\*\*")
+_SHORT_ROW = re.compile(r"\*\*\(DRAFT, short entry: (#\d+|no pull request yet)\)\*\*$")
+#: The number a short entry's section has on its own branch, where it differs.
+_WAS_NUMBERED = re.compile(r"It is §(\d+) there")
+#: What cites a v4 section as something the tree has: code, configuration, and
+#: the two documents that describe the tree as it is. The records and the
+#: devlog may name a section whose work has not merged.
+_CITES_V4 = re.compile(r"ROADMAP_v4(?:\.md)?`?\s+§(\d+)")
+_CITING_SUFFIXES = (".py", ".mjs", ".js", ".sh", ".ps1", ".yaml", ".yml", ".toml")
+_CITING_DOCS = ("AGENTS.md", os.path.join("docs", "ARCHITECTURE.md"))
+
+
+def _roadmap_v4_citations():
+    """{section number: [file, ...]} over what `_CITES_V4` is about."""
+    cited = {}
+    paths = [os.path.join(ROOT, doc) for doc in _CITING_DOCS]
+    for dirpath, _, filenames in _walk_project():
+        paths.extend(os.path.join(dirpath, name) for name in sorted(filenames)
+                     if name.endswith(_CITING_SUFFIXES))
+    for path in paths:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for number in set(_CITES_V4.findall(handle.read())):
+                cited.setdefault(int(number), []).append(
+                    os.path.relpath(path, ROOT))
+    return cited
+
+
+def _short_entry_problems(text, cited):
+    """What is wrong with ROADMAP_v4's short entries, given its *text* and
+    the sections the tree cites. A function of its two arguments, so the test
+    below can hand it the states a merge leaves."""
+    index, _, sections = text.split("## Index", 1)[1].partition("\n---\n")
+    rows = {int(n): row for row, n in re.findall(
+        r"(?m)^(- \*\*§(\d+)\..*)$", index)}
+    parts = re.split(r"(?m)^## §(\d+)\..*$", sections)
+    numbers = [int(n) for n in parts[1::2]]
+    problems = [f"§{n} has two headings: keep the full section and delete "
+                f"the short entry"
+                for n in sorted(set(numbers)) if numbers.count(n) > 1]
+    short, was = {}, {}
+    for number, body in zip(numbers, parts[2::2]):
+        entry = _SHORT_ENTRY.match(body)
+        row = _SHORT_ROW.search(rows.get(number, ""))
+        if entry is None:
+            if "SHORT ENTRY" in body or row is not None:
+                problems.append(
+                    f"§{number}'s index row and its text disagree on whether "
+                    f"it is a short entry, or the entry's first line is not "
+                    f"in the form the others have")
+            continue
+        request = " ".join((entry[2] or "no pull request yet").split())
+        short[number] = (f"the full section from `{entry[1]}` ({request})"
+                         if entry[1] else "its full section")
+        old = _WAS_NUMBERED.search(body)
+        if old is not None:
+            was[int(old[1])] = number
+        if row is None or row[1] != request:
+            problems.append(
+                f"§{number} is still a short entry, and its index row no "
+                f"longer says so: put {short[number]} in its place")
+    for number, places in sorted(cited.items()):
+        where = ", ".join(sorted(places)[:3])
+        if number in short:
+            problems.append(
+                f"§{number} is cited by {where}, and is still a short entry: "
+                f"put {short[number]} in its place")
+        elif number in was:
+            problems.append(
+                f"§{number} is cited by {where}, and is §{was[number]} in "
+                f"ROADMAP_v4.md, because ROADMAP_v3 has a §{number}: change "
+                f"the branch's citations to §{was[number]}, the bare ones "
+                f"too, and put its full section in place of that short entry")
+        elif number not in numbers:
+            problems.append(
+                f"§{number} is cited by {where}, and ROADMAP_v4.md has no "
+                f"such section")
+    return problems
+
+
+def test_a_short_roadmap_v4_entry_is_replaced_when_its_work_arrives():
+    """ROADMAP_v4 lists each open section as a short entry until its pull
+    request is made ready, and the owner asked for something that makes an
+    agent replace it with the full text then (2026-12-27). A note in the file
+    is read only by whoever opens the file, so the suite holds it: every
+    draft's code cites its own section as `ROADMAP_v4` and a number, so the
+    first run after the branch meets `main` fails here and says what to do."""
+    with open(os.path.join(DOCS, "ROADMAP_v4.md"), encoding="utf-8") as handle:
+        problems = _short_entry_problems(
+            handle.read(), _roadmap_v4_citations())
+    assert not problems, (
+        "docs/ROADMAP_v4.md, whose opening has the rule:\n  "
+        + "\n  ".join(problems))
+
+
+_SHORT_ENTRY_CASE = """# Roadmap v4
+
+## Index
+
+- **§153. One** - **(DRAFT, short entry: #331)**
+- **§166. Two** - **(BUILT)** (why)
+- **§175. Three** - **(DRAFT, short entry: #329)**
+- **§177. Four** - **(DRAFT, short entry: no pull request yet)**
+
+---
+
+## §153. One
+
+**SHORT ENTRY. The full section is on `claude/one` (#331).** Built.
+
+---
+
+## §166. Two
+
+All of it.
+
+---
+
+## §175. Three
+
+**SHORT ENTRY. The full section is on `claude/three` (#329).** It is §151 there.
+
+---
+
+## §177. Four
+
+**SHORT ENTRY. Being designed, with no branch and no pull request yet.**
+"""
+
+
+@pytest.mark.parametrize("change, cited, said", [
+    pytest.param(None, {166: ["a.py"]}, None, id="nothing-merged-yet"),
+    pytest.param(None, {153: ["a.py"]}, "put the full section from "
+                 "`claude/one` (#331)", id="its-code-is-here"),
+    pytest.param(None, {177: ["a.py"]}, "put its full section",
+                 id="built-with-no-branch-named"),
+    pytest.param(None, {151: ["a.py"]}, "to §175", id="under-its-old-number"),
+    pytest.param(None, {199: ["a.py"]}, "no such section", id="no-section"),
+    pytest.param(("(DRAFT, short entry: #331)", "(BUILT)"), {},
+                 "no longer says so", id="only-the-row-was-changed"),
+    pytest.param(("**SHORT ENTRY. The full section is on `claude/one` "
+                  "(#331).** Built.", "All of it."), {153: ["a.py"]},
+                 "disagree", id="only-the-text-was-changed"),
+    pytest.param(("## §166. Two", "## §153. One\n\nAll of it.\n\n## §166. Two"),
+                 {}, "two headings", id="both-were-kept"),
+])
+def test_the_short_entry_check_sees_what_a_merge_can_leave(change, cited, said):
+    """Each state a merge can leave, beside the one that is right."""
+    text = _SHORT_ENTRY_CASE
+    if change is not None:
+        assert text.count(change[0]) == 1
+        text = text.replace(*change)
+    problems = _short_entry_problems(text, cited)
+    if said is None:
+        assert problems == []
+    else:
+        assert any(said in problem for problem in problems), problems
+
+
+@pytest.mark.parametrize("record", ["ROADMAP_v3.md", "ROADMAP_v4.md"])
+def test_every_roadmap_v3_index_entry_carries_a_status_marker(record):
     """#129's rule for the third document. v3 writes every row in the bold
     `- **§49. Title** — **(STATUS)**` spelling, which `_INDEX_ENTRY` (the
     `- 13.` spelling) never matches -- so the v2 marker test cannot see a
     v3 row at all. The marker is the bolded parenthetical AFTER the title,
     since the title is itself bold."""
-    with open(os.path.join(DOCS, "ROADMAP_v3.md"), encoding="utf-8") as f:
+    with open(os.path.join(DOCS, record), encoding="utf-8") as f:
         block = f.read().split("## Index")[1].split("---")[0]
     rows = re.findall(r"^- \*\*§\d+\..*$", block, re.M)
-    assert rows, "ROADMAP_v3.md's index parsed no rows -- the spelling moved."
+    assert rows, f"{record}'s index parsed no rows -- the spelling moved."
     unmarked = [row[:40] for row in rows
                 if "**(" not in row.split("**", 2)[2]]
     assert not unmarked, (
-        f"ROADMAP_v3.md index rows with no status marker: {unmarked}.")
+        f"{record} index rows with no status marker: {unmarked}.")
 
 
-def test_an_index_status_marker_agrees_with_its_own_section():
+@pytest.mark.parametrize("record", ["ROADMAP_v3.md", "ROADMAP_v4.md"])
+def test_an_index_status_marker_agrees_with_its_own_section(record):
     """The marker test above checks a marker EXISTS. It does not check that
     the marker is true, and that gap shipped twice.
 
@@ -3235,14 +3459,14 @@ def test_an_index_status_marker_agrees_with_its_own_section():
     index row. That is a contradiction inside one document, which is
     decidable, and it is exactly the drift that occurred.
     """
-    with open(os.path.join(DOCS, "ROADMAP_v3.md"), encoding="utf-8") as f:
+    with open(os.path.join(DOCS, record), encoding="utf-8") as f:
         text = f.read()
 
     index_block = text.split("## Index")[1].split("---")[0]
     rows = {}
     for match in re.finditer(r"^- \*\*§(\d+)\..*$", index_block, re.M):
         rows[int(match.group(1))] = match.group(0)
-    assert rows, "ROADMAP_v3.md's index parsed no rows -- the spelling moved."
+    assert rows, f"{record}'s index parsed no rows -- the spelling moved."
 
     # Each section's own body, from its heading to the next one.
     bodies = {}
@@ -3265,7 +3489,7 @@ def test_an_index_status_marker_agrees_with_its_own_section():
                 f"says {[w for w in STALE if w in row]}")
 
     assert not contradictions, (
-        "ROADMAP_v3.md's index contradicts its own sections:\n  "
+        f"{record}'s index contradicts its own sections:\n  "
         + "\n  ".join(contradictions)
         + "\nThe index is what a reader consults for what is outstanding; a "
           "marker that is stale answers the question wrongly rather than "
@@ -3332,24 +3556,24 @@ DOCUMENTED_CEILINGS = [
      "killable subprocesses under a {}-second wall clock"),
     ("README.md", "tool_compute_timeout_s",
      "| `tool_compute_timeout_s` | {} |"),
-    ("README.md", "sandbox_timeout_seconds",
+    ("README.md", "shell_timeout_s",
      "200 processes, {} seconds, no network"),
-    ("README.md", "sandbox_timeout_seconds",
+    ("README.md", "shell_timeout_s",
      "the container runs under a {}-second wall clock"),
-    ("README.md", "sandbox_timeout_seconds",
+    ("README.md", "shell_timeout_s",
      "`docker.io/library/python:3.13-slim`; {} s,"),
-    ("README.md", "sandbox_memory_mb", "wall clock, {} MB of memory"),
-    ("README.md", "sandbox_memory_mb", "s, {} MB, 1 CPU core"),
+    ("README.md", "shell_memory_mb", "wall clock, {} MB of memory"),
+    ("README.md", "shell_memory_mb", "s, {} MB, 1 CPU core"),
     ("README.md", "sandbox_max_pids", "{} processes, 120 seconds"),
-    ("README.md", "sandbox_cpu_seconds",
-     "`sandbox_cpu_seconds` ({} CPU-s) is a budget"),
+    ("README.md", "host_cpu_s",
+     "`host_cpu_s` ({} CPU-s) is a budget"),
     # S02-08 (batch 142). The prose three pages up states this
     # number too, and nothing matched it: `grep -c "30 CPU-seconds"` -> 1
     # and `grep -c "30 CPU-s,"` -> 1, two separate claims with one gate.
     # Changing the value in config.yaml turned the table row red and
     # left the sentence saying 30 for ever, which is the failure this
     # gate's own docstring names.
-    ("README.md", "sandbox_cpu_seconds",
+    ("README.md", "host_cpu_s",
      "{} CPU-seconds and the same memory ceiling"),
     ("README.md", "max_read_chars", "truncated at {:,} characters"),
     ("README.md", "default_context_window", "| {}k fallback |"),
@@ -3443,6 +3667,7 @@ def test_the_ceiling_check_can_actually_fail():
 _CITED_TEST = re.compile(r"\b(Test[A-Z][A-Za-z0-9]*|test_[a-z0-9_]{4,})\b")
 
 
+@functools.cache
 def _defined_python_names():
     """(every name the tree defines, every module basename).
 
@@ -3603,6 +3828,7 @@ _DOC_BOUND_MAX_DEPTH = 3
 
 def _readable_docs_on_a_clean_checkout():
     """(count, bytes) for what `read_project_doc` would admit, TRACKED ONLY.
+    The bytes are of all of it; the count leaves out `docs/devlog/`.
 
     Tracked only, and that is the deliberate narrowing. This worktree holds
     untracked `output/`, `.qwen/reviews/` and `.ipynb_checkpoints/` files that
@@ -3644,7 +3870,10 @@ def _readable_docs_on_a_clean_checkout():
         full = os.path.join(root, rel.replace("/", os.sep))
         if not os.path.exists(full):  # pragma: no cover -- deleted but staged
             continue
-        count += 1
+        # A devlog entry weighs what it weighs and is not counted: every pull
+        # request adds one, so the count would be in every diff.
+        if not rel.startswith("docs/devlog/"):
+            count += 1
         total += os.path.getsize(full)
     return count, total
 
@@ -4423,7 +4652,7 @@ def test_readme_has_bun_and_pnpm_copy_the_package_rather_than_link_it():
 
 
 # ---------------------------------------------------------------------------
-# ---- batch 246: CITATION.cff, and README's Status held to the records ------
+# ---- batch 246: CITATION.cff, and the status page held to the records -----
 # ---------------------------------------------------------------------------
 
 def _citation() -> dict:
@@ -4490,11 +4719,23 @@ def test_citation_cff_states_no_version():
         f"release to write it and change this test with the reason")
 
 
-def _readme_status() -> str:
+def _status_page() -> str:
+    """The status record. It was README's Status section until it moved to
+    docs/STATUS.md, so that README's opening stays short; README keeps a
+    pointer, which `test_readme_status_points_at_the_status_page` holds."""
+    with open(os.path.join(DOCS, "STATUS.md"), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def test_readme_status_points_at_the_status_page():
+    """README's Status section is a pointer to docs/STATUS.md. Without it a
+    reader of README has no way to the record the two tests below hold."""
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
         text = handle.read()
     start = text.index("\n## Status\n")
-    return text[start:text.index("\n## ", start + 1)]
+    section = text[start:text.index("\n## ", start + 1)]
+    assert "(./docs/STATUS.md)" in section, (
+        "README's Status section no longer links docs/STATUS.md")
 
 
 def _section_numbers(spec: str) -> set:
@@ -4511,46 +4752,64 @@ def _section_numbers(spec: str) -> set:
 def test_readme_status_names_the_roadmap_v3_sections_still_to_build():
     """README's Status still listed §53, §57 and §59 as remaining after
     each was merged (batches 239, 235 and 238), because nothing compared it
-    with ROADMAP_v3's index. Now the sections it calls built and the ones it
-    calls still to build are exactly the index's, and between them every
-    section in the file."""
-    status = _readme_status()
+    with ROADMAP_v3's index. Now the sections the status page (README's
+    Status until it moved to docs/STATUS.md) calls built, still to build
+    and deferred are exactly the index's, and between them every section in
+    the file. DEFERRED is a marker of its own since the owner set §60 aside
+    (2026-12-27): a reader asking what is left before a release is told
+    nothing, rather than a section nobody plans. With no section still to
+    build, or none deferred, the page says so or leaves the sentence out."""
+    status = _status_page()
     with open(os.path.join(DOCS, "ROADMAP_v3.md"), encoding="utf-8") as handle:
         roadmap = handle.read()
     sections = {int(n) for n in re.findall(r"(?m)^## §(\d+)\.", roadmap)}
     not_built = {int(n) for n in re.findall(
         r"(?m)^- \*\*§(\d+)\..*\(NOT BUILT", roadmap)}
     built = re.search(r"`ROADMAP_v3\.md` ([^.]*?) are built\.", status)
-    remaining = re.search(
-        r"The sections? still to build (?:are|is) ([^.]*)\.", status)
-    assert built and remaining, (
-        "README's Status no longer says which ROADMAP_v3 sections are built "
-        "and which are still to build in the form this parses")
+    deferred = {int(n) for n in re.findall(
+        r"(?m)^- \*\*§(\d+)\..*\(DEFERRED", roadmap)}
+    assert built, (
+        "docs/STATUS.md no longer says which ROADMAP_v3 sections are built "
+        "in the form this parses")
     built = _section_numbers(built.group(1))
-    remaining = _section_numbers(remaining.group(1))
+
+    def named(what):
+        said = re.search(
+            rf"The sections? {what} (?:are|is) ([^.]*)\.", status)
+        return _section_numbers(said.group(1)) if said else set()
+
+    remaining = named("still to build")
+    set_aside = named("deferred")
     assert remaining == not_built, (
-        f"README's Status says {sorted(remaining)} are still to build; "
+        f"docs/STATUS.md says {sorted(remaining)} are still to build; "
         f"ROADMAP_v3's index marks {sorted(not_built)} NOT BUILT")
-    assert not built & remaining, sorted(built & remaining)
-    assert built | remaining == sections, (
-        f"README's Status calls these neither built nor still to build: "
-        f"{sorted(sections - built - remaining)}; and names these the roadmap "
-        f"does not have: {sorted((built | remaining) - sections)}")
+    assert set_aside == deferred, (
+        f"docs/STATUS.md says {sorted(set_aside)} are deferred; "
+        f"ROADMAP_v3's index marks {sorted(deferred)} DEFERRED")
+    named_twice = (built & remaining) | (built & set_aside) | (
+        remaining & set_aside)
+    assert not named_twice, sorted(named_twice)
+    said = built | remaining | set_aside
+    assert said == sections, (
+        f"docs/STATUS.md calls these neither built, still to build nor "
+        f"deferred: {sorted(sections - said)}; and names these the roadmap "
+        f"does not have: {sorted(said - sections)}")
 
 
 def test_readme_status_names_the_open_technical_debt_items():
     """README's Status said TECHNICAL_DEBT items 9 and 10 were open long
-    after batches 27 and 28 closed them. The items it names are now exactly
-    the ones whose headings say open, a half-open one included."""
-    said = re.search(r"`TECHNICAL_DEBT\.md` items ([^.]*)\.", _readme_status())
-    assert said, ("README's Status no longer names the open TECHNICAL_DEBT "
+    after batches 27 and 28 closed them. The items the status page names
+    are now exactly the ones whose headings say open, a half-open one
+    included."""
+    said = re.search(r"`TECHNICAL_DEBT\.md` items ([^.]*)\.", _status_page())
+    assert said, ("docs/STATUS.md no longer names the open TECHNICAL_DEBT "
                   "items in the form this parses")
     with open(os.path.join(DOCS, "TECHNICAL_DEBT.md"), encoding="utf-8") as handle:
         headings = re.findall(r"(?m)^## (\d+)\. (.*)$", handle.read())
     marked = {int(n) for n, text in headings if re.search(r"\bopen\b", text)}
     named = {int(n) for n in re.findall(r"\d+", said.group(1))}
     assert named == marked, (
-        f"README's Status names items {sorted(named)} as open; "
+        f"docs/STATUS.md names items {sorted(named)} as open; "
         f"TECHNICAL_DEBT.md's headings mark {sorted(marked)}")
 
 
@@ -4718,7 +4977,7 @@ def test_the_readme_has_the_ssh_section_its_settings_row_points_at():
     text = _doc("README.md")
     assert "\n### SSH targets\n" in text
     row = next(line for line in text.splitlines()
-               if line.startswith("| `allow_ssh_backend`"))
+               if line.startswith("| `ssh_commands`"))
     assert "(#ssh-targets)" in row
     section = text.split("\n### SSH targets\n", 1)[1].split("\n### ", 1)[0]
     for needed in ("`/ssh`", "--ssh add", "Import from ~/.ssh/config",
@@ -4739,13 +4998,12 @@ def test_the_credentials_table_names_the_third_store():
 
 
 def test_config_architecture_documents_targets_not_retired_keys():
-    """ST44: one retired entry and a section for the targets file."""
+    """ST44: a section for the targets file, and no entry for the six keys,
+    which have left the file (ROADMAP_v4 §177)."""
     text = _doc("CONFIG_ARCHITECTURE.md")
     assert "### SSH targets (`ssh_targets.json`)" in text
     headings = [line for line in text.splitlines() if line.startswith("### ")]
-    retired = [line for line in headings if "`ssh_host`" in line]
-    assert len(retired) == 1 and retired[0].endswith("-- retired")
-    for key in ("ssh_identity_file", "ssh_remote_workspace", "ssh_host_key"):
+    for key in ("ssh_host", "ssh_identity_file", "ssh_remote_workspace", "ssh_host_key"):
         assert f"### `{key}`" not in headings
 
 
@@ -4753,3 +5011,27 @@ def test_privacy_lists_both_ssh_files():
     text = _doc("docs/PRIVACY.md")
     assert "`~/.config/venastine/ssh_targets.json`" in text
     assert "`~/.config/venastine/secrets.json`" in text
+
+
+# ---------------------------------------------------------------------------
+# ---- README's pipeline diagram is the asset file ----------------------------
+# ---------------------------------------------------------------------------
+
+def test_readme_pipeline_diagram_is_the_asset_file():
+    """README shows the research pipeline as a diagram near its top, and
+    GitHub draws a `mermaid` block but not a `.mermaid` file, so README holds
+    a copy of docs/assets/research-mode-birds-eye.mermaid. Two copies drift:
+    the file still drew §10's ensemble penalty after §90 retired it.
+    So README's block is the file's text exactly, and the file is the one to
+    edit."""
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+        blocks = re.findall(r"(?ms)^```mermaid\n(.*?)^```$", handle.read())
+    assert len(blocks) == 1, (
+        f"README has {len(blocks)} mermaid blocks; this test expects the one "
+        "pipeline diagram")
+    with open(os.path.join(DOCS, "assets", "research-mode-birds-eye.mermaid"),
+              encoding="utf-8") as handle:
+        asset = handle.read()
+    assert blocks[0].rstrip("\n") == asset.rstrip("\n"), (
+        "README's pipeline diagram is not docs/assets/"
+        "research-mode-birds-eye.mermaid: copy the file into README's block")

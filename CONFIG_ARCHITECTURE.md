@@ -50,8 +50,9 @@ is no user-tier copy, no project-tier copy, and **no environment variable that
 redirects it**. That absence is a security property rather than an oversight.
 
 `settings.json` refuses `shell_approval_mode`, `ensemble_models`,
-`critic_model`, `embedder_model` and `research.granted_tools` **by name** --
-R12, E2, G7 and SQ7, each argued in `ROADMAP_v2.md` -- and the argument is
+`critic_model`, `embedder_model`, `fallback_model` and
+`research.granted_tools` **by name** -- R12, E2, G7 and SQ7, each argued in
+`ROADMAP_v2.md`, and FB2 in `ROADMAP_v4.md` -- and the argument is
 always the same shape: a project's `settings.json` beats the user's and arrives
 with a clone, so a key there would let a cloned repository set this harness's
 approval posture or point its research passes at a provider you never chose. A
@@ -62,11 +63,11 @@ those redirect *state*, and this is a shipped asset.
 
 ### The one location survives an npm update (batch 86)
 
-`config.yaml` ships inside the package, and **npm replaces a package directory wholesale** -- measured with `npm pack` and two installs into a scratch prefix: an edited `max_tokens: 31337` came back as the shipped `16000`, and the new version's `max_iterations` default arrived with it. So the rule above had a cost nobody had paid attention to: every value an npm user had chosen was discarded at each update.
+`config.yaml` ships inside the package, and **npm replaces a package directory wholesale** -- measured with `npm pack` and two installs into a scratch prefix: an edited `max_output_tokens: 31337` came back as the shipped `16000`, and the new version's `max_steps` default arrived with it. So the rule above had a cost nobody had paid attention to: every value an npm user had chosen was discarded at each update.
 
 The fix is a merge, **not a second location**. `config_update.py` keeps the pristine copy of the installed version and a mirror of the user's own file in `~/.config/venastine/config-state/`, and after an update it re-applies the difference onto whatever npm has just written. The live document is still the one inside the harness, still resolved from `__file__`, still with no variable that redirects it -- the state directory holds HISTORY, which is state, and state has always been redirectable here. A reader who finds a `config.yaml` under the home directory and concludes the user tier is back has found the mirror, which nothing reads at startup. A merge that stops part way is finished by the next launch: the bytes the new version shipped are staged in that directory before `config.yaml` is touched, and a retry reads those rather than a file that may already hold the merge (ROADMAP_v3 §119).
 
-Two consequences worth stating. Keys the user never touched adopt the new version's defaults, and keys the new version adds arrive at theirs -- the merge starts FROM the shipped file, so that half needs no code. And the nine AUTHORITY keys are restored like any other, each one named in the report the launch prints: an update must neither silently loosen nor silently tighten the posture, and the file surviving is the status quo.
+Two consequences worth stating. Keys the user never touched adopt the new version's defaults, and keys the new version adds arrive at theirs -- the merge starts FROM the shipped file, so that half needs no code. And the AUTHORITY keys are restored like any other, each one named in the report the launch prints: an update must neither silently loosen nor silently tighten the posture, and the file surviving is the status quo.
 
 ### Read once, at startup
 
@@ -88,12 +89,12 @@ until the next launch.
 
 ### The keys marked AUTHORITY
 
-Nine keys decide what the harness may do to its host, or name a provider it
-sends your content to. Nothing *unattended* can change them -- not a tool
+The keys marked AUTHORITY decide what the harness may do to its host, or name a
+provider it sends your content to. Nothing *unattended* can change them -- not a tool
 call, not a settings file, not an environment variable.
 `config_schema.HARNESS_AUTHORITY_KEYS` is the machine-readable list, and a
-test holds it against `security/posture.Posture`'s fields and the five
-by-name `settings.json` rejections. (Four ROADMAP markers, five keys:
+test holds it against `security/posture.Posture`'s fields and the six
+by-name `settings.json` rejections. (Five ROADMAP markers, six keys:
 `critic_model` and `embedder_model` share SQ7.)
 
 **Batch 84 gave `/config` a route to them, behind a confirmation.** Until
@@ -111,8 +112,8 @@ This said "the file tools refuse the harness install tree", and they do not:
 `security/protected_paths.PROTECTED_SEGMENTS` is `{".venastine"}`, so
 `file_ops._protected_path_error` denies a path carrying that segment and
 returns None for `<install>/config.yaml`. The control that actually holds is
-weaker and still real — `write` and `edit` ship **denied** in
-`tool_permissions` and cannot be enabled at runtime, and `protected_paths`
+weaker and still real — `write` and `edit` ship **disabled** in
+`tools` and cannot be enabled at runtime, and `protected_paths`
 makes a workspace that overlaps the harness tree a *startup error*, so the
 install tree is never inside the workspace and a write there is
 approval-gated rather than auto-approved. `protected_paths.py` says why the
@@ -121,7 +122,9 @@ none.
 
 The compensating control is that the confirmation says what the key
 PERMITS, not "are you sure": `config_edit.AUTHORITY_EFFECT` carries one
-sentence per key and a test fails if a key has none. And the change still
+sentence per key and a test fails if a key has none. (`sandbox_pass_proxy`
+shows its sentence as a warning and is written without the question:
+`config_edit.WARNED_KEYS`.) And the change still
 does not take effect in the running process -- it is written to the file
 and applied by relaunching, so the frozen posture is never edited under a
 session that has already read it.
@@ -130,6 +133,43 @@ session that has already read it.
 `settings.json`, and the worst it can do is spend more of a provider you
 already chose -- the line `core/config_loader.py` draws between authority and
 cost.
+
+### Settings, groups and names (ROADMAP_v4 §177)
+
+Every setting has a group, a level (everyday or advanced) and a one-line summary in
+`config_catalog.py`, and `/config` lists them all, so none has to be known by name or
+edited in the file. `config.yaml` is written in the same twelve groups.
+
+About twenty settings changed their names, and pairs of switches became one word. The
+constants `config.py` publishes kept theirs (`config_schema.CONSTANTS`), because run
+records compare by them. `config_moves.py` is the one table from old names to new: the
+update reads both versions' files through it before comparing them, the loader reads an
+old name as the new one and the launch says so, and `/config` finds a setting by
+either. Where a file holds both and they differ, a security setting takes the stricter
+value and any other takes the one under its new name. The entries below carry the new
+names; prose from before may use an old one where it tells what happened.
+
+What the harness ships knowing about models and websites is in `facts.yaml`, beside this
+file's subject and not part of it: eleven tables, 195 values, that a release corrects.
+`models` and `sites` in `config.yaml` hold only what a person changed. When the tables
+were keys, one edited entry kept the whole table from ever being corrected again.
+
+### The guided setup's draft, and what an update leaves behind (ROADMAP_v4 §178)
+
+The installer collects choices in a `config_edit.Draft`: the document's text with each choice
+spliced in, held in memory, and read by `/config`'s own catalogue and editors while the setup
+is open. Its one write goes through the same checks as `/config`'s. If the file was saved by
+something else meanwhile, the choices are put onto that file, and a setting that was itself
+changed there stops the write.
+
+The update merge saves what it did as data too: `changes.json`, beside its other records in
+`~/.config/venastine/config-state/<install>/`, with the settings added, the defaults that
+moved under somebody who had not set them, and the settings that were renamed. The setup reads
+it to decide whether an update is worth a question, and deletes it once it has been seen. Two
+updates in a row are merged into one record.
+
+`venastine --set name=value` is a draft with nobody at the screen. It refuses the keys marked
+AUTHORITY, because there is no one to ask.
 
 ### Two values with no key in the file
 
@@ -192,6 +232,7 @@ list which is a decision rather than an omission.
 - [File-ops workspace (ROADMAP §6)](#file-ops-workspace-roadmap-6)
 - [/init (ROADMAP_v2 §24)](#init-roadmap_v2-24)
 - [MCP teardown (ROADMAP_v2 §37 F6, #64)](#mcp-teardown-roadmap_v2-37-f6-64)
+- [Plugins (ROADMAP_v4 §166)](#plugins-roadmap_v3-94)
 - [Network limits (ROADMAP_v3 §53)](#network-limits-roadmap_v3-53)
 - [Reading web pages and PDFs (ROADMAP_v3 §92)](#reading-web-pages-and-pdfs-roadmap_v3-92)
 - [Presets (ROADMAP_v3 §141)](#presets-roadmap_v3-141)
@@ -207,28 +248,29 @@ list which is a decision rather than an omission.
 
 ## Model and loop
 
-### `model_name`
+### `default_model`
 
 --- Model / loop settings -- these were missing; call_model, RunAgentLoop,
 and database.py all depend on them ---
 
-### `max_tokens`
+### `max_output_tokens`
 
 Per-call output ceiling. Raised from 4096 in ROADMAP_v2 §16: on current
-Anthropic models max_tokens caps THINKING PLUS RESPONSE TEXT together, so
+Anthropic models max_output_tokens caps THINKING PLUS RESPONSE TEXT together, so
 4096 truncated answers mid-sentence as soon as reasoning effort was
 enabled. There is no default cumulative budget for it to interact with any
 more (batch 27, #4): spend is uncapped unless settings.json
 max_token_budget says otherwise.
 
 A reply that reaches it is reported since ROADMAP_v3 §104 (batch 289), in
-every provider's spelling: a chat turn ends `[stopped early: max_tokens --
-the reply reached the 16,000-token output ceiling (max_tokens in
+every provider's spelling: a chat turn ends `[stopped early: max_output_tokens --
+the reply reached the 16,000-token output ceiling (max_output_tokens in
 config.yaml)]`, a research pass's JSON answer it cut is used only if it
 still parses and otherwise fails the pass naming this key, and a resume
-after raising it asks the pass once for the whole answer. It is the remedy
+after raising it asks the pass once for the whole answer. It was the remedy
 for a JSON pass that answers for many claims in one call until §104's
-batching (OC2) is built.
+batching (OC2) was built in batch 350; `research_claims_per_call` is the
+other half now.
 
 32,000 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure; 16,000
 from batch 16 until then. Nothing clamps it to a model, so a model capped
@@ -242,19 +284,23 @@ number -- and a cut reply's message names the figure that call was sent.
 
 ## Loop control
 
-### `max_iterations`
+### `max_steps`
 
 Raised from 20 in batch 16 (#45): this is THE default step ceiling -- the
 `or config.MAX_ITERATIONS` fallback at every agent-shaped call site, the
 value an invalid `max_steps:` frontmatter field is repaired to, and the
 ceiling of every chat turn and research pass that does not name its own.
 
-100 since batch 302 (ROADMAP_v3 §127, OC9), the owner's figure, one key for
-chat turns and research passes alike; 50 from batch 16 until then. The fetch
-cache's entry cap (`tools/builtin/_net_common.MAX_ENTRIES`, §52 RB6) is
-derived from it -- one pass makes at most this many calls, and a redirecting
-fetch keeps two keys -- so it rose with it, to 208, and a test holds the
-relation rather than the number. A value set above 104 outgrows that cap.
+250 since batch 369 (ROADMAP_v3 §127, OC13), the owner's figure, one key for
+chat turns and research passes alike; 100 from batch 302 and 50 from batch
+16. A step is one reply from the model, and a reply can call several tools.
+A research pass that reaches the ceiling with nothing written fails the run,
+so the ceiling is also how much a pass can read before it must answer. The
+fetch cache's entry cap (`tools/builtin/_net_common.MAX_ENTRIES`, §52 RB6)
+is derived from it -- a pass that asks for a page a step makes at most this
+many calls, and a redirecting fetch keeps two keys -- so it rose with it, to
+512, and a test holds the relation rather than the number. A value set above
+255 outgrows that cap.
 
 ### `model_call_max_retries`
 
@@ -373,11 +419,11 @@ what it did before §59. `/agent <name>` reaches every agent, listed or not.
 
 ## Deep research pipeline
 
-### `max_pipeline_retries`
+### `research_revision_rounds`
 
 max revise/re-validate loop iterations per claim before fallback
 
-### `max_json_retries`
+### `research_format_retries`
 
 max corrective follow-up attempts when a pass returns malformed JSON
 
@@ -386,6 +432,116 @@ max corrective follow-up attempts when a pass returns malformed JSON
 Since batch 267 the same budget covers Pass 1 and Final synthesis coming back with no
 text at all: each is asked again that many times, then the pass fails (ROADMAP_v3 §95,
 RO6 amended).
+
+### `research_claims_per_call`
+
+How many claims Passes 3a, 3b, 4, 6a and 6b ask about in one call (ROADMAP_v3 §104, OC2,
+batch 350). Shipped **20**.
+
+Each of those passes answers for every claim it is given in one reply, and a long run's reply
+outgrew the provider's output ceiling: the researcher's Pass 3a grounded 63 claims in one
+answer and was cut at character 36,142. Since OC1 a cut answer fails the pass at once, naming
+`max_output_tokens`; this is the other half of the remedy, a smaller question. More claims than this
+are split into batches, run one after another (OC12), each claim with the others that name
+the same entity first, and a batch the ceiling still cuts is asked again as two halves, once.
+
+**20 is the proposal's number, and it is measured against the ceiling, not the model.** A
+stored 77-claim run's grounding answer was 26,812 characters, about 350 per claim, and the
+researcher's 63-claim answer was cut past character 36,142, at least 570 per claim. At those
+rates 20 claims is 7,000 to 11,500 characters, a few thousand tokens under the 32,000-token
+ceiling, which leaves the rest for thinking where a provider counts both against it. A run
+of 20 claims or fewer asks exactly what it asked before: one call, the same input.
+
+**0 turns batching off**: every claim in one call, and a cut answer fails the pass as OC1
+says, with no halves. Raising it trades calls for size; lowering it below about 10 mostly
+adds calls, since Pass 3a then researches more shared entities in more than one batch.
+
+A run records the number it used in its settings (`limits.research_claims_per_call`), so two
+runs compared under §115 say whether they were batched alike, and a resume continues with
+the claims a failed batch was asked about, whatever this number is now (OC11).
+
+### `plan_wider_queries`
+
+ROADMAP_v3 §112 (LG4, LG21, LG22). Whether Pass 0's plan also writes three to six searches
+for work on the same problem in other fields, and Pass 1 is told to try them. Lines of research
+that solve one problem often do not cite each other, because each has its own words for it, so a
+search in the question's own words does not find them.
+
+The plan is told to take the question's own subject out of it first and then to write one search
+for each other field that meets what is left. That order matters: asked only to use another
+field's words, a live model wrote searches of the question's own field.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: it changes what every run reads, and no graded
+study has shown the answers are better for it (§115). It costs Pass 1 up to six more searches and
+whatever they lead it to read, for each ensemble candidate. `docs/STUDIES.md` says how to run a
+study; its `with-wider-queries` arm sends exactly what this does, and is refused while this is on.
+The trace says how many searches the plan wrote. A resumed run whose plan holds none is told of none.
+
+### `read_whole_sources`
+
+ROADMAP_v3 §116 (QA3, QA5, QA6). Whether Pass 1 is also told to read the whole of each source its
+answer relies on, and to search for a citation it has in mind rather than write it from memory.
+Left to itself a model often opens a paper, reads one page and goes on.
+
+The same words say how to do that within what a pass is given. A page is 10,000 characters, so a
+long paper is several, and it is told to ask for all that are left in one reply. A pass has no time
+limit but stops at `max_steps` replies, and a draft that has not been started by then fails the
+run, so it is told to choose its sources, read those whole, and write.
+
+Then it is asked. Once the draft is written the harness lists each document the pass opened and did
+not read to its end, with the offsets left, and asks for the pages the answer relies on and the whole
+answer again. It asks once, and not at all when nothing was left unread or when a ceiling or the spend
+cap ended the draft. The first draft stands if the
+model reads nothing more, or does not finish, or replies with a remark instead of a draft, so a run is
+never worse off for the ask; the trace says what was unread and which draft stands.
+
+On the one model it was tried on, an inexpensive one at low effort, four runs opened 27 documents longer
+than a page and had read none of them whole when their drafts were written. After the ask they had read
+17 whole. The ask was between a seventh and a third of what each pass sent.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown the answers are better for
+it (§115), and every page read is sent again with each later reply of the pass. `docs/STUDIES.md`
+says how to run a study; its `with-whole-sources` arm sends exactly what this does, the ask included, and is refused
+while this is on.
+
+### `read_pages_together`
+
+ROADMAP_v3 §106 (SO4, SO8). Whether the three passes that read sources, 1, 3a and 6b, are also told to
+ask for all the pages they need of a long document in one reply. `fetch_url` hands a document over
+10,000 characters at a time, and a pass that asks for one page, reads it and asks for the next sends
+everything before it again each time. How much of a document to read is left to the pass:
+`read_whole_sources` is the setting that asks for more reading. With both on, Pass 1 is given both.
+
+The one model it was tried on, an inexpensive one at low effort, did as it was told about half the time,
+almost all of it in Pass 1, and asked for more pages of a document than runs without it had gone on to
+read. So it saves replies, and it is not shown to save tokens.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown what it does to a run (§115).
+`docs/STUDIES.md` says how to run a study; its `with-pages-at-once` arm sends exactly what this does, and
+is refused while this is on. The study's results set the arm's tokens beside its pipeline run's on the
+same passes, which is the measurement this one is missing.
+
+### `recheck_conclusions`
+
+ROADMAP_v3 §111 (DG3, DG11-DG14). Whether a conclusion that rests on a weak claim is revised once more.
+Pass 2 records which claims each claim uses as premises. With this on, once the 6a/6b loop is over, every
+`synthesis` or `speculative` claim still above LOW that names a LOW or UNVERIFIED claim as a premise goes
+back through Passes 6a and 6b, told which premise, how it reads now and what limited it. 6a is asked to say
+what is left of the claim if the premise is false: to state the condition it depends on, or put that on the
+part that needs it. A claim that does not use the premise is to come back unchanged.
+
+**It never lowers a tier for a premise.** The links are a model's: measured on one inexpensive model, about
+four in five of a conclusion's name something it draws on, and about half something it needs. That is
+enough to have the claim looked at again and not to score it. 6b's critic does score the conclusion, as it
+does any revised claim, so a tier can fall for what the critic finds.
+
+It happens once a run and costs one more round of the two passes, in a run that has such a conclusion. The
+trace says which claims went back and why, or that none did, and `02_claims.json` gives each claim's
+`rechecked_for`.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule: no graded study has shown a report is better for it (§115).
+Its study arm is `with-rechecked-conclusions`, which sends exactly what this does, starts where its pipeline
+run's loop ended, and is refused while this is on.
 
 ## Spend cap (batch 27, #4)
 
@@ -469,7 +625,7 @@ ensemble_models:
 
 ## Sampling-parameter support (ROADMAP_v2 §16 prerequisite)
 
-### `models_rejecting_sampling_params`
+### `models_rejecting_sampling_params`  (in `facts.yaml`)
 
 Models that reject temperature/top_p/top_k. Current Anthropic models
 removed these parameters outright (any value returns HTTP 400); Sonnet 5
@@ -508,6 +664,20 @@ the generator, so a model isn't checking its own output for errors.
 None means every pass uses the same provider/model — no special routing.
 Example to enable: {"provider_name": "OPENAI", "model": "gpt-5.1"}
 
+## The second model (ROADMAP_v4 §180)
+
+### `fallback_model`
+
+The model a turn or a research pass goes on with when its own provider stops
+a reply for its content. It is sent the same request once, unchanged, and
+answers until that turn or pass ends. None -- the default -- means the turn
+ends there and says why.
+
+`config.yaml` ONLY, with no settings.json key (FB2): it is sent the whole
+conversation, so choosing it is a grant. `/fallback` writes to the user-tier
+store in core/pipeline_models.py, which OUTRANKS this.
+Example: {"provider_name": "OPENAI", "model": "gpt-5.1"}
+
 ## Embedder routing (ROADMAP_v2 §45, SQ2/SQ7)
 
 ### `embedder_model`
@@ -524,7 +694,7 @@ claim text and fetched page text to whoever is named. `/embedder` writes
 to the user-tier store in core/pipeline_models.py, which OUTRANKS this.
 Example: {"provider_name": "OPENAI", "model": "text-embedding-3-small"}
 
-### `similarity_calibration`
+### `similarity_calibration`  (in `facts.yaml`)
 
 Asymmetric embedders score materially worse without their prefixes and
 produce NO ERROR AT ALL when they are missing, which is why this is a
@@ -548,13 +718,13 @@ unlisted takes DEFAULT_SIMILARITY_CALIBRATION. The RAW cosine is always
 recorded beside the calibrated score, so a bad row here is visible in
 the artifact and fixable after the fact rather than baked in.
 
-### `default_similarity_calibration`
+### `default_similarity_calibration`  (in `facts.yaml`)
 
-### `embedder_prefixes`
+### `embedder_prefixes`  (in `facts.yaml`)
 
 ## Source authority: domain classes (ROADMAP_v2 §45, SQ4)
 
-### `domain_authority_classes`
+### `domain_authority_classes`  (in `facts.yaml`)
 
 What a source is worth before anything is known about the specific page.
 Two tables, deliberately: a CLASS carries the number, and a SUFFIX names
@@ -590,7 +760,7 @@ an unrestricted registry, small bump
 
 == generic_commercial, for an unknown host
 
-### `domain_authority_suffixes`
+### `domain_authority_suffixes`  (in `facts.yaml`)
 
 host suffix -> class. Longest suffix wins, so `blogs.nature.com` can be
 listed separately from `nature.com` if it ever needs to be.
@@ -648,7 +818,7 @@ It is new data at rest, so it has a switch and PRIVACY.md says what it
 holds. Turning it off costs the audit trail, not the scores: the corpus
 still exists in memory for the run that computes them.
 
-## The report (ROADMAP_v3 §110, AD2)
+## The report (ROADMAP_v3 §110, AD2, AD4)
 
 ### `report_style`
 
@@ -674,6 +844,29 @@ default (batch 285).
 A cosmetic key, and not an authority key: it changes which of two files a
 run already wrote is called the report, and nothing the harness may call
 or run.
+
+### `synthesis_outline`
+
+ROADMAP_v3 §110 (AD3, AD4). Whether final synthesis is given the outline of
+the draft its claims were taken from: the draft's headings in order, and
+under each the ids of the claims made there. It is told to follow the
+argument the draft made rather than arrange the claims afresh. Without it
+the synthesis sees the claims as a flat list and never the draft, which is
+how a report comes to lose the order a reader needs to reject one step and
+know what falls with it.
+
+OFF BY DEFAULT, and not because of what it costs: an outline is a line for
+each heading and an id for each claim. It changes the text of every report,
+and no study has shown the reports are better for it. The rule for such a
+change is §115's: a graded study first. The owner chose a setting over
+waiting for one (batch 365), so the study decides the default and a reader
+who wants the draft's order can have it now. `docs/STUDIES.md` says how to
+run one; its `with-outline` arm sends exactly what this does, and is refused
+while this is on, since every run would then be that arm.
+
+It changes the synthesis only. `01_annotated_draft.md`, `report_style` and
+the claims are what they were. The run's settings record says when it was
+on.
 
 ## Scholarly authority: OpenAlex (ROADMAP_v2 §45, SQ5/SQ9)
 
@@ -735,7 +928,7 @@ is not scored as though it had a bad one.
 
 ### `scholar_author_weight`
 
-### `scholar_venue_credit`
+### `scholar_venue_credit`  (in `facts.yaml`)
 
 Venue credit. A preprint scores lower than a comparable published paper
 -- generally, not strictly, which is why it is a weight and not a gate.
@@ -768,9 +961,111 @@ renormalise, rather than being scored as low impact.
 A retracted paper is not evidence, whatever its venue or citation count
 -- and a heavily cited retraction is the most dangerous shape there is.
 
+## The lineage of a run's papers (ROADMAP_v3 §112)
+
+Read only while `scholar_lookup` is on: the Lineage stage after Pass 1
+asks OpenAlex through the run's own lookup, so each of these bounds
+requests the run spends of the same budget Pass 3a's scoring spends.
+Measured keyless (2026-12-20): a seed's record costs no credit, a list
+request one, and five seeds at these numbers took about six of the
+1,000 a day. Run settings record them all, because two runs that
+differ in them list different works or groups.
+
+### `lineage_max_seeds`
+
+How many of the papers the run read or cited become seeds, the most
+cited kept (LG9, the owner's choice). Each seed costs one request for
+its citers and its share of the references' requests.
+
+### `lineage_citers_per_seed`
+
+How many of a seed's citing works are kept, the best of its 200 most
+cited by OpenAlex's own percentile or else citations per year (LG8).
+Twenty because the measured order changed four or five of the best
+twenty against the raw count, and the kept citers' references are
+the next request: 4.6 kB a row.
+
+### `lineage_field_works`
+
+How many works the report lists that the kept citers cite and no seed
+does. 0 lists none and still writes `lineage.json`.
+
+### `lineage_field_min_citers`
+
+How many of the kept citers must cite a work before it is listed. At
+three, five seeds' 58 citers left 433 candidates; the list is the
+most cited of them, so this is a floor, not the cut.
+
+### `lineage_group_min_share` and `lineage_group_min_works`
+
+When two of the run's papers count as one literature (LG11): the works
+around them -- a paper, its references, its kept citers and what those
+cite -- share at least `lineage_group_min_works`, and at least
+`lineage_group_min_share` of the smaller set. Both must hold. The check
+for one work that holds a group together (LG15) uses the same two.
+
+**Change them only to experiment** (LG14, the owner's choice: keys, with
+this said). They are measured values rather than preferences, and no
+others are supported. Over 24 topics of six papers each, how many
+topics stayed in one group, and how many of 132 pairs of topics stayed
+apart when put together:
+
+| share | 1 work | 3 works | 5 works | 10 works | 20 works |
+|---|---|---|---|---|---|
+| 0 | 23, 35 | 23, 92 | 23, 101 | 23, 113 | 18, 126 |
+| 0.01 | 23, 112 | 23, 118 | 23, 119 | 23, 121 | 18, 127 |
+| 0.015 | 22, 115 | 22, 123 | 22, 125 | 22, 126 | 16, 128 |
+| **0.02** | 22, 120 | 22, 125 | **22, 129** | 22, 129 | 16, 129 |
+| 0.03 | 22, 124 | 22, 127 | 22, 130 | 22, 130 | 16, 130 |
+| 0.05 | 20, 128 | 20, 129 | 20, 131 | 20, 131 | 16, 131 |
+| 0.1 | 15, 131 | 15, 131 | 15, 131 | 15, 131 | 13, 131 |
+
+So from 0.015 to 0.03 with 3 to 10 works the groups hardly change, and
+outside that they stop being reliable, in a known direction: lower,
+unrelated fields run together; at 0.05, or at 20 works, one subject
+breaks into pieces. Groups from two runs with different values cannot
+be compared. `lineage.json` records both, and every pair's overlap, so
+a reader can see how near a pair was to the line.
+
+### `lineage_nearby_groups`
+
+How many lines of work the report lists around the run's papers (LG18,
+the owner's choice of one key): groups of all the works the stage asked
+about that cite the same literature and hold still when a fifth of the
+works is left out. Twelve because the owner asked for every group and no
+topic measured had more; past it the report counts the rest, and
+`lineage.json` has them all. 0 turns the grouping off, and the
+references are then asked for without their own reference lists. On, it
+adds no request: only longer answers, about 4.6 kB a reference, and a
+second or so of work where a run's papers have hundreds of works around
+them.
+
+The rule's own numbers are not here (LG20). They were measured together
+over 24 topics, no others were, and `lineage.json` records them.
+
+### `completeness_lineage`
+
+ROADMAP_v3 §112 (LG4, LG21). Whether Pass 3c, which asks what a complete
+answer would need, is given the lineage and asked what is missing from it: a
+line of work the run read nothing in, a work the field cites and these papers
+do not, or a literature that is not there at all, which it is told to search
+for. What it names becomes a coverage gap, which the assumption audit reads
+and the report discloses. It still sees nothing of the answer itself.
+
+It does nothing while `scholar_lookup` is off, because a run then has no
+lineage, and the trace and `/doctor` say so. A run whose papers OpenAlex does
+not know has none either: the pass is asked all the same to look for
+literature that is missing, and the trace says it was given no lineage.
+
+OFF BY DEFAULT, by `synthesis_outline`'s rule. No graded study has shown the
+report is better for it (§115). `docs/STUDIES.md` says how to run one; its
+`with-lineage` arm sends exactly what this does, and is refused while this is
+on. It spends no OpenAlex request: the lineage is already built. Nothing in it
+is scored (LG3), whatever this says.
+
 ## Reasoning effort (ROADMAP_v2 §16; default changed batch 25, #139)
 
-### `default_effort`
+### `effort`
 
 The default effort level requested when the user has not chosen one.
 
@@ -784,7 +1079,7 @@ by silence: known non-reasoning models are listed there with an EMPTY
 level set, which effort_for() treats as authoritative and drops the
 level cleanly instead of sending a parameter that would 400.
 
-### `model_effort_levels`
+### `model_effort_levels`  (in `facts.yaml`)
 
 Fallback effort levels for providers whose APIs expose no capability
 endpoint (every OpenAI-compatible provider, and Google). ANTHROPIC is NOT
@@ -801,9 +1096,9 @@ Incomplete on purpose (same posture as MODELS_REJECTING_SAMPLING_PARAMS):
 an unlisted non-reasoning endpoint still fails loud, and the fix is one
 line here or `--effort auto`.
 
-### `default_effort_levels`
+### `default_effort_levels`  (in `facts.yaml`)
 
-### `google_thinking_budgets`
+### `google_thinking_budgets`  (in `facts.yaml`)
 
 Google expresses reasoning depth as an integer token budget rather than an
 enum, so a level has to be mapped to a number at the boundary. -1 is the
@@ -946,7 +1241,7 @@ Before §142 such a path asked as any outside path does, and the question named 
 
 `ask` or `refuse`; shipped `ask` (ROADMAP_v3 §143, HK2, batch 331). What `write` and `edit` do with a file git runs on this machine at a commit, outside every sandbox: anything in the folder `core.hooksPath` names when that is not under `.git`, anything in a `.husky` folder, pre-commit's `.pre-commit-config.yaml`, and lefthook's configuration files (`security/git_hooks.py` holds the list).
 
-Before §143 such a write ran unasked wherever writes inside the workspace did -- `.git` was the only part of a repository refused -- and the next commit ran it on the host. `ask` asks every time, whatever `tool_approvals` says, with the warning mark §142 introduced and a notice saying why; `refuse` refuses it before anyone is asked, and again in the handler. `read` is unaffected. A shell command naming such a file asks under either answer, and the container mounts the ones that exist read-only beside `.git` while `allow_git_writes` is off.
+Before §143 such a write ran unasked wherever writes inside the workspace did -- `.git` was the only part of a repository refused -- and the next commit ran it on the host. `ask` asks every time, whatever `tools` says, with the warning mark §142 introduced and a notice saying why; `refuse` refuses it before anyone is asked, and again in the handler. `read` is unaffected. A shell command naming such a file asks under either answer, and the container mounts the ones that exist read-only beside `.git` while `allow_git_writes` is off.
 
 **An AUTHORITY key** in the frozen posture, and a preset key on the `order` scale: hardened sets `refuse` (HK6).
 
@@ -962,14 +1257,25 @@ max lines per read call
 
 max chars per read call
 
-It is also the bound on an MCP tool's whole result (ROADMAP_v3 §84, A79,
+### `max_tool_output_chars`
+
+The bound on what any other tool returns. It was `max_read_chars` until
+ROADMAP_v4 §177 split the two, and an update gives both the value the one
+key had.
+
+It is the bound on an MCP tool's whole result (ROADMAP_v3 §84, A79,
 batch 225). The server's text is cut at it with a note giving the size it
 had, a structured payload is kept whole if it fits in what the text left
 and dropped with a note if not, and a word the cut splits goes too, so the
-redactor never sees half a credential. One key and not a second one,
-because the compaction headroom check (`compaction_min_headroom_tokens`,
-below) measures one read against this number, and an MCP result is a read
-for that purpose.
+redactor never sees half a credential. The compaction headroom check
+(`compaction_min_headroom_tokens`, below) measures one read against the
+larger of the two keys, since an MCP result is a read for that purpose.
+
+And on a plugin tool's result (ROADMAP_v4 §166, PN60), for the same reason.
+That one is a JSON object of the plugin's own design, so it is shortened
+inside its fields rather than cut as text: small fields whole, the start of a
+long text, the first items of a long list, and `result_cut` saying what is
+missing (`core/plugin_result.py`).
 
 ### `max_image_bytes`
 
@@ -1037,7 +1343,7 @@ by -- this repository's own hub is about 3,300 lines.
 
 ## MCP teardown (ROADMAP_v2 §37 F6, #64)
 
-### `teardown_budget_s`
+### `shutdown_wait_s`
 
 ONE shared wall-clock budget for the whole goodbye -- polite close,
 force-cancel, loop-thread join -- replacing three sequential 15-second
@@ -1064,7 +1370,7 @@ each Streamable HTTP server-sent event whole and fails the call when one
 exceeds `max_sse_event_size`; 2.2.0, on the httpx2 it installed, had no
 limit at all. A result a server STREAMS is one event, so for those this is
 the memory one result can take before the harness sees it -- a bound on
-the transport, NOT on what reaches the model. That one is `max_read_chars`,
+the transport, NOT on what reaches the model. That one is `max_tool_output_chars`,
 applied to the whole result since batch 225 (A79).
 
 WHICH RESULTS IT COVERS, measured rather than read (batch 208). A server
@@ -1090,7 +1396,51 @@ Read per connection by `mcp_client/client.py`, which passes it on BOTH
 Streamable HTTP branches, because a bare URL takes the SDK's default. The
 legacy "sse" transport keeps the SDK's fixed 1 MiB: `sse_client` takes no
 size. An ordinary key rather than harness authority, like
-`max_read_chars`: it is a resource bound, not a permission.
+`max_tool_output_chars`: it is a resource bound, not a permission.
+
+## Plugins (ROADMAP_v4 §166)
+
+Three keys, all harness authority (PN10, PN11, PN25): one decides whether any third party's
+skills and agents reach a system prompt, one whose repository `/plugin install` calls reviewed,
+and one whether a plugin's code runs in a container or as a process on this computer. A
+plugin's OWN settings are not keys here and never can be: each plugin declares them in its
+manifest and `/plugin config` keeps your values beside the install (PN6). That is the owner's
+rule, so that no plugin can add a key to this file or steer the parser that reads it.
+
+### `plugins_enabled`
+
+`true`. The owner's default (batch 249): `/plugin install` works out of the box, and the trust
+modal is the gate. `false` hides every installed plugin without uninstalling one, which is the way
+back from a plugin that breaks startup. A hosted deployment loads none whatever this says,
+because one install there would be every visitor's. With it off, `/plugin` answers only its bare
+listing and `uninstall`. Read at call time from `config`, so `/config` applies it at the next
+launch, like every other key.
+
+### `plugin_marketplace`
+
+`YahyaHammad/Venastine-Research-Harness`, as `owner/name`, validated at launch: anything else would
+be pasted into an API path. Installs come from that repository's DEFAULT branch, resolved to one
+commit at install time, so the files installed are one merged state of it; every file is then
+checked against that commit's git blob hash. A fork points this at its own marketplace, and the
+trust modal calls whatever repository it names reviewed -- which is why it is an authority key.
+
+### `plugin_tool_isolation`
+
+`container`, the owner's default (batch 249): each plugin's tools in a container of their own,
+from `sandbox_image` through the shell's own argv builder, so a plugin can never run
+laxer than a shell command, and never in an image it names. `process` is the fallback the
+owner asked for, allowed on every platform: each plugin's own process, with its dependencies
+built for this Python. On Linux the runner confines itself with Landlock and seccomp to what
+the project granted, or refuses every call (PN25); elsewhere nothing confines it, and the trust
+modal says so. A plugin's dependencies are built for one or the other, so changing this means
+reinstalling any plugin that has them; its tools say so rather than run on the wrong build.
+Since batch 251 the key covers a plugin's MCP servers too (PN30): each server is a container of
+its own, or a process behind the same walls, started by the same launcher.
+A plugin that contacts something is held to its hosts in both (PN61, PN65): its container or, on
+Linux, its process has an empty network, and `core/plugin_connector.py` makes each connection from
+outside it. `process` on Linux needs user namespaces for that. Ubuntu 24.04 does not allow them to
+an ordinary program as shipped, so a plugin with contacts is refused there and `container` is the
+answer. There is no key for it: a plugin's list is its manifest's and your yes.
 
 ## Network limits (ROADMAP_v3 §53)
 
@@ -1228,7 +1578,7 @@ A research run records it with the rest of its settings (ROADMAP_v3
 since batch 315: two runs that differ in it read different pages, so
 `--compare-runs` refuses them as runs whose settings differ.
 
-### `network_host_min_interval_s`
+### `site_request_gap_s`
 
 1.0 (ROADMAP_v3 §107, OA2, the owner's answers). The shortest gap, in
 seconds, between the starts of two requests a tool sends to one host:
@@ -1253,11 +1603,10 @@ not which.
 between security and working with existing projects, and moving to a stricter
 or a looser one meant editing this file key by key. A preset is a fixed value
 for every key it covers -- the eighteen frozen-posture keys, the
-`tool_permissions` entries that ship false, and `tool_approvals` `write` and
-`edit` -- and `config_schema.PRESETS` holds all three: `default` is the
+entries of `tools` that ship disabled -- and `config_schema.PRESETS` holds all three: `default` is the
 shipped values (a test holds the two together), `hardened` turns on every
 protection that ships off because it was measured to break a setup and asks
-before every shell command, write and edit, and `permissive` turns on read,
+before every shell command, and `permissive` turns on read,
 write, edit and shell with their sessions, runs a contained command unasked
 and lets the agent write `.git` -- never the host fallback or its
 auto-approve.
@@ -1289,18 +1638,39 @@ name: a project's settings beat the user's, and a cloned repository naming
 
 auto-detect if empty
 
-### `allow_insecure_sandbox_fallback`
+### `host_commands`
 
-explicitly enable subprocess fallback
+`disabled`, `ask` or `allowed` (ROADMAP_v4 §177, CV5). Anything but `disabled` permits a
+native shell running as the user with full file and network access. Frozen at launch.
+Required for all native execution, including reads, sessions and fallback. Private hosted
+sessions permit only fallback and shared deployments refuse the shell tools.
 
-### `auto_approve_sandbox_fallback`
+`allowed` runs ordinary host commands unprompted even under `always`. Under `ask`, each
+host command requires a matching approval and is refused under `never`. Root checks, protected
+paths, Git hooks and stricter agent policies retain their effect.
 
-auto-approve fallback runs (no per-run prompt)
+### `host_fallback`
 
-### `allow_wsl_backend`
+Requires host access. Only an omitted backend can fall back when no runtime answers.
+An explicit container request fails closed. A command failure never retries on the host.
+
+### `host_inherit_environment`
+
+Host commands inherit PATH and environment variables that may include credentials, except
+for harness control variables. Windows executable lookup protection remains.
+
+### `host_no_limits`
+
+Host commands run without the Unix CPU, memory and file-size limits. The wall-clock timeout,
+process cleanup and disk monitoring remain. One switch was this and the one above until
+ROADMAP_v4 §177 (CV6), so somebody whose tools need their PATH had to give up the limits too.
+
+### `wsl_commands`
 
 ROADMAP_v3 §49, slice 3 (SS35). Whether the agent may ask for a command
-to run in a WSL distribution instead of the container. Ships `false`, and
+to run in a WSL distribution instead of the container: `disabled`, `ask` or
+`allowed`, which also skips the prompt for ordinary commands under `tiered`,
+`contained` and `classified`. Root commands still ask. Ships `disabled`, and
 is part of the frozen posture -- so no tool call, `settings.json` at
 either tier, environment variable or slash command can move it.
 
@@ -1352,12 +1722,12 @@ read as UTF-8 it is a NUL-riddled string that matches no name at all, so
 a probe that guessed the encoding would report "no distribution
 installed" on a machine with three.
 
-### `allow_ssh_backend`
+### `ssh_commands`
 
 ROADMAP_v3 §49, slice 4 (SS46); §149. Whether the agent may ask for a
 command to run on the active SSH target (see SSH targets below), instead
-of the container.
-Ships `false`, and is part of the frozen posture -- so no tool call,
+of the container: `disabled` or `ask`, never `allowed`, because it always asks.
+Ships `disabled`, and is part of the frozen posture -- so no tool call,
 `settings.json` at either tier, environment variable or slash command can
 move it.
 
@@ -1405,24 +1775,10 @@ write a `.git/commondir` that sent git to a directory whose hook then ran. On,
 git commands that write (commit, branch, checkout) work inside the sandbox,
 and so does planting a hook.
 
-### `ssh_host`, `ssh_user`, `ssh_port`, `ssh_identity_file`, `ssh_remote_workspace`, `ssh_host_key` -- retired
-
-ROADMAP_v3 §149 (ST9, ST14, ST15). The one host these six named is now a
-saved SSH target, below. They stay KNOWN and default empty, so an update
-carries a user's values into the version that imports them; a later version
-removes them.
-
-A launch that finds `ssh_host` set while no target is saved turns the six
-into a target named after the host -- so secrets stored under slice 5a's
-`ssh.<host>.*` names resolve without a rename -- makes it active, and blanks
-them through `config_edit`'s comment-preserving writer. Once any target is
-saved, a launch that finds one of them set says it is not read. `/config`
-shows the six as `retired, see /ssh` and writes one only back to empty: a
-value would be read by nothing.
-
 ### SSH targets (`ssh_targets.json`)
 
-ROADMAP_v3 §149. Not `config.yaml` keys: each target is a record in
+ROADMAP_v3 §149. The host was six `ssh_*` keys here until then; an update from a file that
+still names one imports it as a target and the keys are gone (ROADMAP_v4 §177). Not `config.yaml` keys: each target is a record in
 `~/.config/venastine/ssh_targets.json`, written by `/ssh` and `--ssh`
 (`AGENT_SSH_TARGETS_FILE` moves it), and a change this process writes applies
 from the next command, without a restart (ST12). It is here because it is the
@@ -1511,7 +1867,7 @@ is SS38's GnuWin32 `cat` on a third route.
 ROADMAP_v2 §28 (G3). WHICH shell commands need a human to say yes.
 
 ```text
-  "always"     every command is asked about, whatever it does.
+  "always"     every command asks except opted-in host auto-approval.
   "tiered"     the classifier decides -- see security/capability.py for
                the one rule, and security/sandbox.py:classify_command for
                how a command is measured against it. Since §48 (CE1) only
@@ -1528,10 +1884,8 @@ ROADMAP_v2 §28 (G3). WHICH shell commands need a human to say yes.
   "never"      nothing is ever asked about.
 ```
 
-`auto_approve_sandbox_fallback` is honoured under "tiered" and
-"contained" (§48, CE5) -- the one written exception to "code asks" under
-"tiered" -- and never under "always", whose check returns before the
-opt-in is read (CE6).
+The host and WSL auto-approval settings above are the backend-specific exceptions.
+No approval mode enables a backend.
 
 There is no list of interpreters behind "tiered", deliberately. `python
 -c` is the obvious case, but `pytest` runs a conftest.py, `make` runs a
@@ -1547,12 +1901,7 @@ flags, so the whole thing was a pass-through for one boolean and the
 harness had exactly two settings: ask about everything, or ask about
 nothing. "tiered" is the rung that docstring already claimed existed.
 
-"never" is that second setting, preserved deliberately and now NAMED.
-It is the pre-§28 `ToolApprovals.shell = False` behaviour exactly: an
-inert command runs on the HOST with unrestricted arguments, so `cat
-~/.aws/credentials` returns your keys to the model. You reach that by
-writing "never", not by switching off a field that reads like "stop
-nagging me" -- which is the actual fix for audit #157.
+Under "never", native commands require explicit host auto-approval.
 The legal set lives with the code that ENFORCES it --
 security/capability.APPROVAL_MODES, which validate_mode() reads. A second
 copy here was read by nothing but a test asserting its literal, so the two
@@ -1605,7 +1954,7 @@ asked about such a call as about any other (NK2). Before §144 the model was
 asked whether `make` would use the network with nothing to tell it that the
 call had declared it would.
 
-### `sandbox_docker_image`
+### `sandbox_image`
 
 The image both runtimes run: Docker, or Podman when Docker cannot run a
 container (ROADMAP_v3 §49, SS22). The key kept its name when Podman
@@ -1624,11 +1973,11 @@ A TAG, NOT AN IDENTITY (ROADMAP_v2 §46, EP7): the resolved image ID is
 logged once per process, and two machines -- or two runtimes on one --
 pulling the same tag on different days get different images.
 
-### `sandbox_timeout_seconds`
+### `shell_timeout_s`
 
-### `sandbox_memory_mb`
+### `shell_memory_mb`
 
-### `sandbox_cpu_seconds`
+### `host_cpu_s`
 
 ### `sandbox_max_pids`
 
@@ -1685,7 +2034,19 @@ the workspace, where a Linux host could later open or run it. Ships `true`:
 beside `sandbox_drop_capabilities`, which drops both. Off is on the startup
 banner and the TUI badge as `mknod/setfcap kept`.
 
-### `sandbox_min_free_disk_mb`
+### `sandbox_pass_proxy`
+
+Whether a sandbox command with network access gets this computer's proxy
+settings under Podman (`--http-proxy=true`). Ships `false`, which is what
+Docker does by itself. A command without network access never gets them, and
+has every proxy variable emptied, so a proxy named in the runtime's own
+settings does not reach it either. An authority key in the frozen posture, on
+the badge as `proxy in sandbox` while on, and the one authority key `/config`
+writes with a warning instead of a confirmation (the owner's choice;
+`config_edit.WARNED_KEYS`). Why each of those:
+`docs/devlog/YahyaHammad/sandbox-proxy-setting.md`.
+
+### `shell_min_free_disk_mb`
 
 ROADMAP_v3 §140 (CD3). While a command runs -- in the container, on the host
 fallback or in WSL, one-shot or session -- the harness reads the free space
@@ -1697,14 +2058,14 @@ every command. Ships `1024`; `0` turns it off and is on the badge as
 `no disk floor`. A poll is not a quota: `fallocate` on a Linux disk can take
 it to zero between two reads.
 
-### `sandbox_max_disk_growth_mb`
+### `shell_max_disk_growth_mb`
 
 ROADMAP_v3 §140 (CD4). Stop a command once a watched disk has lost more than
 this many MB since it started. Ships `0` (off): a large download or install
 would be stopped part way, and another program writing to the same disk
 counts too.
 
-### `sandbox_max_file_mb`
+### `shell_max_file_mb`
 
 ROADMAP_v3 §140 (CD5). No single file a command writes may grow past this
 many MB: `--ulimit fsize`, which Docker takes in bytes, and RLIMIT_FSIZE for
@@ -1734,7 +2095,7 @@ process-wide across the main agent and every subagent -- a subagent does not
 get a quota of its own, or three parallel children could each fill one. The
 classic one-shot `shell` is not counted: it holds no slot past its own call.
 
-4, because each is a container under `sandbox_memory_mb` (2048), so the
+4, because each is a container under `shell_memory_mb` (2048), so the
 ceiling this implies is 8 GB of container memory. At the cap a start is
 refused with the list of live sessions, never queued: a queued session would
 start at a time nobody chose.
@@ -1835,18 +2196,16 @@ WARNING: commands matching these words get network access inside the
 sandbox. A compromised package or script can exfiltrate data or
 download payloads. Only add commands you trust.
 
-### `inert_commands`
+### `read_only_commands`
 
 WARNING: a word added here is a promise that the program neither writes
 nor runs code -- under `tiered` it is the ONLY tier that runs unasked
 (§48, CE1), so an entry that can execute its arguments or a file (`find
 -exec`, `sort --compress-program`, `tar --to-command`) is an unprompted
-code path. An inert command runs in the container when Docker or Podman is up and
-on the host when it is not (§46, EP5); one whose argument reaches outside
-the workspace is HOST_READ, runs on the host, and always asks. The risk of
-the host path is information disclosure, not modification.
+code path. INERT and HOST_READ use an argument list in the container. Neither tier
+selects a destination. Host commands always use the native shell.
 
-### `max_granted_tool_calls`
+### `research_max_granted_calls`
 
 ROADMAP_v2 §25 (R6). Ceiling on how many PRE-GRANTED tool calls one
 research run may make without being asked again. Counts granted calls
@@ -1859,7 +2218,7 @@ times the granted tool runs. Set generously: the ceiling exists to stop
 an injected loop spending the whole authorization unattended, not to
 ration ordinary work across ten passes.
 
-### `attended_approval_timeout_s`
+### `approval_wait_s`
 
 ROADMAP_v2 §25 (R9). How long an attended research run waits for a human
 to answer one approval prompt before DENYING that call and carrying on.
@@ -1877,7 +2236,7 @@ shipped value, waits until it is answered** (the owner's choice): the
 question is asked at two points, after Pass 1 and after Pass 3a, each
 once, and an answer that brings a file or a fetch that now answers
 redrafts or grounds again with it, which is worth waiting for. Its own
-key rather than `attended_approval_timeout_s`, because the two answer
+key rather than `approval_wait_s`, because the two answer
 different questions: an approval left unanswered denies one call, and
 this one, left unanswered, sends the run on without the sources. A run
 nobody can be asked in -- a piped CLI, an unattended run -- never asks,
@@ -1908,7 +2267,7 @@ that removes prompts, and R12 still holds: every prompt it removes is
 answered with its declining default, so it can make a run ask nothing
 and change nothing, never do more.
 
-### `subagent_review`
+### `research_review`
 
 ROADMAP_v2 §20 (D9). Whether a finished research run gets a reviewer pass
 over its own output. Off by default: it is one more model call plus a
@@ -2155,8 +2514,6 @@ it for two sections), saying so in a WARNING -- and truncate the oldest
 material with a stated truncation when even chain cannot fit, because
 an oversized send is never the right failure direction.
 
-### `compaction_strategies`
-
 ### `max_injected_memories`
 
 ROADMAP_v2 §21b (M14). Ceiling on how many durable memories reach one
@@ -2232,15 +2589,12 @@ to make room for another is exactly what §21b's "removal is by id, never by
 substring" rule exists to prevent. The count and the cap are stated in the
 fragment the model reads, per M14's no-silent-caps rule.
 
-### `todo_statuses`
+### `max_todo_items`
 
-§23 slice 2. The todo list's vocabulary and its ceiling.
-
-A plain tuple rather than an Enum, for storage.py's THREAD_KIND_* reason: a
+§23 slice 2. The todo list's vocabulary, which is fixed
+(`config_schema.TODO_STATUSES`), and its ceiling. A plain tuple rather than an Enum, for storage.py's THREAD_KIND_* reason: a
 list persisted under an older vocabulary reads back as data rather than
 raising, and the tool can then say which status it did not recognise.
-
-### `max_todo_items`
 
 The list is injected into every turn's system prompt, so its length is a
 per-call cost for as long as the thread lives. REFUSES rather than
@@ -2258,7 +2612,7 @@ error mid-pipeline, not a working-set policy.
 
 ## Context windows (ROADMAP_v2 §21 M1, as amended by batches 30 and 44)
 
-### `model_context_windows`
+### `model_context_windows`  (in `facts.yaml`)
 
 The backstop's source, the summarizer's input budget, and M1's remaining
 use for a window table.
@@ -2377,7 +2731,13 @@ not what it may do.
 
 ## Tool permissions and approvals (ROADMAP_v2 §15, D24)
 
-### `tool_permissions`
+### `tools`
+
+One word for each tool (ROADMAP_v4 §177, CV4): `disabled`, `ask` or `allowed`.
+Two tables of switches asked two questions about the same tool, and the second
+answered nothing while the first was off. `config.py` still publishes the two
+as `ToolPermissions` and `ToolApprovals`, which is what the code reads. The
+four tools that `shell_approval_mode` gates take no `ask`.
 
 APICredentials was here and is deleted (audit #23). It was dead -- nothing
 constructed it, imported it or type-hinted against it -- and its guidance
@@ -2393,7 +2753,7 @@ the providers.json AGENT_PROVIDERS_FILE names -- ROADMAP_v3 §124) and env_secre
 env_secrets.py documents at length on the other side. The provider roster
 lives in providers.json.example, beside the file it describes.
 
-#### `tool_permissions.fetch_url`  -- ships `true`
+#### `tools.fetch_url`, whether it runs  -- ships `true`
 
 ROADMAP_v2 §15/D24: fetch_url was registered and documented as working
 but had no field here, so getattr(..., False) denied every call since
@@ -2401,7 +2761,14 @@ the tool was added. Allowed by default, matching web_search -- it is
 already constrained by policy_enforcement's blocked-domain list and
 its output goes through secret redaction like every other tool's.
 
-#### `tool_permissions.shell_background` / `shell_monitor`  -- ship `false`
+#### `tools.citations`, whether it runs  -- ships `true`
+
+ROADMAP_v3 §112 (LG1, the owner's choice): like `arxiv_search`. It
+asks OpenAlex for a paper's references or citers, sending the work the
+model names, and whatever `scholar_lookup` says: that switch decides
+whether a RUN looks papers up by itself.
+
+#### `tools.shell_background`, whether it runs / `shell_monitor`  -- ship `false`
 
 ROADMAP_v3 §49 (SS11). The two tools that START a background session,
 shipped disabled for `shell`'s reason and not a weaker one: a session IS a
@@ -2411,10 +2778,10 @@ a session is classified, approved and routed by exactly the same rules --
 but a session also holds a container for as long as its timeout, holds the
 user's thread- and model-changing commands while it runs, and can wake the
 agent, so it is more authority rather than less. They are approval-gated by
-`shell_approval_mode` alone (SS16) and have no `tool_approvals` key, exactly
+`shell_approval_mode` alone (SS16) and take no `ask`, exactly
 like `shell`.
 
-#### `tool_permissions.shell_sessions` / `shell_output` / `shell_kill`  -- ship `true`
+#### `tools.shell_sessions`, whether it runs / `shell_output` / `shell_kill`  -- ship `true`
 
 ROADMAP_v3 §100 (BG6), amending SS11, which shipped them `false` beside the
 two above. They LIST, READ and STOP this conversation's own sessions and
@@ -2425,61 +2792,61 @@ session, and these three are how the agent sees one and stops one it no
 longer needs; with every tool that starts a shell session off, a background
 subagent is the only session they can reach. They need no approval, because
 they act only on sessions this conversation started (see
-`tool_approvals.shell_sessions` below).
+`tools.shell_sessions` below).
 
 All five are hidden wherever nothing would ever wake the run -- a research
 pass, or any run outside a chat turn or a subagent (SS17).
 
-#### `tool_permissions.spawn_subagent`  -- ships `true`
+#### `tools.spawn_subagent`, whether it runs  -- ships `true`
 
 §18: spawning is allowed by default (model autonomy, D6) and needs no
 approval -- the spawned run's own tools are each gated by policy,
 intersection-capped by the parent's context (C6).
 
-#### `tool_permissions.pin`  -- ships `true`
+#### `tools.pin`, whether it runs  -- ships `true`
 
 §21/D26. Thread-scoped, reversible (batch 16 gave that word a
 mechanism: `unpin`), and it takes effect inside a conversation the
 user is watching -- a wrong pin costs some context budget and nothing
 else.
 
-#### `tool_permissions.unpin`  -- ships `true`
+#### `tools.unpin`, whether it runs  -- ships `true`
 
 §21/D26, restored by batch 16 (#89). D26's premise called a pin
 reversible while nothing anywhere unpinned one; unpin is the other
 half of making the premise true rather than aspirational. Same axis,
 same gating posture, same reasons.
 
-#### `tool_permissions.remember`  -- ships `true`
+#### `tools.remember`, whether it runs  -- ships `true`
 
 §21b. Allowed everywhere; whether it can actually RUN is decided
 by the approval gate below plus §13's headless rule.
 
-#### `tool_permissions.read_project_doc`  -- ships `true`
+#### `tools.read_project_doc`, whether it runs  -- ships `true`
 
 §24 (I2). Allowed, unlike `read`, because it is confined to the
 project directory by realpath and to documentation/manifest files by
 an allowlist -- see tools/builtin/project_docs.py for what that
 deliberately excludes and why the narrow set is load-bearing.
 
-#### `tool_permissions.write_project_doc`  -- ships `true`
+#### `tools.write_project_doc`, whether it runs  -- ships `true`
 
 §24 (I1). Allowed, unlike `write`, because it takes a document NAME
 from a fixed allowlist rather than a path: the destination is derived,
 so the tool cannot be aimed anywhere else. The gate is below.
 
-#### `tool_permissions.ask_user`  -- ships `true`
+#### `tools.ask_user`, whether it runs  -- ships `true`
 
 §23 slice 2. Allowed everywhere, and ungated below (J12): whether it
 can actually reach a person is decided by whether the run has a
 response channel, which the tool itself checks.
 
-#### `tool_permissions.todo_write`  -- ships `true`
+#### `tools.todo_write`, whether it runs  -- ships `true`
 
 §23 slice 2. Thread-scoped, reversible, and it asks nobody -- so it is
 allowed and ungated for `pin`'s reasons (J9).
 
-#### `tool_permissions.read_source`  -- ships `true`
+#### `tools.read_source`, whether it runs  -- ships `true`
 
 ROADMAP_v3 §113 (WT3). Pages through the files the user supplied for
 THIS research run, as the harness read and redacted them when the user
@@ -2487,9 +2854,7 @@ answered the run's question; it opens nothing and takes no path. It is
 offered only in a run that holds such files (`reads_supplied`), so
 shipping it on puts it in front of no model that has nothing to read.
 
-### `tool_approvals`
-
-#### `tool_approvals.fetch_url`  -- ships `false`
+#### `tools.fetch_url`, whether it asks  -- ships `false`
 
 No approval: a tool with approval=True is unusable wherever there is
 no permission_channel to answer the prompt (the CLI chat loop and
@@ -2502,9 +2867,9 @@ one that appeared in nothing you wrote, no search or arXiv result, no
 fetched page and no file you supplied. Where nobody can answer it is
 refused with a reason, and the address a result gave runs as before.
 
-#### `tool_approvals.shell`  -- removed, not shipped
+#### `tools.shell`, whether it asks  -- removed, not shipped
 
-There is deliberately no such key. Shell approval is governed solely by
+`tools.shell` deliberately takes no `ask`. Shell approval is governed solely by
 `shell_approval_mode` above: the field this section used to describe was
 the RATCHET (`True` forced `always` whatever the mode said), and every
 outcome it could produce is an outcome the mode already names -- so a
@@ -2516,17 +2881,17 @@ at startup naming it (unknown keys are refused, always), and the npm-update
 merge drops it as "not a setting in this version" while keeping every
 other edit.
 
-#### `tool_approvals.shell_background` / `shell_monitor`  -- removed, not shipped
+#### `tools.shell_background`, whether it asks / `shell_monitor`  -- removed, not shipped
 
 ROADMAP_v3 §49 (SS16). There are deliberately no such keys, for the reason
-`tool_approvals.shell` has none: a start tool runs a shell command, so
+`tools.shell` takes none: a start tool runs a shell command, so
 `shell_approval_mode` above decides it, and a second switch here could only
 agree with the gate or surprise whoever set the two differently. They are
 registered with shell's own approval check -- by object identity, asserted
 at import in `tools/registry.py` -- so the exemption cannot outlive the gate
 that justifies it.
 
-#### `tool_approvals.shell_sessions` / `shell_output` / `shell_kill`  -- ship `false`
+#### `tools.shell_sessions`, whether it asks / `shell_output` / `shell_kill`  -- ship `false`
 
 ROADMAP_v3 §49 (SS11): UNGATED, on the axis that separates `pin` from
 `remember`. Listing sessions, reading one's output and stopping one act
@@ -2537,7 +2902,7 @@ needed, since an approval-gated tool is not advertised where nothing can
 ask (§13) -- an agent able to start a session but not to read or stop it is
 the worse failure.
 
-#### `tool_approvals.spawn_subagent`  -- ships `true`
+#### `tools.spawn_subagent`, whether it asks  -- ships `true`
 
 Approving a spawn is the §18 subagent sign-off: it authorises the
 child's whole approval-gated tool set for the rest of the turn, so
@@ -2559,7 +2924,7 @@ which is a per-call human decision and exactly what the gate is for.
 The child then runs headless with nothing granted, since
 spawn_subagent forwards a grant only alongside a permission_channel.
 
-#### `tool_approvals.pin`  -- ships `false`
+#### `tools.pin`, whether it asks  -- ships `false`
 
 §21/D26: pin does NOT require approval, and the asymmetry with
 remember (§21b) is the decision. They differ on the axis that already
@@ -2571,13 +2936,13 @@ Consequence, named rather than discovered: this is what lets pin work
 on the CLI and inside a research pass, where an approval-gated tool
 is not merely denied but not advertised at all (§13).
 
-#### `tool_approvals.unpin`  -- ships `false`
+#### `tools.unpin`, whether it asks  -- ships `false`
 
 §21/D26, batch 16 (#89). Ungated for pin's reasons, and now genuinely
 symmetric: releasing protection costs context budget in a
 conversation the user is watching, exactly like applying it.
 
-#### `tool_approvals.remember`  -- ships `true`
+#### `tools.remember`, whether it asks  -- ships `true`
 
 §21b/D26, and the asymmetry with pin above IS the decision. A
 memory outlives its thread and silently shapes conversations the
@@ -2589,7 +2954,7 @@ research pass. That is deliberate (§21's consequence 1) and is
 reinforced by the tool's GRANT_NEVER policy (M17, carried by R13),
 because a grant would otherwise route around it.
 
-#### `tool_approvals.read_project_doc`  -- ships `false`
+#### `tools.read_project_doc`, whether it asks  -- ships `false`
 
 §24 (I2): no approval. Reading the project's own documentation, at the
 user's explicit request, on the files the manifest already listed to
@@ -2597,7 +2962,7 @@ them, is not an escalation -- and a gate here would mean a dozen
 prompts for one /init, which is the shape of consent that gets clicked
 through. The confinement in project_docs.py is the control.
 
-#### `tool_approvals.write_project_doc`  -- ships `true`
+#### `tools.write_project_doc`, whether it asks  -- ships `true`
 
 §24 (I1): gated, on the same axis that separates `read` from `write`.
 This writes a file into the user's project that is then injected into
@@ -2606,7 +2971,7 @@ future prompts, and it invalidates the D17 trust hash as it goes.
 so the gate is what makes "no silent overwrite" (§24 AC2) structural
 rather than a promise the command makes about itself.
 
-#### `tool_approvals.ask_user`  -- ships `false`
+#### `tools.ask_user`, whether it asks  -- ships `false`
 
 §23 slice 2 (J12): UNGATED. Two reasons, and the second is the one
 that decides it. Gating would mean approving a prompt in order to be
@@ -2617,7 +2982,7 @@ called, and answered with a denial the model can work around. Asking
 a person is not an action that needs authorising -- it is the least
 unilateral thing a run can do.
 
-#### `tool_approvals.todo_write`  -- ships `false`
+#### `tools.todo_write`, whether it asks  -- ships `false`
 
 §23 slice 2 (J9): UNGATED, on the axis that already separates `pin`
 from `remember`. A todo list is thread-scoped and reversible, and
@@ -2625,7 +2990,13 @@ rewriting it costs some prompt budget inside a conversation the user
 can see. Gating it would also make it invisible in every research pass
 (§13), which is where a checklist across ten passes helps most.
 
-#### `tool_approvals.read_source`  -- ships `false`
+#### `tools.citations`, whether it asks  -- ships `false`
+
+ROADMAP_v3 §112 (LG1): UNGATED, as `arxiv_search` is. A gated tool is
+hidden from the research passes, which cannot ask (§13), and they are
+where following a citation matters.
+
+#### `tools.read_source`, whether it asks  -- ships `false`
 
 ROADMAP_v3 §113 (WT3): UNGATED. Everything it can return is what the
 user put in that run's folder, and gating it would hide it from the

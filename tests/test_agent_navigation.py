@@ -1233,7 +1233,7 @@ class TestTheArmingSurvivesWhatTheEntriesDo:
             await pilot.pause()
             await pilot.pause()
             armed_index = len(transcript._entries) - 1
-            assert transcript.opens_at(armed_index) == ("thread", "call_7")
+            assert transcript._opens.get(armed_index, ()) == ("thread", "call_7")
 
             transcript.reset()
             for _ in range(armed_index + 1):
@@ -2215,11 +2215,12 @@ class TestAFailedRunSaysSo:
         async with app.run_test(size=(160, 40)) as pilot:
             await pilot.pause()
             app.open_agent_thread(str(lineage.child))
-            await pilot.pause()
-
             view = app.query_one("#thread-view", Transcript)
-            drawn = " ".join(" ".join(line.text.split())
-                             for line in view.lines)
-            assert failure in drawn
-            assert "has not written anything yet" not in drawn
+
+            def drawn() -> str:
+                return " ".join(" ".join(line.text.split())
+                                for line in view.lines)
+
+            assert await settle(pilot, lambda: failure in drawn()), drawn()
+            assert "has not written anything yet" not in drawn()
             assert ("error", failure) in view._entries

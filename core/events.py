@@ -98,7 +98,13 @@ class LoopEvent:
     retract: Optional[dict] = None
     final_response: Optional[Any] = None          # ModelResponse on terminal event
     # "complete" | "max_steps_reached" | "token_budget_exceeded" |
-    # "cancelled" | "max_tokens"
+    # "cancelled" | "max_tokens" | "refused"
+    #
+    # ROADMAP_v4 §179 (SF1) added the sixth, on the same terms: no field. It
+    # is a reply the PROVIDER stopped for its content after some of it had
+    # arrived. What it said about it is `ModelResponse.refusal`, and no tool
+    # call in such a reply is run. One stopped before anything arrived is
+    # not this: that is an exception, `core.client.NoReply`.
     #
     # ROADMAP_v3 §104 (OC1) added the fifth, on §61's terms: no field. It is
     # a reply the provider's OUTPUT ceiling ended before it finished, with
