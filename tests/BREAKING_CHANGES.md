@@ -15,6 +15,14 @@ other name.
 
 ---
 
+## Multi-select full-option detail and consolidation with stopped-reply handling (#510, #558, #559) (`docs/devlog/YahyaHammad/consolidate-510-558-559.md`)
+
+| Change | Test | Fix |
+|---|---|---|
+| **Multi-select `QuestionScreen` clips highlighted options past ~52 characters or pushes decision buttons off screen at 80×24** | `test_a_long_multi_select_option_is_shown_whole_as_the_highlight_moves`, `test_every_modal_keeps_its_decision_on_screen` | Move the hint into `#question-list`'s `border_title`, show the highlighted option whole in `#question-detail` (`min-height: 2; max-height: 3; margin-bottom: 0`), and bound `#question-list` to `max-height: 4` so list + detail fit the same 7-row budget as `#question-options` (#508, #510) |
+| **Multi-select `QuestionScreen` double-counts terminal control sequences in `#modal-cleaned`** | `test_a_multi_select_question_counts_each_sequence_once` | Clean `#question-detail` through its own `Shown()` rather than passing `self._options[0]` through the screen's `shown` counter a second time (#508, #510) |
+| **17727 tests** | `test_the_documented_count_is_the_real_one` | +181 over 0.4.12 (17,546 -> 17,727): #558 (+84: `test_stopped_replies.py` 82, `test_sdk_conformance.py` +1, `test_study_judge.py` +1), #559 (+95: `test_second_model.py` 95), and #510 (+2: `test_tui.py` +1, `test_modal_text.py` +1) |
+
 ## A second model for a reply its provider stopped (`docs/devlog/YahyaHammad/second-model.md`)
 
 | Change | Test | Fix |

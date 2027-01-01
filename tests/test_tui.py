@@ -4124,9 +4124,12 @@ def _overflowing_modal_cases():
               _LONG_OPTION[:90]], False, True),
          "#question-dialog"),
         ("question-multi-long",
-         lambda: QuestionScreen("Which of these should we do?",
-                                [_LONG_OPTION, _LONG_OPTION[:60],
-                                 _LONG_OPTION[:40]], True, True),
+         lambda: QuestionScreen(
+             "Which of these steps should we run before finishing the release "
+             "and handing the workspace back?",
+             ["Keep the existing configuration in ~/.config/venastine/"
+              "settings.json and merge new keys alongside it",
+              _LONG_OPTION, _LONG_OPTION[:60], _LONG_OPTION[:40]], True, True),
          "#question-dialog"),
         ("review-long",
          lambda: ReviewScreen({"kind": "text", "reason": "x " * 120,

@@ -919,9 +919,15 @@ Button:focus {
     width: 100%;
 }
 
+/* Multi-select shares #question-dialog's 18-row interior with the 1-row
+   title, up-to-4-row body, 3-row free-text input, and 3-row buttons --
+   leaving 7 rows for list + detail (matching #question-options's 6+1).
+   4 rows (2 visible options plus borders) + up to 3 detail rows = 7, so
+   buttons stay on screen at 80x24 even with 4+ options, a 2-line question,
+   a 100-character option wrapping to three rows, and allow_text=True. */
 #question-list {
     height: auto;
-    max-height: 6;
+    max-height: 4;
 }
 
 /* The highlighted multi-select option, whole (#508). An option is at most
@@ -933,7 +939,7 @@ Button:focus {
     min-height: 2;
     max-height: 3;
     width: 100%;
-    margin-bottom: 1;
+    margin-bottom: 0;
 }
 
 #review-body-box {
