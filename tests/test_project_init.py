@@ -1284,6 +1284,16 @@ class TestDiscovery:
                                            encoding="utf-8")
         assert manifest.detect_facts(str(root))["test_command"] == "npm test"
 
+    def test_npm_init_placeholder_is_not_a_test_command(self, tmp_path):
+        """`npm init` writes a test script that always exits 1 and says no
+        tests exist. Recording it would show the agent a failing suite."""
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / "package.json").write_text(
+            '{"scripts": {"test": "echo \\"Error: no test specified\\" '
+            '&& exit 1"}}\n', encoding="utf-8")
+        assert manifest.detect_facts(str(root))["test_command"] is None
+
     def test_one_stack_is_named_once_however_many_files_say_it(
             self, tmp_path):
         """Four of the twelve filenames say Python. The stack line is for a

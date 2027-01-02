@@ -424,7 +424,10 @@ def _package_json_test(project_path: str) -> Optional[str]:
         logger.debug("Could not parse package.json at %s", path, exc_info=True)
         return None
     if isinstance(data, dict) and isinstance(data.get("scripts"), dict):
-        if data["scripts"].get("test"):
+        script = data["scripts"].get("test")
+        # `npm init` writes a placeholder that always exits 1 and says no
+        # tests exist. It is not a test command, so it must not be recorded.
+        if script and "no test specified" not in str(script):
             return "npm test"
     return None
 
